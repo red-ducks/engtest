@@ -38,9 +38,10 @@ def main() -> ExitCode:
     parser = argparse.ArgumentParser(description="Run ordinary Python test functions.")
     parser.add_argument(
         "target",
-        metavar="FILE[::FUNCTION_PATTERN]",
+        metavar="DIR | FILE[::FUNCTION_PATTERN]",
         nargs="?",
-        help="select a test file and optionally match function names with '*'",
+        help="directory to search recursively or test file with an optional "
+        "function pattern using '*'",
     )
     parser.add_argument("--seed", type=int, help="reproduce test order with this seed")
     args = parser.parse_args()
