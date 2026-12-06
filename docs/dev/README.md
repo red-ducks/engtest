@@ -13,6 +13,8 @@ uv sync --locked
 ## Run the checks
 
 ```sh
+uv run --locked engtest
+uv run --locked python -m unittest discover -s integration -v
 uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked ty check
@@ -20,6 +22,9 @@ uv run --locked ty check
 
 The [pull request workflow](../../.github/workflows/tests.yml) runs these checks
 across the configured Python versions.
+
+The independent CLI tests launch the installed command and check its output and
+exit codes. engtest's own suite exercises discovery and execution directly.
 
 ## Build the package
 

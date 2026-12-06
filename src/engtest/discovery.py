@@ -1,0 +1,183 @@
+"""
+Find test files and collect the functions they define.
+"""
+
+import collections.abc
+import dataclasses
+import fnmatch
+import inspect
+import os
+import pathlib
+import traceback as traceback_module
+
+from engtest.module_loading import load_test_module
+
+TEST_FILE_PATTERN = "test_*.py"
+
+
+@dataclasses.dataclass(frozen=True)
+class TestCase:
+    """
+    A collected function and its stable path::function identifier.
+
+    The runner calls the function without arguments.
+    """
+
+    id: str
+    function: collections.abc.Callable[[], object]
+
+
+@dataclasses.dataclass(frozen=True)
+class DiscoveryError:
+    """
+    A discovery problem tied to a target, path, or test ID.
+
+    Import exceptions include a traceback for the report.
+    """
+
+    path: str
+    message: str
+    traceback: traceback_module.TracebackException | None = None
+
+
+@dataclasses.dataclass
+class Discovery:
+    """
+    The tests and errors collected for one selection.
+
+    Tests from other files remain available when discovery encounters errors.
+    """
+
+    tests: list[TestCase] = dataclasses.field(default_factory=list)
+    errors: list[DiscoveryError] = dataclasses.field(default_factory=list)
+
+
+def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
+    """
+    Collect tests recursively from root, or limit collection to a file or
+    FILE::FUNCTION target.
+
+    Resolve relative targets against root. Return discovery errors alongside
+    any tests that could be collected.
+    """
+    if target is None:
+        discovery = Discovery()
+        for path in _test_files(root, discovery.errors):
+            _collect_file(root, path, discovery)
+        return discovery
+
+    filename, separator, selected_name = target.partition("::")
+    if not filename or (separator and not selected_name.isidentifier()):
+        return Discovery(
+            errors=[DiscoveryError(target, "Expected FILE or FILE::FUNCTION")]
+        )
+
+    try:
+        path = pathlib.Path(os.path.abspath(root / filename))
+        is_test_file = (
+            fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN) and path.is_file()
+        )
+    except (OSError, ValueError) as exc:
+        return Discovery(errors=[DiscoveryError(filename, str(exc))])
+
+    if not is_test_file:
+        message = f"Expected an existing {TEST_FILE_PATTERN} file"
+        return Discovery(errors=[DiscoveryError(filename, message)])
+
+    discovery = Discovery()
+    _collect_file(root, path, discovery, selected_name or None)
+    return discovery
+
+
+def _collect_file(
+    root: pathlib.Path,
+    path: pathlib.Path,
+    discovery: Discovery,
+    selected_name: str | None = None,
+) -> None:
+    """
+    Import one file and collect its synchronous, non-generator test functions.
+    """
+    label = _path_label(root, path)
+    try:
+        module = load_test_module(path)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - Report errors from imported test code.
+        discovery.errors.append(
+            DiscoveryError(
+                label,
+                "Could not import test module",
+                traceback_module.TracebackException.from_exception(exc),
+            )
+        )
+        return
+
+    members = vars(module)
+    candidates = (
+        members.items()
+        if selected_name is None
+        else [(selected_name, members.get(selected_name))]
+    )
+    for name, function in candidates:
+        if not (
+            name.startswith("test_")
+            and inspect.isfunction(function)
+            and function.__module__ == module.__name__
+        ):
+            continue
+
+        test_id = f"{label}::{name}"
+        if (
+            inspect.iscoroutinefunction(function)
+            or inspect.isasyncgenfunction(function)
+            or inspect.isgeneratorfunction(function)
+        ):
+            discovery.errors.append(
+                DiscoveryError(
+                    test_id, "Expected a synchronous, non-generator function"
+                )
+            )
+        else:
+            discovery.tests.append(TestCase(test_id, function))
+
+
+def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:
+    """
+    Display paths inside root relative to it and use other paths as given.
+    """
+    if path.is_relative_to(root):
+        return path.relative_to(root).as_posix()
+    return path.as_posix()
+
+
+def _test_files(
+    root: pathlib.Path, errors: list[DiscoveryError]
+) -> collections.abc.Iterator[pathlib.Path]:
+    """
+    Yield matching test files in traversal order.
+
+    Skip hidden directories, virtual environments, __pycache__, and directory
+    symlinks. Record filesystem walk errors for the caller.
+    """
+
+    def record_error(exc: OSError) -> None:
+        """
+        Record the failed path, falling back to the root if unavailable.
+        """
+        path = pathlib.Path(exc.filename) if exc.filename else root
+        errors.append(DiscoveryError(_path_label(root, path), str(exc)))
+
+    for directory, subdirs, filenames in os.walk(root, onerror=record_error):
+        path = pathlib.Path(directory)
+        if path != root and "pyvenv.cfg" in filenames:
+            subdirs.clear()
+            continue
+        subdirs[:] = sorted(
+            name
+            for name in subdirs
+            if not name.startswith(".") and name != "__pycache__"
+        )
+        yield from (
+            path / filename
+            for filename in sorted(filenames)
+            if fnmatch.fnmatchcase(filename, TEST_FILE_PATTERN)
+        )
