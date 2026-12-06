@@ -29,6 +29,4 @@ wheel.
 ## Contribute to the docs
 
 Use the [documentation index](../README.md) to choose where to add a page. Use
-the [glossary](../GLOSSARY.md) for terms shared across both audiences. See the
-[documentation structure spec](../spec/documentation-structure.md) for the
-initial layout.
+the [glossary](../GLOSSARY.md) for terms shared across both audiences.
