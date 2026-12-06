@@ -23,8 +23,13 @@ uv run --locked ty check
 The [pull request workflow](../../.github/workflows/tests.yml) runs these checks
 across the configured Python versions.
 
-The independent CLI tests launch the installed command and check its output and
-exit codes. engtest's own suite exercises discovery and execution directly.
+The engtest suite covers discovery, execution, and CLI scenarios that launch
+the installed command in isolated projects. Run just the CLI scenarios with
+`uv run --locked engtest integration/test_cli.py`.
+
+The unittest suite checks the installed command independently. It includes a
+portable smoke test and scenarios that skip on unsupported Python versions or
+platforms.
 
 ## Build the package
 
