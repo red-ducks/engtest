@@ -1,1 +1,42 @@
 # Glossary
+
+engtest is a command-line runner for Python tests written as functions.
+
+## Language
+
+Test File:
+A Python file whose name matches `test_*.py` and that engtest can search for
+Test Functions.
+
+Test Function:
+A synchronous, non-generator Python function defined in a Test File under a
+name beginning with `test_` and called without arguments.
+
+Target:
+An optional command-line selection written as a Test File path or a Test File
+path followed by `::` and a Test Function name. Relative paths are resolved
+from the working directory.
+
+Discovery:
+The process of finding Test Files, loading them, and collecting Test Functions
+that match the Target, if supplied.
+
+Discovery Error:
+A problem encountered during Discovery, such as an invalid Target, a Test File
+that fails to import, or an unsupported async or generator function.
+
+Test Case:
+A Test Function collected during Discovery together with its Test ID.
+
+Test ID:
+The identifier for a Test Case, written as `path::function`. The path is
+relative to the working directory for files inside it and absolute otherwise.
+
+Seed:
+The integer that determines the execution order of the collected Test Cases.
+The same Seed reproduces the order for the same set of Test IDs and Python
+version.
+
+Test Result:
+The outcome of running a Test Case, including its Test ID and duration. A
+failed Test Result also includes a traceback.
