@@ -39,8 +39,15 @@ Each `*` matches zero or more characters, and matching is case-sensitive.
 Use `test_math.py::*` to select every test function in that file. A matching
 parameterized function runs every valid row.
 
-Each result includes a test identifier and duration. Pass the
-printed seed with `--seed` to replay the order for the same selection and
+engtest updates the overview in place in a terminal and prints one final
+report when redirected. The final overview lists every directory that ran.
+Tests in the working directory appear on the `.` row. Set `NO_COLOR` to
+disable colour.
+
+Failures show the test name, source location and expression, captured Python
+stdout and stderr, and a command to rerun the Test Case. Use
+`--full-traceback` when you need the complete traceback. Pass the Seed printed
+with test failures to `--seed` to replay the order for the same selection and
 Python version. Import errors include tracebacks, and tests in other files
 still run.
 
@@ -68,9 +75,10 @@ def test_add(a: int, b: int, expected: int):
     assert a + b == expected
 ```
 
-`uv run engtest test_math.py::test_add` runs all three rows. Results use IDs
-such as `test_math.py::test_add[0]`. Indices count from the top decorator,
-starting at zero. The seed determines the execution order.
+`uv run engtest test_math.py::test_add` runs all three rows.
+`uv run engtest 'test_math.py::test_add[0]'` runs the first row by itself.
+Indices count from the top decorator, starting at zero. The Seed determines
+the execution order.
 
 An invalid row reports a discovery error with its row ID. Valid rows still
 run. A test without `@param` runs once with no arguments and uses the

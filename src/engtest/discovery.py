@@ -59,6 +59,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     """
     Collect tests recursively from root or a selected directory. For a file
     target, optionally match function names using a pattern with `*` wildcards.
+    An exact function name can include a Parameter Row index.
 
     Resolve relative targets against root. Return discovery errors alongside
     any tests that could be collected.
@@ -66,13 +67,31 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     if target is None:
         return _discover_directory(root, root)
 
-    path_text, separator, function_pattern = target.partition("::")
-    if not path_text or (
-        separator and not function_pattern.replace("*", "_").isidentifier()
+    path_text, separator, selection = target.rpartition("::")
+    if not separator:
+        path_text = selection
+        selection = ""
+    function_pattern, row_separator, row = selection.partition("[")
+    selected_row = row.removesuffix("]")
+    if (
+        not path_text
+        or (separator and not function_pattern.replace("*", "_").isidentifier())
+        or (
+            row_separator
+            and not (
+                function_pattern.isidentifier()
+                and row.endswith("]")
+                and selected_row.isascii()
+                and selected_row.isdecimal()
+            )
+        )
     ):
         return Discovery(
             errors=[
-                DiscoveryError(target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN")
+                DiscoveryError(
+                    target,
+                    "Expected DIR, FILE, FILE::FUNCTION_PATTERN, or FILE::FUNCTION[INDEX]",
+                )
             ]
         )
 
@@ -103,7 +122,13 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return Discovery(errors=[DiscoveryError(path_text, message)])
 
     discovery = Discovery()
-    _collect_file(root, path, discovery, function_pattern or None)
+    _collect_file(
+        root,
+        path,
+        discovery,
+        function_pattern or None,
+        selected_row if row_separator else None,
+    )
     return discovery
 
 
@@ -122,6 +147,7 @@ def _collect_file(
     path: pathlib.Path,
     discovery: Discovery,
     function_pattern: str | None = None,
+    selected_row: str | None = None,
 ) -> None:
     """
     Import one file and collect its synchronous, non-generator test functions.
@@ -166,8 +192,8 @@ def _collect_file(
 
         rows = _param_rows(function)
         if rows:
-            _collect_parameter_rows(test_id, function, rows, discovery)
-        else:
+            _collect_parameter_rows(test_id, function, rows, discovery, selected_row)
+        elif selected_row is None:
             discovery.tests.append(TestCase(test_id, function))
 
 
@@ -176,6 +202,7 @@ def _collect_parameter_rows(
     function: collections.abc.Callable[..., object],
     rows: tuple[tuple[object, ...], ...],
     discovery: Discovery,
+    selected_row: str | None,
 ) -> None:
     """
     Collect each row that binds to the function and report invalid rows.
@@ -199,6 +226,8 @@ def _collect_parameter_rows(
         return
 
     for index, args in enumerate(rows):
+        if selected_row is not None and str(index) != selected_row:
+            continue
         row_id = f"{test_id}[{index}]"
         try:
             signature.bind(*args)

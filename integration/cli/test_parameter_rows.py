@@ -2,9 +2,11 @@
 Discover, select, and run parameter rows through the installed CLI.
 """
 
+import re
+import shlex
+
 from integration.cli_support import (
     FAILING_TEST,
-    PASS_ID_PATTERN,
     PASSING_TEST,
     run_engtest,
     temporary_project,
@@ -17,9 +19,10 @@ def test_function_selection_runs_each_parameter_row() -> None:
     Each decorator gets an independent result with an ID in declaration order.
     """
     with temporary_project() as root:
+        path = "tests for accounts/test_basic_mathematics.py"
         write(
             root,
-            "test_math.py",
+            path,
             """from engtest import param
 
 @param(1, 2, 4)
@@ -31,15 +34,26 @@ def test_add(a: int, b: int, expected: int):
             PASSING_TEST,
         )
 
-        result = run_engtest(root, "test_math.py::test_add", "--seed", "12345")
+        result = run_engtest(root, f"{path}::test_add", "--seed", "12345", width=28)
 
         assert result.returncode == 1, result.stderr + result.stdout
         assert result.stderr == ""
-        assert "FAIL test_math.py::test_add[0]" in result.stdout
-        assert "PASS test_math.py::test_add[1]" in result.stdout
-        assert "PASS test_math.py::test_add[2]" in result.stdout
-        assert "2 passed, 1 failed, 0 discovery errors" in result.stdout
+        assert "× test_add[0]" in result.stdout
+        assert "1 failed · 2 passed" in result.stdout
         assert "test_success" not in result.stdout
+
+        command = next(
+            line.strip()
+            for line in result.stdout.splitlines()
+            if line.strip().startswith("engtest ")
+        )
+        executable, *args = shlex.split(command)
+        assert executable == "engtest"
+        assert args == [f"{path}::test_add[0]"]
+        rerun = run_engtest(root, *args)
+        assert rerun.returncode == 1, rerun.stderr + rerun.stdout
+        assert re.search(r"(?m)^1 failed\s+\d+\.\d+s$", rerun.stdout), rerun.stdout
+        assert "passed" not in rerun.stdout
 
 
 def test_function_pattern_runs_matching_functions_and_parameter_rows() -> None:
@@ -68,11 +82,7 @@ def test_add_with_inputs(a, b, expected):
         result = run_engtest(root, "test_math.py::test_add*")
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == [
-            "test_math.py::test_add",
-            "test_math.py::test_add_with_inputs[0]",
-            "test_math.py::test_add_with_inputs[1]",
-        ]
+        assert re.search(r"(?m)^3 passed\s+\d+\.\d+s$", result.stdout), result.stdout
 
 
 def test_invalid_parameter_row_preserves_valid_rows_and_their_ids() -> None:
@@ -100,10 +110,11 @@ def test_add(a=2, b=3, /):
         assert (
             "ERROR test_math.py::test_add[0]: Invalid parameter row:" in result.stderr
         )
-        assert "PASS test_math.py::test_add[1]" in result.stdout
-        assert "PASS test_math.py::test_add[2]" in result.stdout
-        assert "PASS test_math.py::test_success" in result.stdout
-        assert "3 passed, 0 failed, 1 discovery errors" in result.stdout
+        assert "3 passed · 1 discovery error" in result.stdout
+
+        rerun = run_engtest(root, "test_math.py::test_add[2]")
+        assert rerun.returncode == 0, rerun.stderr + rerun.stdout
+        assert re.search(r"(?m)^1 passed\s+\d+\.\d+s$", rerun.stdout), rerun.stdout
 
 
 def test_parameter_binding_uses_the_decorated_function() -> None:
@@ -129,4 +140,4 @@ def test_cwd(mock_getcwd):
         result = run_engtest(root)
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert "PASS test_math.py::test_cwd[0]" in result.stdout
+        assert re.search(r"(?m)^1 passed\s+\d+\.\d+s$", result.stdout), result.stdout

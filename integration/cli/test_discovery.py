@@ -7,7 +7,6 @@ import re
 
 from engtest import param
 from integration.cli_support import (
-    PASS_ID_PATTERN,
     PASSING_TEST,
     run_engtest,
     temporary_project,
@@ -15,13 +14,14 @@ from integration.cli_support import (
 )
 
 
-def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
+def test_recursive_discovery_groups_passes_by_directory() -> None:
     """
-    IDs distinguish identically named tests in different directories.
+    Test Files with the same parent directory share an overview row.
     Discovery skips helpers and virtual environments.
     """
     with temporary_project() as root:
         write(root, "test_runner.py", PASSING_TEST)
+        write(root, "test_more.py", PASSING_TEST)
         write(root, "nested/test_runner.py", PASSING_TEST)
         write(root, "nested/test_more.py", "def test_two():\n    assert True\n")
         write(root, "helper.py", "raise RuntimeError('not a test module')\n")
@@ -32,14 +32,15 @@ def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
         result = run_engtest(root)
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == [
-            "nested/test_more.py::test_two",
-            "nested/test_runner.py::test_success",
-            "test_runner.py::test_success",
-        ]
-        assert re.search(r"3 passed, 0 failed.* in \d+\.\d+s", result.stdout), (
+        assert re.search(r"(?m)^✓ \.\s+2 passed\s+\d+ms$", result.stdout), result.stdout
+        assert re.search(r"(?m)^✓ nested\s+2 passed\s+\d+ms$", result.stdout), (
             result.stdout
         )
+        assert re.search(r"(?m)^4 passed\s+\d+\.\d+s$", result.stdout), result.stdout
+        assert "test_runner.py" not in result.stdout
+        assert "test_more.py" not in result.stdout
+        assert "test_success" not in result.stdout
+        assert "\x1b" not in result.stdout
 
 
 @param("relative")
@@ -62,10 +63,11 @@ def test_directory_target_runs_tests_in_its_tree(path_kind: str) -> None:
         result = run_engtest(root, str(target))
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == [
-            "tests/unit/nested/test_runner.py::test_success",
-            "tests/unit/test_runner.py::test_success",
-        ]
+        assert re.search(r"✓ tests/unit\s+1 passed", result.stdout), result.stdout
+        assert re.search(r"✓ tests/unit/nested\s+1 passed", result.stdout), (
+            result.stdout
+        )
+        assert re.search(r"(?m)^2 passed\s+\d+\.\d+s$", result.stdout), result.stdout
 
 
 def test_explicit_hidden_directory_applies_exclusions_to_subdirectories() -> None:
@@ -85,14 +87,14 @@ def test_explicit_hidden_directory_applies_exclusions_to_subdirectories() -> Non
         result = run_engtest(root, ".fixtures")
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert PASS_ID_PATTERN.findall(result.stdout) == [
-            ".fixtures/nested/test_runner.py::test_success"
-        ]
+        assert re.search(r"✓ \.fixtures/nested\s+1 passed", result.stdout), (
+            result.stdout
+        )
 
 
 def test_directory_target_outside_working_directory() -> None:
     """
-    An external directory uses absolute test IDs and can import from CWD.
+    An external directory uses an absolute group path and can import from CWD.
     """
     with temporary_project() as root:
         write(root, "suite_helper.py", "value = 42")
@@ -107,7 +109,11 @@ def test_directory_target_outside_working_directory() -> None:
             result = run_engtest(root, str(path.parent))
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert f"PASS {path.as_posix()}::test_success" in result.stdout
+        overview = re.sub(r"\s+1 passed\s+\d+ms(?=\s|$)", "", result.stdout)
+        assert f"✓{''.join(path.parent.as_posix().split())}" in "".join(
+            overview.split()
+        ), result.stdout
+        assert re.search(r"(?m)^1 passed\s+\d+\.\d+s$", result.stdout), result.stdout
 
 
 @param()
@@ -129,7 +135,7 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
         result = run_engtest(root, *args)
 
         assert result.returncode == 2, result.stderr + result.stdout
-        assert "PASS tests/test_good.py::test_success" in result.stdout
+        assert re.search(r"✓ tests\s+1 passed", result.stdout), result.stdout
         assert "3 discovery errors" in result.stdout
         assert "ERROR tests/test_import.py:" in result.stderr
         assert "ImportError: deliberate import failure" in result.stderr

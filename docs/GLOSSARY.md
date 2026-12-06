@@ -17,9 +17,9 @@ One set of positional arguments for a Test Function.
 
 Target:
 An optional command-line selection written as a directory path, a Test File
-path, or a Test File path followed by `::` and a pattern for Test Function
-names in that file.
-Relative paths are resolved from the working directory.
+path, a Test File path followed by `::` and a pattern for Test Function names,
+or a Test ID with a Parameter Row index. Relative paths are resolved from the
+working directory.
 
 Discovery:
 The process of finding Test Files, loading them, and collecting Test Functions
@@ -48,3 +48,10 @@ version.
 Test Result:
 The outcome of running a Test Case, including its Test ID and duration. A
 failed Test Result also includes a traceback.
+
+Test Group:
+Test Cases presented together by their Test Files' parent directory.
+
+Run Event:
+A record of a run starting, a Test Result becoming available, or a run
+finishing.

@@ -62,7 +62,7 @@ def test_value(value: Decimal):
             result = run_engtest(root)
 
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-            self.assertIn("PASS test_math.py::test_value[0]", result.stdout)
+            self.assertRegex(result.stdout, r"(?m)^1 passed\s+\d+\.\d+s$")
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX parent path resolution")
     def test_missing_directory_cannot_select_its_parent(self) -> None:
