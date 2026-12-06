@@ -28,6 +28,17 @@ or the directory you select. It skips hidden directories, virtual environments,
 select one of those directories as the starting point. engtest calls locally
 defined, synchronous, non-generator functions whose names start with `test_`.
 
+Use `*` in the function name to select a group of tests in one file. Quote the
+target so the shell passes the `*` to engtest.
+
+```sh
+uv run engtest 'test_math.py::test_add*'
+```
+
+Each `*` matches zero or more characters, and matching is case-sensitive.
+Use `test_math.py::*` to select every test function in that file. A matching
+parameterized function runs every valid row.
+
 Each result includes a test identifier and duration. Pass the
 printed seed with `--seed` to replay the order for the same selection and
 Python version. Import errors include tracebacks, and tests in other files

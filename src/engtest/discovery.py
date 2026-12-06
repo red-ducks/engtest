@@ -57,7 +57,8 @@ class Discovery:
 
 def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     """
-    Collect tests from root or a directory, file, or FILE::FUNCTION target.
+    Collect tests recursively from root or a selected directory. For a file
+    target, optionally match function names using a pattern with `*` wildcards.
 
     Resolve relative targets against root. Return discovery errors alongside
     any tests that could be collected.
@@ -65,10 +66,14 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     if target is None:
         return _discover_directory(root, root)
 
-    path_text, separator, selected_name = target.partition("::")
-    if not path_text or (separator and not selected_name.isidentifier()):
+    path_text, separator, function_pattern = target.partition("::")
+    if not path_text or (
+        separator and not function_pattern.replace("*", "_").isidentifier()
+    ):
         return Discovery(
-            errors=[DiscoveryError(target, "Expected DIR, FILE, or FILE::FUNCTION")]
+            errors=[
+                DiscoveryError(target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN")
+            ]
         )
 
     try:
@@ -98,7 +103,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return Discovery(errors=[DiscoveryError(path_text, message)])
 
     discovery = Discovery()
-    _collect_file(root, path, discovery, selected_name or None)
+    _collect_file(root, path, discovery, function_pattern or None)
     return discovery
 
 
@@ -116,7 +121,7 @@ def _collect_file(
     root: pathlib.Path,
     path: pathlib.Path,
     discovery: Discovery,
-    selected_name: str | None = None,
+    function_pattern: str | None = None,
 ) -> None:
     """
     Import one file and collect its synchronous, non-generator test functions.
@@ -134,15 +139,13 @@ def _collect_file(
         )
         return
 
-    members = vars(module)
-    candidates = (
-        members.items()
-        if selected_name is None
-        else [(selected_name, members.get(selected_name))]
-    )
-    for name, function in candidates:
+    for name, function in vars(module).items():
         if not (
-            name.startswith("test_")
+            isinstance(name, str)
+            and name.startswith("test_")
+            and (
+                function_pattern is None or fnmatch.fnmatchcase(name, function_pattern)
+            )
             and inspect.isfunction(function)
             and function.__module__ == module.__name__
         ):

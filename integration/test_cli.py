@@ -15,6 +15,7 @@ import unittest
 ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
 PASSING_TEST = "def test_success():\n    assert True\n"
 FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
+PASS_ID_PATTERN = re.compile(r"^PASS (\S+)", re.MULTILINE)
 
 
 class RunnerIntegrationTests(unittest.TestCase):
@@ -60,7 +61,7 @@ class RunnerIntegrationTests(unittest.TestCase):
         result = self.run_engtest()
 
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        order = re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE)
+        order = PASS_ID_PATTERN.findall(result.stdout)
         self.assertCountEqual(
             order,
             [
@@ -88,7 +89,7 @@ class RunnerIntegrationTests(unittest.TestCase):
 
                 self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
                 self.assertCountEqual(
-                    re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE),
+                    PASS_ID_PATTERN.findall(result.stdout),
                     [
                         "tests/unit/test_runner.py::test_success",
                         "tests/unit/nested/test_runner.py::test_success",
@@ -113,7 +114,7 @@ class RunnerIntegrationTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(
-            re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE),
+            PASS_ID_PATTERN.findall(result.stdout),
             [".fixtures/nested/test_runner.py::test_success"],
         )
 
@@ -137,12 +138,12 @@ class RunnerIntegrationTests(unittest.TestCase):
 
     def test_help_lists_directory_targets(self) -> None:
         """
-        The command's help describes recursive directory selection.
+        The command's help describes directory targets and function patterns.
         """
         result = self.run_engtest("--help")
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("DIR | FILE[::FUNCTION]", result.stdout)
+        self.assertIn("DIR | FILE[::FUNCTION_PATTERN]", result.stdout)
         self.assertIn("directory to search recursively", result.stdout)
 
     def test_reported_seed_replays_execution_order(self) -> None:
@@ -164,10 +165,10 @@ class RunnerIntegrationTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(replay.returncode, 0, replay.stderr + replay.stdout)
-        original_order = re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE)
+        original_order = PASS_ID_PATTERN.findall(result.stdout)
         self.assertEqual(len(original_order), 3)
         self.assertEqual(
-            re.findall(r"^PASS (\S+)", replay.stdout, re.MULTILINE),
+            PASS_ID_PATTERN.findall(replay.stdout),
             original_order,
         )
 
@@ -238,6 +239,71 @@ def test_add(a: int, b: int, expected: int):
         self.assertIn("PASS test_math.py::test_add[2]", result.stdout)
         self.assertIn("2 passed, 1 failed, 0 discovery errors", result.stdout)
         self.assertNotIn("test_success", result.stdout)
+
+    def test_function_pattern_runs_matching_functions_and_parameter_rows(self) -> None:
+        """
+        A wildcard matches function names in the selected file and runs every
+        parameter row for each match.
+        """
+        self.write(
+            "test_math.py",
+            """from engtest import param
+
+def test_add():
+    assert 1 + 2 == 3
+
+@param(1, 2, 3)
+@param(-2, 5, 3)
+def test_add_with_inputs(a, b, expected):
+    assert a + b == expected
+""",
+            FAILING_TEST,
+        )
+        self.write("test_other.py", "raise RuntimeError('unselected module')\n")
+
+        result = self.run_engtest("test_math.py::test_add*")
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertCountEqual(
+            PASS_ID_PATTERN.findall(result.stdout),
+            [
+                "test_math.py::test_add",
+                "test_math.py::test_add_with_inputs[0]",
+                "test_math.py::test_add_with_inputs[1]",
+            ],
+        )
+
+    def test_function_pattern_supports_leading_and_multiple_wildcards(self) -> None:
+        """
+        A pattern can match the whole file or constrain parts of a name.
+        """
+        self.write("test_math.py", ADDITION_TEST, PASSING_TEST)
+
+        for pattern, expected in (
+            ("*", ["test_math.py::test_addition", "test_math.py::test_success"]),
+            ("*add*tion", ["test_math.py::test_addition"]),
+        ):
+            with self.subTest(pattern=pattern):
+                result = self.run_engtest(f"test_math.py::{pattern}")
+
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertCountEqual(PASS_ID_PATTERN.findall(result.stdout), expected)
+
+    def test_function_selection_skips_non_string_module_keys(self) -> None:
+        """
+        A module can contain globals that cannot be Python function names.
+        """
+        self.write("test_math.py", "globals()[1] = None\n", ADDITION_TEST)
+
+        for pattern in ("test_addition", "test_add*"):
+            with self.subTest(pattern=pattern):
+                result = self.run_engtest(f"test_math.py::{pattern}")
+
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual(
+                    PASS_ID_PATTERN.findall(result.stdout),
+                    ["test_math.py::test_addition"],
+                )
 
     def test_invalid_parameter_row_preserves_valid_rows_and_their_ids(self) -> None:
         """
@@ -347,7 +413,8 @@ def test_cwd(mock_getcwd):
         """
         An empty selection exits with code 5.
 
-        The check covers the whole suite, a directory, a file, and a named test.
+        The check covers an empty suite or directory, a class-only file, and
+        function names and patterns without a match.
         """
         self.write(
             "test_empty.py", "class TestExample:\n    def test_method(self): pass\n"
@@ -366,6 +433,14 @@ def test_cwd(mock_getcwd):
                 message = f"No tests found for {args[0]}" if args else "No tests found"
                 self.assertIn(message, result.stdout)
 
+        self.write("test_math.py", ADDITION_TEST)
+        for pattern in ("test_missing*", "test_Add*", "add*"):
+            with self.subTest(pattern=pattern):
+                result = self.run_engtest(f"test_math.py::{pattern}")
+
+                self.assertEqual(result.returncode, 5, result.stderr + result.stdout)
+                self.assertIn("No tests found", result.stdout)
+
     def test_invalid_targets_exit_with_an_error(self) -> None:
         """
         Missing paths and invalid function selectors exit with code 2.
@@ -377,7 +452,11 @@ def test_cwd(mock_getcwd):
             "test_missing.py",
             "missing_directory",
             "test_math.py::",
+            "test_math.py::test_?*",
+            "test_math.py::test_[a]*",
+            "test_*.py::test_add*",
             "test_directory.py::test_addition",
+            "test_directory.py::test_add*",
         ):
             with self.subTest(target=target):
                 result = self.run_engtest(target)
