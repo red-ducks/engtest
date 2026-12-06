@@ -1,0 +1,71 @@
+name: Publish engtest to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published GitHub release tag, e.g. v0.1.0'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+
+    steps:
+      - name: Check that the GitHub release is published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          is_draft=$(gh release view --repo "$GITHUB_REPOSITORY" \
+            --json isDraft --jq '.isDraft' -- "$RELEASE_TAG")
+          if [[ "$is_draft" != "false" ]]; then
+            echo "Publish the GitHub release for $RELEASE_TAG first."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Check the version and build
+        run: |
+          version=$(uv version --short)
+          if [[ "${RELEASE_TAG#v}" != "$version" ]]; then
+            echo "Release tag $RELEASE_TAG must match package version $version."
+            exit 1
+          fi
+          uv build --python 3.12
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: Pypi
+    permissions:
+      id-token: write
+
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: distributions
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
