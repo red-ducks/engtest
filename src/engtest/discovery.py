@@ -5,12 +5,18 @@ Find test files and collect the functions they define.
 import collections.abc
 import dataclasses
 import fnmatch
+import functools
 import inspect
 import os
 import pathlib
+import sys
 import traceback as traceback_module
 
+from engtest import _PARAM_ROWS
 from engtest.module_loading import load_test_module
+
+if sys.version_info >= (3, 14):
+    import annotationlib
 
 TEST_FILE_PATTERN = "test_*.py"
 
@@ -18,7 +24,7 @@ TEST_FILE_PATTERN = "test_*.py"
 @dataclasses.dataclass(frozen=True)
 class TestCase:
     """
-    A collected function and its stable path::function identifier.
+    A collected call and its stable test ID.
 
     The runner calls the function without arguments.
     """
@@ -136,8 +142,49 @@ def _collect_file(
                     test_id, "Expected a synchronous, non-generator function"
                 )
             )
+            continue
+
+        rows: tuple[tuple[object, ...], ...] = getattr(function, _PARAM_ROWS, ())
+        if rows:
+            _collect_parameter_rows(test_id, function, rows, discovery)
         else:
             discovery.tests.append(TestCase(test_id, function))
+
+
+def _collect_parameter_rows(
+    test_id: str,
+    function: collections.abc.Callable[..., object],
+    rows: tuple[tuple[object, ...], ...],
+    discovery: Discovery,
+) -> None:
+    """
+    Collect each row that binds to the function and report invalid rows.
+    """
+    try:
+        if sys.version_info >= (3, 14):
+            signature = inspect.signature(
+                function,
+                follow_wrapped=False,
+                annotation_format=annotationlib.Format.STRING,
+            )
+        else:
+            signature = inspect.signature(function, follow_wrapped=False)
+    except (TypeError, ValueError) as exc:
+        discovery.errors.append(
+            DiscoveryError(test_id, f"Could not inspect test signature: {exc}")
+        )
+        return
+
+    for index, args in enumerate(rows):
+        row_id = f"{test_id}[{index}]"
+        try:
+            signature.bind(*args)
+        except TypeError as exc:
+            discovery.errors.append(
+                DiscoveryError(row_id, f"Invalid parameter row: {exc}")
+            )
+        else:
+            discovery.tests.append(TestCase(row_id, functools.partial(function, *args)))
 
 
 def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:

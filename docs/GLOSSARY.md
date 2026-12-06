@@ -10,7 +10,10 @@ Test Functions.
 
 Test Function:
 A synchronous, non-generator Python function defined in a Test File under a
-name beginning with `test_` and called without arguments.
+name beginning with `test_`.
+
+Parameter Row:
+One set of positional arguments for a Test Function.
 
 Target:
 An optional command-line selection written as a Test File path or a Test File
@@ -18,19 +21,22 @@ path followed by `::` and a Test Function name. Relative paths are resolved
 from the working directory.
 
 Discovery:
-The process of finding Test Files, loading them, and collecting Test Functions
+The process of finding Test Files, loading them, and collecting Test Cases
 that match the Target, if supplied.
 
 Discovery Error:
 A problem encountered during Discovery, such as an invalid Target, a Test File
-that fails to import, or an unsupported async or generator function.
+that fails to import, an invalid Parameter Row, or an unsupported async or
+generator function.
 
 Test Case:
-A Test Function collected during Discovery together with its Test ID.
+A single invocation of a Test Function with a Test ID and, when parameterized,
+one Parameter Row.
 
 Test ID:
-The identifier for a Test Case, written as `path::function`. The path is
-relative to the working directory for files inside it and absolute otherwise.
+The identifier for a Test Case, written as `path::function` or
+`path::function[index]` for a Parameter Row. The path is relative to the
+working directory for files inside it and absolute otherwise.
 
 Seed:
 The integer that determines the execution order of the collected Test Cases.

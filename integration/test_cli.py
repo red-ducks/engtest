@@ -138,6 +138,109 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.assertIn("0 passed, 1 failed", result.stdout)
         self.assertNotIn("test_success", result.stdout)
 
+    def test_function_selection_runs_each_parameter_row(self) -> None:
+        """
+        Each decorator gets an independent result with an ID in declaration order.
+        """
+        self.write(
+            "test_math.py",
+            """from engtest import param
+
+@param(1, 2, 4)
+@param(2, 3, 5)
+@param(0, 0, 0)
+def test_add(a: int, b: int, expected: int):
+    assert a + b == expected
+""",
+            PASSING_TEST,
+        )
+
+        result = self.run_engtest("test_math.py::test_add", "--seed", "12345")
+
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertEqual(result.stderr, "")
+        self.assertIn("FAIL test_math.py::test_add[0]", result.stdout)
+        self.assertIn("PASS test_math.py::test_add[1]", result.stdout)
+        self.assertIn("PASS test_math.py::test_add[2]", result.stdout)
+        self.assertIn("2 passed, 1 failed, 0 discovery errors", result.stdout)
+        self.assertNotIn("test_success", result.stdout)
+
+    def test_invalid_parameter_row_preserves_valid_rows_and_their_ids(self) -> None:
+        """
+        A binding error is reported at discovery, and valid rows still run.
+        """
+        self.write(
+            "test_math.py",
+            """from engtest import param
+
+@param(2, 3, 4)
+@param()
+@param(5, 6)
+def test_add(a=2, b=3, /):
+    assert a + b in (5, 11)
+""",
+            PASSING_TEST,
+        )
+
+        result = self.run_engtest()
+
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn(
+            "ERROR test_math.py::test_add[0]: Invalid parameter row:", result.stderr
+        )
+        self.assertIn("PASS test_math.py::test_add[1]", result.stdout)
+        self.assertIn("PASS test_math.py::test_add[2]", result.stdout)
+        self.assertIn("PASS test_math.py::test_success", result.stdout)
+        self.assertIn("3 passed, 0 failed, 1 discovery errors", result.stdout)
+
+    @unittest.skipIf(sys.version_info < (3, 14), "requires deferred annotations")
+    def test_parameter_binding_does_not_evaluate_annotations(self) -> None:
+        """
+        A type available only to a type checker does not prevent collection.
+        """
+        self.write(
+            "test_math.py",
+            """from typing import TYPE_CHECKING
+
+from engtest import param
+
+if TYPE_CHECKING:
+    from decimal import Decimal
+
+@param(42)
+def test_value(value: Decimal):
+    assert value == 42
+""",
+        )
+
+        result = self.run_engtest()
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("PASS test_math.py::test_value[0]", result.stdout)
+
+    def test_parameter_binding_uses_the_decorated_function(self) -> None:
+        """
+        A decorator can supply an argument when the runner calls the test.
+        """
+        self.write(
+            "test_math.py",
+            """import os
+from unittest.mock import patch
+
+from engtest import param
+
+@param()
+@patch("os.getcwd")
+def test_cwd(mock_getcwd):
+    assert os.getcwd is mock_getcwd
+""",
+        )
+
+        result = self.run_engtest()
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("PASS test_math.py::test_cwd[0]", result.stdout)
+
     def test_discovery_errors_are_reported_alongside_valid_tests(self) -> None:
         """
         A passing test in another file does not mask a discovery error.
