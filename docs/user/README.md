@@ -13,18 +13,20 @@ def test_addition():
     assert 1 + 2 == 3
 ```
 
-Run the full suite, one file, or one function from the project root.
+Run the full suite, a directory, one file, or one function from the project root.
 
 ```sh
 uv run engtest
+uv run engtest tests/unit
 uv run engtest test_math.py
 uv run engtest test_math.py::test_addition
 ```
 
-engtest searches for `test_*.py` files recursively, skipping hidden
-directories, virtual environments, `__pycache__`, and directory symlinks.
-It calls locally defined, synchronous, non-generator functions whose names
-start with `test_`.
+engtest searches for `test_*.py` files recursively from the working directory
+or the directory you select. It skips hidden directories, virtual environments,
+`__pycache__`, and directory symlinks during that search. You can explicitly
+select one of those directories as the starting point. engtest calls locally
+defined, synchronous, non-generator functions whose names start with `test_`.
 
 Each result includes a test identifier and duration. Pass the
 printed seed with `--seed` to replay the order for the same selection and

@@ -71,6 +71,80 @@ class RunnerIntegrationTests(unittest.TestCase):
         )
         self.assertRegex(result.stdout, r"3 passed, 0 failed.* in \d+\.\d+s")
 
+    def test_directory_target_runs_tests_in_its_tree(self) -> None:
+        """
+        Relative and absolute directory targets collect the same subtree.
+        """
+        self.write("tests/unit/test_runner.py", PASSING_TEST)
+        self.write("tests/unit/nested/test_runner.py", PASSING_TEST)
+        self.write("tests/unit/helper.py", "raise RuntimeError('not a test file')")
+        self.write("tests/other/test_runner.py", "raise RuntimeError('outside target')")
+        self.write("test_runner.py", "raise RuntimeError('outside target')")
+
+        directory = pathlib.Path("tests/unit")
+        for target in (directory, self.root.resolve() / directory):
+            with self.subTest(target=target):
+                result = self.run_engtest(str(target))
+
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertCountEqual(
+                    re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE),
+                    [
+                        "tests/unit/test_runner.py::test_success",
+                        "tests/unit/nested/test_runner.py::test_success",
+                    ],
+                )
+
+    def test_explicit_hidden_directory_applies_exclusions_to_subdirectories(
+        self,
+    ) -> None:
+        """
+        Selecting a hidden directory starts discovery there.
+        """
+        self.write(".fixtures/nested/test_runner.py", PASSING_TEST)
+        self.write(".fixtures/env/pyvenv.cfg", "")
+        for directory in (".hidden", "__pycache__", "env"):
+            self.write(
+                f".fixtures/{directory}/test_ignored.py",
+                "raise RuntimeError('excluded directory')",
+            )
+
+        result = self.run_engtest(".fixtures")
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(
+            re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE),
+            [".fixtures/nested/test_runner.py::test_success"],
+        )
+
+    def test_directory_target_outside_working_directory(self) -> None:
+        """
+        An external directory uses absolute test IDs and can import from CWD.
+        """
+        self.write("suite_helper.py", "value = 42")
+        with tempfile.TemporaryDirectory() as external:
+            path = pathlib.Path(external).resolve() / "test_runner.py"
+            path.write_text(
+                "from suite_helper import value\n"
+                "def test_success():\n"
+                "    assert value == 42\n",
+                encoding="utf-8",
+            )
+            result = self.run_engtest(str(path.parent))
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn(f"PASS {path.as_posix()}::test_success", result.stdout)
+
+    def test_help_lists_directory_targets(self) -> None:
+        """
+        The command's help describes recursive directory selection.
+        """
+        result = self.run_engtest("--help")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("DIR | FILE[::FUNCTION]", result.stdout)
+        self.assertIn("directory to search recursively", result.stdout)
+
     def test_reported_seed_replays_execution_order(self) -> None:
         """
         Passing the printed seed replays the order of an unseeded run.
@@ -245,53 +319,84 @@ def test_cwd(mock_getcwd):
         """
         A passing test in another file does not mask a discovery error.
         """
-        self.write("test_good.py", PASSING_TEST)
-        self.write("test_import.py", "raise ImportError('deliberate import failure')\n")
-        self.write("test_syntax.py", "def test_invalid(\n")
-        self.write("test_exit.py", "raise SystemExit(0)\n")
+        self.write("tests/test_good.py", PASSING_TEST)
+        self.write(
+            "tests/test_import.py", "raise ImportError('deliberate import failure')\n"
+        )
+        self.write("tests/test_syntax.py", "def test_invalid(\n")
+        self.write("tests/test_exit.py", "raise SystemExit(0)\n")
 
-        result = self.run_engtest()
+        for args in ((), ("tests",)):
+            with self.subTest(args=args):
+                result = self.run_engtest(*args)
 
-        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
-        self.assertIn("PASS test_good.py::test_success", result.stdout)
-        self.assertIn("3 discovery errors", result.stdout)
-        for message in (
-            "test_import.py",
-            "ImportError: deliberate import failure",
-            "test_syntax.py",
-            "SyntaxError:",
-            "test_exit.py",
-            "SystemExit: 0",
-        ):
-            self.assertIn(message, result.stderr)
+                self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+                self.assertIn("PASS tests/test_good.py::test_success", result.stdout)
+                self.assertIn("3 discovery errors", result.stdout)
+                for message in (
+                    "ERROR tests/test_import.py:",
+                    "ImportError: deliberate import failure",
+                    "ERROR tests/test_syntax.py:",
+                    "SyntaxError:",
+                    "ERROR tests/test_exit.py:",
+                    "SystemExit: 0",
+                ):
+                    self.assertIn(message, result.stderr)
 
     def test_empty_selections_exit_with_no_tests(self) -> None:
         """
         An empty selection exits with code 5.
 
-        The check covers the whole suite, a class-only file, and a named test.
+        The check covers the whole suite, a directory, a file, and a named test.
         """
         self.write(
             "test_empty.py", "class TestExample:\n    def test_method(self): pass\n"
         )
-        for args in ((), ("test_empty.py",), ("test_empty.py::test_missing",)):
+        (self.root / "empty").mkdir()
+        for args in (
+            (),
+            ("empty",),
+            ("test_empty.py",),
+            ("test_empty.py::test_missing",),
+        ):
             with self.subTest(args=args):
                 result = self.run_engtest(*args)
 
                 self.assertEqual(result.returncode, 5, result.stderr + result.stdout)
-                self.assertIn("No tests found", result.stdout)
+                message = f"No tests found for {args[0]}" if args else "No tests found"
+                self.assertIn(message, result.stdout)
 
     def test_invalid_targets_exit_with_an_error(self) -> None:
         """
-        A missing file or a malformed function selector exits with code 2.
+        Missing paths and invalid function selectors exit with code 2.
         """
         self.write("test_math.py", ADDITION_TEST)
+        self.write("test_directory.py/test_math.py", ADDITION_TEST)
 
-        for args in (("test_missing.py",), ("test_math.py::",)):
-            with self.subTest(args=args):
-                result = self.run_engtest(*args)
+        for target in (
+            "test_missing.py",
+            "missing_directory",
+            "test_math.py::",
+            "test_directory.py::test_addition",
+        ):
+            with self.subTest(target=target):
+                result = self.run_engtest(target)
 
                 self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+                self.assertIn("ERROR ", result.stderr)
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX parent path resolution")
+    def test_missing_directory_cannot_select_its_parent(self) -> None:
+        """
+        An invalid path ending in ".." cannot select the current directory.
+        """
+        self.write("test_math.py", ADDITION_TEST)
+        target = str(pathlib.Path("missing_directory") / "..")
+
+        result = self.run_engtest(target)
+
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn(f"ERROR {target}:", result.stderr)
 
     def test_non_integer_seed_exits_with_a_usage_error(self) -> None:
         """

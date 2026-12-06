@@ -16,9 +16,9 @@ Parameter Row:
 One set of positional arguments for a Test Function.
 
 Target:
-An optional command-line selection written as a Test File path or a Test File
-path followed by `::` and a Test Function name. Relative paths are resolved
-from the working directory.
+An optional command-line selection written as a directory path, a Test File
+path, or a Test File path followed by `::` and a Test Function name. Relative
+paths are resolved from the working directory.
 
 Discovery:
 The process of finding Test Files, loading them, and collecting Test Functions

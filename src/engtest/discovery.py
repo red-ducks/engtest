@@ -57,38 +57,58 @@ class Discovery:
 
 def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     """
-    Collect tests recursively from root, or limit collection to a file or
-    FILE::FUNCTION target.
+    Collect tests from root or a directory, file, or FILE::FUNCTION target.
 
     Resolve relative targets against root. Return discovery errors alongside
     any tests that could be collected.
     """
     if target is None:
-        discovery = Discovery()
-        for path in _test_files(root, discovery.errors):
-            _collect_file(root, path, discovery)
-        return discovery
+        return _discover_directory(root, root)
 
-    filename, separator, selected_name = target.partition("::")
-    if not filename or (separator and not selected_name.isidentifier()):
+    path_text, separator, selected_name = target.partition("::")
+    if not path_text or (separator and not selected_name.isidentifier()):
         return Discovery(
-            errors=[DiscoveryError(target, "Expected FILE or FILE::FUNCTION")]
+            errors=[DiscoveryError(target, "Expected DIR, FILE, or FILE::FUNCTION")]
         )
 
     try:
-        path = pathlib.Path(os.path.abspath(root / filename))
+        root = root.absolute()
+        path = root / path_text
+        is_directory = not separator and path.is_dir()
+        if is_directory and ".." in path.parts:
+            # A symlink before ".." can lead to a different parent.
+            path = path.resolve(strict=True)
+        else:
+            path = pathlib.Path(os.path.abspath(path))
         is_test_file = (
-            fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN) and path.is_file()
+            not is_directory
+            and fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN)
+            and path.is_file()
         )
-    except (OSError, ValueError) as exc:
-        return Discovery(errors=[DiscoveryError(filename, str(exc))])
+    except (OSError, RuntimeError, ValueError) as exc:
+        return Discovery(errors=[DiscoveryError(path_text, str(exc))])
+
+    if is_directory:
+        return _discover_directory(root, path)
 
     if not is_test_file:
         message = f"Expected an existing {TEST_FILE_PATTERN} file"
-        return Discovery(errors=[DiscoveryError(filename, message)])
+        if not separator:
+            message += " or directory"
+        return Discovery(errors=[DiscoveryError(path_text, message)])
 
     discovery = Discovery()
     _collect_file(root, path, discovery, selected_name or None)
+    return discovery
+
+
+def _discover_directory(root: pathlib.Path, directory: pathlib.Path) -> Discovery:
+    """
+    Collect tests under directory, using root as the base for path labels.
+    """
+    discovery = Discovery()
+    for path in _test_files(root, directory, discovery.errors):
+        _collect_file(root, path, discovery)
     return discovery
 
 
@@ -197,25 +217,25 @@ def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:
 
 
 def _test_files(
-    root: pathlib.Path, errors: list[DiscoveryError]
+    root: pathlib.Path, directory: pathlib.Path, errors: list[DiscoveryError]
 ) -> collections.abc.Iterator[pathlib.Path]:
     """
-    Yield matching test files in traversal order.
+    Yield matching test files under directory and label walk errors from root.
 
-    Skip hidden directories, virtual environments, __pycache__, and directory
-    symlinks. Record filesystem walk errors for the caller.
+    Below the starting directory, skip hidden directories, virtual environments,
+    __pycache__, and directory symlinks.
     """
 
     def record_error(exc: OSError) -> None:
         """
-        Record the failed path, falling back to the root if unavailable.
+        Record the failed path, falling back to the starting directory.
         """
-        path = pathlib.Path(exc.filename) if exc.filename else root
+        path = pathlib.Path(exc.filename) if exc.filename else directory
         errors.append(DiscoveryError(_path_label(root, path), str(exc)))
 
-    for directory, subdirs, filenames in os.walk(root, onerror=record_error):
-        path = pathlib.Path(directory)
-        if path != root and "pyvenv.cfg" in filenames:
+    for dirpath, subdirs, filenames in os.walk(directory, onerror=record_error):
+        path = pathlib.Path(dirpath)
+        if path != directory and "pyvenv.cfg" in filenames:
             subdirs.clear()
             continue
         subdirs[:] = sorted(
