@@ -72,6 +72,9 @@ instance/
 # Sphinx documentation
 docs/_build/
 
+# Local specs
+/docs/spec/
+
 # PyBuilder
 .pybuilder/
 target/
