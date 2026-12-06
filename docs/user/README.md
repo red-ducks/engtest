@@ -24,9 +24,9 @@ uv run engtest test_math.py::test_addition
 engtest searches for `test_*.py` files recursively, skipping hidden
 directories, virtual environments, `__pycache__`, and directory symlinks.
 It calls locally defined, synchronous, non-generator functions whose names
-start with `test_` and passes them no arguments.
+start with `test_`.
 
-Each result includes a `path::function` identifier and duration. Pass the
+Each result includes a test identifier and duration. Pass the
 printed seed with `--seed` to replay the order for the same selection and
 Python version. Import errors include tracebacks, and tests in other files
 still run.
@@ -39,6 +39,29 @@ still run.
 | 5 | No tests matched. |
 
 Discovery errors take precedence over test failures.
+
+## Run a test with several inputs
+
+Use one `@param(...)` decorator per set of positional arguments.
+
+```python
+from engtest import param
+
+
+@param(1, 2, 3)
+@param(2, 3, 5)
+@param(0, 0, 0)
+def test_add(a: int, b: int, expected: int):
+    assert a + b == expected
+```
+
+`uv run engtest test_math.py::test_add` runs all three rows. Results use IDs
+such as `test_math.py::test_add[0]`. Indices count from the top decorator,
+starting at zero. The seed determines the execution order.
+
+An invalid row reports a discovery error with its row ID. Valid rows still
+run. A test without `@param` runs once with no arguments and uses the
+`path::function` ID.
 
 See the [glossary](../GLOSSARY.md) for shared terminology or return to the
 [documentation index](../README.md).
