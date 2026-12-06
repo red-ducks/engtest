@@ -22,6 +22,11 @@ jobs:
         run: |
           uv python install
           uv sync --locked
+      - name: Run independent CLI tests
+        run: uv run --locked python -m unittest discover -s integration -v
+      - name: Run engtest's own suite
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --locked engtest
       - name: Lint and check formatting with Ruff
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |

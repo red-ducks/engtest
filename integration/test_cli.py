@@ -1,0 +1,212 @@
+"""
+Check the installed command independently of engtest's own test runner.
+"""
+
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+# ---- Helpers ----
+
+ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
+PASSING_TEST = "def test_success():\n    assert True\n"
+FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
+
+
+class RunnerIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.root = pathlib.Path(temp_dir.name)
+
+    def write(self, path: str, *sources: str) -> None:
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("\n".join(sources), encoding="utf-8")
+
+    def run_engtest(self, *args: str) -> subprocess.CompletedProcess[str]:
+        executable = pathlib.Path(sys.executable).with_name(
+            "engtest.exe" if os.name == "nt" else "engtest"
+        )
+        return subprocess.run(
+            [executable, *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
+    # ---- Tests ----
+
+    def test_recursive_discovery_reports_passes_with_distinct_ids(self) -> None:
+        """
+        IDs distinguish identically named tests in different directories.
+
+        Discovery skips helpers and virtual environments.
+        """
+        self.write("test_runner.py", PASSING_TEST)
+        self.write("nested/test_runner.py", PASSING_TEST)
+        self.write("nested/test_more.py", "def test_two():\n    assert True\n")
+        self.write("helper.py", "raise RuntimeError('not a test module')\n")
+        self.write(
+            ".venv/test_ignored.py", "raise RuntimeError('not a project test')\n"
+        )
+
+        result = self.run_engtest()
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        order = re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE)
+        self.assertCountEqual(
+            order,
+            [
+                "test_runner.py::test_success",
+                "nested/test_runner.py::test_success",
+                "nested/test_more.py::test_two",
+            ],
+        )
+        self.assertRegex(result.stdout, r"3 passed, 0 failed.* in \d+\.\d+s")
+
+    def test_reported_seed_replays_execution_order(self) -> None:
+        """
+        Passing the printed seed replays the order of an unseeded run.
+        """
+        self.write(
+            "test_math.py",
+            ADDITION_TEST,
+            "def test_division():\n    assert 6 // 2 == 3\n",
+            "def test_subtraction():\n    assert 5 - 2 == 3\n",
+        )
+
+        result = self.run_engtest()
+        seed = re.search(r"^Seed: (\d+)$", result.stdout, re.MULTILINE)
+        if seed is None:
+            self.fail(f"Missing seed in runner output:\n{result.stdout}")
+        replay = self.run_engtest("--seed", seed[1])
+
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(replay.returncode, 0, replay.stderr + replay.stdout)
+        original_order = re.findall(r"^PASS (\S+)", result.stdout, re.MULTILINE)
+        self.assertEqual(len(original_order), 3)
+        self.assertEqual(
+            re.findall(r"^PASS (\S+)", replay.stdout, re.MULTILINE),
+            original_order,
+        )
+
+    def test_file_selection_reports_only_the_selected_file(self) -> None:
+        """
+        File selection skips imports from other test files.
+
+        The report includes module-level tests from the selected file.
+        """
+        self.write(
+            "tests/test_runner.py",
+            PASSING_TEST,
+            FAILING_TEST,
+            "def test_exception():\n    raise RuntimeError('unexpected')\n",
+            "class TestExample:\n    def test_method(self):\n        assert False\n",
+        )
+        self.write("test_other.py", "raise RuntimeError('unselected module')\n")
+
+        result = self.run_engtest("tests/test_runner.py", "--seed", "12345")
+
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("Seed: 12345", result.stdout)
+        self.assertIn("PASS tests/test_runner.py::test_success", result.stdout)
+        self.assertIn("1 passed, 2 failed", result.stdout)
+        self.assertIn("RuntimeError: unexpected", result.stdout)
+        self.assertNotIn("test_method", result.stdout)
+
+    def test_function_selection_reports_only_the_selected_failure(self) -> None:
+        """
+        A function selector reports the selected failure and its traceback.
+
+        The other functions in the file are skipped.
+        """
+        self.write("tests/test_runner.py", PASSING_TEST, FAILING_TEST)
+
+        result = self.run_engtest("tests/test_runner.py::test_failure")
+
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("FAIL tests/test_runner.py::test_failure", result.stdout)
+        self.assertIn("Traceback (most recent call last)", result.stdout)
+        self.assertIn("AssertionError: deliberate failure", result.stdout)
+        self.assertIn("0 passed, 1 failed", result.stdout)
+        self.assertNotIn("test_success", result.stdout)
+
+    def test_discovery_errors_are_reported_alongside_valid_tests(self) -> None:
+        """
+        A passing test in another file does not mask a discovery error.
+        """
+        self.write("test_good.py", PASSING_TEST)
+        self.write("test_import.py", "raise ImportError('deliberate import failure')\n")
+        self.write("test_syntax.py", "def test_invalid(\n")
+        self.write("test_exit.py", "raise SystemExit(0)\n")
+
+        result = self.run_engtest()
+
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn("PASS test_good.py::test_success", result.stdout)
+        self.assertIn("3 discovery errors", result.stdout)
+        for message in (
+            "test_import.py",
+            "ImportError: deliberate import failure",
+            "test_syntax.py",
+            "SyntaxError:",
+            "test_exit.py",
+            "SystemExit: 0",
+        ):
+            self.assertIn(message, result.stderr)
+
+    def test_empty_selections_exit_with_no_tests(self) -> None:
+        """
+        An empty selection exits with code 5.
+
+        The check covers the whole suite, a class-only file, and a named test.
+        """
+        self.write(
+            "test_empty.py", "class TestExample:\n    def test_method(self): pass\n"
+        )
+        for args in ((), ("test_empty.py",), ("test_empty.py::test_missing",)):
+            with self.subTest(args=args):
+                result = self.run_engtest(*args)
+
+                self.assertEqual(result.returncode, 5, result.stderr + result.stdout)
+                self.assertIn("No tests found", result.stdout)
+
+    def test_invalid_targets_exit_with_an_error(self) -> None:
+        """
+        A missing file or a malformed function selector exits with code 2.
+        """
+        self.write("test_math.py", ADDITION_TEST)
+
+        for args in (("test_missing.py",), ("test_math.py::",)):
+            with self.subTest(args=args):
+                result = self.run_engtest(*args)
+
+                self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+
+    def test_non_integer_seed_exits_with_a_usage_error(self) -> None:
+        """
+        A non-integer seed is a usage error, so stderr identifies --seed.
+        """
+        result = self.run_engtest("--seed", "abc")
+
+        self.assertEqual(result.returncode, 2, result.stderr + result.stdout)
+        self.assertIn("--seed", result.stderr)
+
+    def test_system_exit_cannot_report_success(self) -> None:
+        """
+        A test raising SystemExit(0) still makes the CLI exit with code 1.
+        """
+        self.write("test_exit.py", "def test_exit():\n    raise SystemExit(0)\n")
+
+        result = self.run_engtest()
+
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("SystemExit: 0", result.stdout)
+        self.assertIn("0 passed, 1 failed", result.stdout)
