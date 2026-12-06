@@ -21,8 +21,9 @@ path followed by `::` and a Test Function name. Relative paths are resolved
 from the working directory.
 
 Discovery:
-The process of finding Test Files, loading them, and collecting Test Cases
-that match the Target, if supplied.
+The process of finding Test Files, loading them, and collecting Test Functions
+that match the Target, if supplied. Each valid Parameter Row produces its own
+Test Case.
 
 Discovery Error:
 A problem encountered during Discovery, such as an invalid Target, a Test File

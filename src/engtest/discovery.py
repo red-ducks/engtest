@@ -12,11 +12,8 @@ import pathlib
 import sys
 import traceback as traceback_module
 
-from engtest import _PARAM_ROWS
+from engtest import _param_rows
 from engtest.module_loading import load_test_module
-
-if sys.version_info >= (3, 14):
-    import annotationlib
 
 TEST_FILE_PATTERN = "test_*.py"
 
@@ -144,7 +141,7 @@ def _collect_file(
             )
             continue
 
-        rows: tuple[tuple[object, ...], ...] = getattr(function, _PARAM_ROWS, ())
+        rows = _param_rows(function)
         if rows:
             _collect_parameter_rows(test_id, function, rows, discovery)
         else:
@@ -162,6 +159,9 @@ def _collect_parameter_rows(
     """
     try:
         if sys.version_info >= (3, 14):
+            # Binding arguments does not require evaluating deferred annotations.
+            import annotationlib
+
             signature = inspect.signature(
                 function,
                 follow_wrapped=False,

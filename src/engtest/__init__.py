@@ -3,10 +3,9 @@ Run Python test functions with engtest.
 """
 
 import collections.abc
-import typing
 
 _PARAM_ROWS = "__engtest_param_rows__"
-_TestFunction = typing.TypeVar("_TestFunction", bound=collections.abc.Callable)
+_TestFunction = collections.abc.Callable[..., object]
 
 
 def param(*args: object) -> collections.abc.Callable[[_TestFunction], _TestFunction]:
@@ -16,8 +15,14 @@ def param(*args: object) -> collections.abc.Callable[[_TestFunction], _TestFunct
 
     def decorate(function: _TestFunction) -> _TestFunction:
         # Python applies decorators from bottom to top.
-        rows = getattr(function, _PARAM_ROWS, ())
-        setattr(function, _PARAM_ROWS, (args, *rows))
+        setattr(function, _PARAM_ROWS, (args, *_param_rows(function)))
         return function
 
     return decorate
+
+
+def _param_rows(function: _TestFunction) -> tuple[tuple[object, ...], ...]:
+    """
+    Return the positional argument rows in decorator order.
+    """
+    return getattr(function, _PARAM_ROWS, ())
