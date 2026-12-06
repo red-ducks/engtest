@@ -21,6 +21,17 @@ uv run engtest test_math.py
 uv run engtest test_math.py::test_addition
 ```
 
+Use `*` in the function name to select a group of tests in one file. Quote the
+target so the shell passes the `*` to engtest.
+
+```sh
+uv run engtest 'test_math.py::test_add*'
+```
+
+Each `*` matches zero or more characters, and matching is case-sensitive.
+Use `test_math.py::*` to select every test function in that file. A matching
+parameterized function runs every valid row.
+
 engtest searches for `test_*.py` files recursively, skipping hidden
 directories, virtual environments, `__pycache__`, and directory symlinks.
 It calls locally defined, synchronous, non-generator functions whose names

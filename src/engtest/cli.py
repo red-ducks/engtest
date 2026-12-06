@@ -36,7 +36,12 @@ def main() -> ExitCode:
     Discovery errors take precedence over test failures in the exit code.
     """
     parser = argparse.ArgumentParser(description="Run ordinary Python test functions.")
-    parser.add_argument("target", metavar="FILE[::FUNCTION]", nargs="?")
+    parser.add_argument(
+        "target",
+        metavar="FILE[::FUNCTION_PATTERN]",
+        nargs="?",
+        help="select a test file and optionally match function names with '*'",
+    )
     parser.add_argument("--seed", type=int, help="reproduce test order with this seed")
     args = parser.parse_args()
 
