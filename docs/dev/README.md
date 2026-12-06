@@ -25,11 +25,12 @@ across the configured Python versions.
 
 The engtest suite covers discovery, execution, and CLI scenarios that launch
 the installed command in isolated projects. Run just the CLI scenarios with
-`uv run --locked engtest integration/test_cli.py`.
+`uv run --locked engtest integration/cli`.
+
+Both CLI test suites use Python `sh` and run on POSIX systems.
 
 The unittest suite checks the installed command independently. It includes a
-portable smoke test and scenarios that skip on unsupported Python versions or
-platforms.
+smoke test and scenarios gated by the Python version or platform.
 
 ## Build the package
 
