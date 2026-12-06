@@ -1,3 +1,6 @@
+# Local feature specs
+/docs/spec/
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
