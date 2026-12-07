@@ -2,13 +2,14 @@
 Discover CLI tests from the working directory or a selected directory.
 """
 
+import json
 import pathlib
 import re
 
 from engtest import param
 from integration.cli_support import (
-    PASS_ID_PATTERN,
     PASSING_TEST,
+    executed_ids,
     run_engtest,
     temporary_project,
     write,
@@ -32,12 +33,12 @@ def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
         result = run_engtest(root)
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == [
+        assert sorted(executed_ids(root)) == [
             "nested/test_more.py::test_two",
             "nested/test_runner.py::test_success",
             "test_runner.py::test_success",
         ]
-        assert re.search(r"3 passed, 0 failed.* in \d+\.\d+s", result.stdout), (
+        assert re.search(r"^PASS: 3 tests passed in \d+\.\d{2}s\n$", result.stdout), (
             result.stdout
         )
 
@@ -62,7 +63,7 @@ def test_directory_target_runs_tests_in_its_tree(path_kind: str) -> None:
         result = run_engtest(root, str(target))
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == [
+        assert sorted(executed_ids(root)) == [
             "tests/unit/nested/test_runner.py::test_success",
             "tests/unit/test_runner.py::test_success",
         ]
@@ -85,9 +86,7 @@ def test_explicit_hidden_directory_applies_exclusions_to_subdirectories() -> Non
         result = run_engtest(root, ".fixtures")
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert PASS_ID_PATTERN.findall(result.stdout) == [
-            ".fixtures/nested/test_runner.py::test_success"
-        ]
+        assert executed_ids(root) == [".fixtures/nested/test_runner.py::test_success"]
 
 
 def test_directory_target_outside_working_directory() -> None:
@@ -107,7 +106,7 @@ def test_directory_target_outside_working_directory() -> None:
             result = run_engtest(root, str(path.parent))
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert f"PASS {path.as_posix()}::test_success" in result.stdout
+        assert executed_ids(root) == [f"{path.as_posix()}::test_success"]
 
 
 @param()
@@ -129,7 +128,8 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
         result = run_engtest(root, *args)
 
         assert result.returncode == 2, result.stderr + result.stdout
-        assert "PASS tests/test_good.py::test_success" in result.stdout
+        assert executed_ids(root) == ["tests/test_good.py::test_success"]
+        assert "test_success" not in result.stdout
         assert "3 discovery errors" in result.stdout
         assert "ERROR tests/test_import.py:" in result.stderr
         assert "ImportError: deliberate import failure" in result.stderr
@@ -137,3 +137,17 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
         assert "SyntaxError:" in result.stderr
         assert "ERROR tests/test_exit.py:" in result.stderr
         assert "SystemExit: 0" in result.stderr
+        assert "Traceback (most recent call last)" not in result.stderr
+        assert "  Location: tests/test_syntax.py:1" in result.stderr
+        traces = [
+            json.loads(
+                (root / line.removeprefix("  Trace: ")).read_text(encoding="utf-8")
+            )
+            for line in result.stderr.splitlines()
+            if line.startswith("  Trace: ")
+        ]
+        assert {trace["exceptions"][0]["type"] for trace in traces} == {
+            "ImportError",
+            "SyntaxError",
+            "SystemExit",
+        }

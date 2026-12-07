@@ -4,11 +4,19 @@ Run collected tests and record their outcomes.
 
 import collections.abc
 import dataclasses
+import pathlib
 import random
 import time
 import traceback
 
-from engtest.discovery import TestCase
+from engtest.capture import CapturedOutput, capture_output
+from engtest.discovery import DiscoveryError, TestCase
+from engtest.failures import (
+    AssertionDetails,
+    describe_assertion,
+    find_call_site,
+    snapshot_exception,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -20,6 +28,27 @@ class TestResult:
     id: str
     duration: float
     failure: traceback.TracebackException | None
+    output: CapturedOutput = dataclasses.field(default_factory=CapturedOutput)
+    assertion: AssertionDetails | None = None
+    call_site: tuple[str, int] | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class RunResult:
+    root: pathlib.Path
+    target: str | None
+    seed: int
+    duration: float
+    tests: list[TestResult]
+    discovery_errors: list[DiscoveryError]
+    discovery_output: CapturedOutput
+
+    @property
+    def replay_args(self) -> list[str]:
+        args = ["--seed", str(self.seed)] if self.tests else []
+        if self.target is not None:
+            args.extend(["--", self.target])
+        return args
 
 
 def run_tests(tests: collections.abc.Iterable[TestCase], seed: int) -> list[TestResult]:
@@ -39,12 +68,18 @@ def _run_test(test: TestCase) -> TestResult:
     Time one test call and capture exceptions, including SystemExit, as
     failures. Let KeyboardInterrupt propagate.
     """
-    start = time.perf_counter()
-    try:
-        test.function()
-    except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record failures from test code.
-        duration = time.perf_counter() - start
-        return TestResult(
-            test.id, duration, traceback.TracebackException.from_exception(exc)
-        )
-    return TestResult(test.id, time.perf_counter() - start, None)
+    failure = None
+    assertion = None
+    call_site = None
+    with capture_output() as output:
+        start = time.perf_counter()
+        try:
+            test.function()
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
+            duration = time.perf_counter() - start
+            failure = snapshot_exception(exc)
+            assertion = describe_assertion(exc, failure)
+            call_site = find_call_site(exc, test.function)
+        else:
+            duration = time.perf_counter() - start
+    return TestResult(test.id, duration, failure, output, assertion, call_site)

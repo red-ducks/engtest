@@ -39,16 +39,47 @@ Each `*` matches zero or more characters, and matching is case-sensitive.
 Use `test_math.py::*` to select every test function in that file. A matching
 parameterized function runs every valid row.
 
-Each result includes a test identifier and duration. Pass the
-printed seed with `--seed` to replay the order for the same selection and
-Python version. Import errors include tracebacks, and tests in other files
-still run.
+## Read test output
+
+A successful run prints one line.
+
+```text
+PASS: 128 tests passed in 1.24s
+```
+
+Failed runs show counts, the Seed and replay command, and a concise block for
+each failed Test Case. Use the replay command from the same working directory
+and with the same Python version to reproduce the Test Case order.
+
+```text
+FAIL: 127 passed, 1 failed in 1.32s
+Seed: 48291
+Replay: engtest --seed 48291
+FAIL tests/test_cart.py::test_apply_discount
+  Location: tests/test_cart.py:42
+  Assertion: assert total == 90
+  Expected: 90
+  Actual: 100
+  Trace: .engtest/runs/run-abc123/f001.json
+```
+
+When available, assertion diagnostics show both operands of a simple equality
+check using source literals or names bound when the assertion failed.
+Exceptions from a helper also show the call site in the Test Function.
+Discovery Errors appear on stderr. Tests from other files still run.
+
+The trace path is relative to the working directory. Its JSON includes the
+complete traceback, structured exception details, captured test output, and
+local variable representations. The neighboring `run.json` records the
+original selection, Seed, Python version, execution order, and captured
+discovery output. Each invocation gets its own directory. Add `.engtest/`
+to the project's Git ignore rules.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | At least one test ran and all passed. |
 | 1 | One or more tests failed. |
-| 2 | Discovery failed or the command line was invalid. |
+| 2 | Discovery failed, the command line was invalid, or diagnostics could not be saved. |
 | 5 | No tests matched. |
 
 Discovery errors take precedence over test failures.

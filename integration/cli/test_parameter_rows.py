@@ -4,8 +4,8 @@ Discover, select, and run parameter rows through the installed CLI.
 
 from integration.cli_support import (
     FAILING_TEST,
-    PASS_ID_PATTERN,
     PASSING_TEST,
+    executed_ids,
     run_engtest,
     temporary_project,
     write,
@@ -36,9 +36,9 @@ def test_add(a: int, b: int, expected: int):
         assert result.returncode == 1, result.stderr + result.stdout
         assert result.stderr == ""
         assert "FAIL test_math.py::test_add[0]" in result.stdout
-        assert "PASS test_math.py::test_add[1]" in result.stdout
-        assert "PASS test_math.py::test_add[2]" in result.stdout
-        assert "2 passed, 1 failed, 0 discovery errors" in result.stdout
+        assert "test_math.py::test_add[1]" in executed_ids(root)
+        assert "test_math.py::test_add[2]" in executed_ids(root)
+        assert "2 passed, 1 failed" in result.stdout
         assert "test_success" not in result.stdout
 
 
@@ -68,7 +68,7 @@ def test_add_with_inputs(a, b, expected):
         result = run_engtest(root, "test_math.py::test_add*")
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == [
+        assert sorted(executed_ids(root)) == [
             "test_math.py::test_add",
             "test_math.py::test_add_with_inputs[0]",
             "test_math.py::test_add_with_inputs[1]",
@@ -100,10 +100,10 @@ def test_add(a=2, b=3, /):
         assert (
             "ERROR test_math.py::test_add[0]: Invalid parameter row:" in result.stderr
         )
-        assert "PASS test_math.py::test_add[1]" in result.stdout
-        assert "PASS test_math.py::test_add[2]" in result.stdout
-        assert "PASS test_math.py::test_success" in result.stdout
-        assert "3 passed, 0 failed, 1 discovery errors" in result.stdout
+        assert "test_math.py::test_add[1]" in executed_ids(root)
+        assert "test_math.py::test_add[2]" in executed_ids(root)
+        assert "test_math.py::test_success" in executed_ids(root)
+        assert "3 passed, 0 failed, 1 discovery error" in result.stdout
 
 
 def test_parameter_binding_uses_the_decorated_function() -> None:
@@ -129,4 +129,4 @@ def test_cwd(mock_getcwd):
         result = run_engtest(root)
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert "PASS test_math.py::test_cwd[0]" in result.stdout
+        assert executed_ids(root) == ["test_math.py::test_cwd[0]"]
