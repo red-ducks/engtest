@@ -74,43 +74,48 @@ def describe_assertion(
 
     frame = failure.tb_frame
     source = "".join(linecache.getlines(frame.f_code.co_filename, frame.f_globals))
+    assertion = _assertion_at(source, failure.tb_lineno, snapshot.stack[-1].colno)
+    if assertion is None:
+        return None
+
+    statement = ast.get_source_segment(source, assertion)
+    if statement is None:
+        return None
+
+    match assertion.test:
+        case ast.Compare(left=left, ops=[ast.Eq()], comparators=[right]):
+            actual = _operand_repr(left, frame)
+            expected = _operand_repr(right, frame)
+            if actual is not None and expected is not None:
+                return AssertionDetails(statement, expected=expected, actual=actual)
+    return AssertionDetails(statement)
+
+
+def _assertion_at(source: str, line: int, column: int | None) -> ast.Assert | None:
+    """
+    Find the assertion covering the failing instruction's source location.
+    """
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return None
 
-    column = snapshot.stack[-1].colno
-    matches = [
+    candidates = [
         node
         for node in ast.walk(tree)
         if isinstance(node, ast.Assert)
-        and node.lineno <= failure.tb_lineno <= (node.end_lineno or node.lineno)
-        and (
-            column is None
-            or (node.lineno, node.col_offset)
-            <= (failure.tb_lineno, column)
-            < (node.end_lineno or node.lineno, node.end_col_offset or 0)
-        )
+        and node.lineno <= line <= (node.end_lineno or node.lineno)
     ]
-    if len(matches) != 1:
-        return None
-
-    assertion = matches[0]
-    statement = ast.get_source_segment(source, assertion)
-    if statement is None:
-        return None
-
-    comparison = assertion.test
-    if (
-        isinstance(comparison, ast.Compare)
-        and len(comparison.ops) == 1
-        and isinstance(comparison.ops[0], ast.Eq)
-    ):
-        actual = _operand_repr(comparison.left, frame)
-        expected = _operand_repr(comparison.comparators[0], frame)
-        if actual is not None and expected is not None:
-            return AssertionDetails(statement, expected=expected, actual=actual)
-    return AssertionDetails(statement)
+    if column is not None:
+        position = (line, column)
+        candidates = [
+            node
+            for node in candidates
+            if (node.lineno, node.col_offset)
+            <= position
+            < (node.end_lineno or node.lineno, node.end_col_offset or 0)
+        ]
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _operand_repr(node: ast.expr, frame: types.FrameType) -> str | None:
