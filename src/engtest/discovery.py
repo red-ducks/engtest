@@ -11,8 +11,10 @@ import os
 import pathlib
 import sys
 import traceback as traceback_module
+import types
 
 from engtest import _param_rows
+from engtest.failures import snapshot_exception
 from engtest.module_loading import load_test_module
 
 TEST_FILE_PATTERN = "test_*.py"
@@ -41,6 +43,7 @@ class DiscoveryError:
     path: str
     message: str
     traceback: traceback_module.TracebackException | None = None
+    location: tuple[str, int] | None = None
 
 
 @dataclasses.dataclass
@@ -134,7 +137,7 @@ def _collect_file(
             DiscoveryError(
                 label,
                 "Could not import test module",
-                traceback_module.TracebackException.from_exception(exc),
+                snapshot_exception(exc),
             )
         )
         return
@@ -159,7 +162,12 @@ def _collect_file(
         ):
             discovery.errors.append(
                 DiscoveryError(
-                    test_id, "Expected a synchronous, non-generator function"
+                    test_id,
+                    "Expected a synchronous, non-generator function",
+                    location=(
+                        function.__code__.co_filename,
+                        function.__code__.co_firstlineno,
+                    ),
                 )
             )
             continue
@@ -173,13 +181,14 @@ def _collect_file(
 
 def _collect_parameter_rows(
     test_id: str,
-    function: collections.abc.Callable[..., object],
+    function: types.FunctionType,
     rows: tuple[tuple[object, ...], ...],
     discovery: Discovery,
 ) -> None:
     """
     Collect each row that binds to the function and report invalid rows.
     """
+    location = (function.__code__.co_filename, function.__code__.co_firstlineno)
     try:
         if sys.version_info >= (3, 14):
             # Binding arguments does not require evaluating deferred annotations.
@@ -194,7 +203,9 @@ def _collect_parameter_rows(
             signature = inspect.signature(function, follow_wrapped=False)
     except (TypeError, ValueError) as exc:
         discovery.errors.append(
-            DiscoveryError(test_id, f"Could not inspect test signature: {exc}")
+            DiscoveryError(
+                test_id, f"Could not inspect test signature: {exc}", location=location
+            )
         )
         return
 
@@ -204,7 +215,9 @@ def _collect_parameter_rows(
             signature.bind(*args)
         except TypeError as exc:
             discovery.errors.append(
-                DiscoveryError(row_id, f"Invalid parameter row: {exc}")
+                DiscoveryError(
+                    row_id, f"Invalid parameter row: {exc}", location=location
+                )
             )
         else:
             discovery.tests.append(TestCase(row_id, functools.partial(function, *args)))

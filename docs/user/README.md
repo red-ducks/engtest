@@ -57,14 +57,20 @@ Seed: 48291
 Replay: engtest --seed 48291
 FAIL tests/test_cart.py::test_apply_discount
   Location: tests/test_cart.py:42
-  Exception: AssertionError: incorrect total
+  Assertion: assert total == 90
+  Expected: 90
+  Actual: 100
   Trace: .engtest/runs/run-abc123/f001.json
 ```
 
+When available, assertion diagnostics show both operands of a simple equality
+check using source literals or names bound when the assertion failed.
+Exceptions from a helper also show the call site in the Test Function.
 Discovery Errors appear on stderr. Tests from other files still run.
 
 The trace path is relative to the working directory. Its JSON includes the
-traceback and captured test output. The neighboring `run.json` records the
+complete traceback, structured exception details, captured test output, and
+local variable representations. The neighboring `run.json` records the
 original selection, Seed, Python version, execution order, and captured
 discovery output. Each invocation gets its own directory. Add `.engtest/`
 to the project's Git ignore rules.

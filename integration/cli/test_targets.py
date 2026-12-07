@@ -55,7 +55,8 @@ def test_function_selection_reports_only_the_selected_failure() -> None:
         assert "FAIL tests/test_runner.py::test_failure" in result.stdout
         assert "Traceback (most recent call last)" not in result.stdout
         assert "Trace: .engtest/runs/" in result.stdout
-        assert "Exception: AssertionError: deliberate failure" in result.stdout
+        assert "Assertion: assert False" in result.stdout
+        assert "Message: deliberate failure" in result.stdout
         assert "0 passed, 1 failed" in result.stdout
         assert "test_success" not in result.stdout
 

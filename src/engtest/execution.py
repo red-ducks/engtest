@@ -11,6 +11,12 @@ import traceback
 
 from engtest.capture import CapturedOutput, capture_output
 from engtest.discovery import DiscoveryError, TestCase
+from engtest.failures import (
+    AssertionDetails,
+    describe_assertion,
+    find_call_site,
+    snapshot_exception,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -23,6 +29,8 @@ class TestResult:
     duration: float
     failure: traceback.TracebackException | None
     output: CapturedOutput = dataclasses.field(default_factory=CapturedOutput)
+    assertion: AssertionDetails | None = None
+    call_site: tuple[str, int] | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -61,13 +69,17 @@ def _run_test(test: TestCase) -> TestResult:
     failures. Let KeyboardInterrupt propagate.
     """
     failure = None
+    assertion = None
+    call_site = None
     with capture_output() as output:
         start = time.perf_counter()
         try:
             test.function()
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
             duration = time.perf_counter() - start
-            failure = traceback.TracebackException.from_exception(exc)
+            failure = snapshot_exception(exc)
+            assertion = describe_assertion(exc, failure)
+            call_site = find_call_site(exc, test.function)
         else:
             duration = time.perf_counter() - start
-    return TestResult(test.id, duration, failure, output)
+    return TestResult(test.id, duration, failure, output, assertion, call_site)

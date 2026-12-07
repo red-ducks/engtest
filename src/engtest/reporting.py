@@ -56,10 +56,14 @@ def report(run: RunResult, paths: TracePaths) -> None:
 
     for index, error in enumerate(run.discovery_errors):
         lines = [f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}"]
-        if error.traceback is not None:
+        location = None
+        if error.location is not None:
+            location = _source_location(run.root, *error.location)
+        elif error.traceback is not None:
             location = _location(run.root, error.traceback)
-            if location is not None:
-                lines.append(f"  Location: {location}")
+        if location is not None:
+            lines.append(f"  Location: {location}")
+        if error.traceback is not None:
             lines.append(f"  Exception: {_exception_summary(error.traceback)}")
         trace = paths.discovery_errors.get(index)
         if trace is not None:
@@ -75,7 +79,22 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     if location is not None:
         lines.append(f"  Location: {location}")
 
-    lines.append(f"  Exception: {_exception_summary(failure)}")
+    assertion = test.assertion
+    if assertion is None:
+        lines.append(f"  Exception: {_exception_summary(failure)}")
+    else:
+        source = " ".join(line.strip() for line in assertion.source.splitlines())
+        lines.append(f"  Assertion: {_excerpt(source)}")
+        if assertion.expected is not None and assertion.actual is not None:
+            lines.append(f"  Expected: {_excerpt(assertion.expected)}")
+            lines.append(f"  Actual: {_excerpt(assertion.actual)}")
+        if str(failure):
+            lines.append(f"  Message: {_excerpt(str(failure))}")
+
+    if test.call_site is not None:
+        call_site = _source_location(root, *test.call_site)
+        if call_site != location:
+            lines.append(f"  Called from: {call_site}")
     if trace is not None:
         lines.append(f"  Trace: {trace}")
     return lines
