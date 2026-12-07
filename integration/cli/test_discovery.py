@@ -8,12 +8,12 @@ import re
 
 from engtest import param
 from integration.cli_support import (
-    PASSING_TEST,
     executed_ids,
     run_engtest,
     temporary_project,
-    write,
 )
+
+DATA = pathlib.Path(__file__).with_name(".data") / "discovery"
 
 
 def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
@@ -21,15 +21,7 @@ def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
     IDs distinguish identically named tests in different directories.
     Discovery skips helpers and virtual environments.
     """
-    with temporary_project() as root:
-        write(root, "test_runner.py", PASSING_TEST)
-        write(root, "nested/test_runner.py", PASSING_TEST)
-        write(root, "nested/test_more.py", "def test_two():\n    assert True\n")
-        write(root, "helper.py", "raise RuntimeError('not a test module')\n")
-        write(
-            root, ".venv/test_ignored.py", "raise RuntimeError('not a project test')\n"
-        )
-
+    with temporary_project(DATA / "recursive-discovery") as root:
         result = run_engtest(root)
 
         assert result.returncode == 0, result.stderr + result.stdout
@@ -49,15 +41,7 @@ def test_directory_target_runs_tests_in_its_tree(path_kind: str) -> None:
     """
     Relative and absolute directory targets collect the same subtree.
     """
-    with temporary_project() as root:
-        write(root, "tests/unit/test_runner.py", PASSING_TEST)
-        write(root, "tests/unit/nested/test_runner.py", PASSING_TEST)
-        write(root, "tests/unit/helper.py", "raise RuntimeError('not a test file')")
-        write(
-            root, "tests/other/test_runner.py", "raise RuntimeError('outside target')"
-        )
-        write(root, "test_runner.py", "raise RuntimeError('outside target')")
-
+    with temporary_project(DATA / "directory-target") as root:
         directory = pathlib.Path("tests/unit")
         target = root.resolve() / directory if path_kind == "absolute" else directory
         result = run_engtest(root, str(target))
@@ -73,16 +57,7 @@ def test_explicit_hidden_directory_applies_exclusions_to_subdirectories() -> Non
     """
     Selecting a hidden directory starts discovery there.
     """
-    with temporary_project() as root:
-        write(root, ".fixtures/nested/test_runner.py", PASSING_TEST)
-        write(root, ".fixtures/env/pyvenv.cfg", "")
-        for directory in (".hidden", "__pycache__", "env"):
-            write(
-                root,
-                f".fixtures/{directory}/test_ignored.py",
-                "raise RuntimeError('excluded directory')",
-            )
-
+    with temporary_project(DATA / "hidden-directory") as root:
         result = run_engtest(root, ".fixtures")
 
         assert result.returncode == 0, result.stderr + result.stdout
@@ -93,17 +68,13 @@ def test_directory_target_outside_working_directory() -> None:
     """
     An external directory uses absolute test IDs and can import from CWD.
     """
-    with temporary_project() as root:
-        write(root, "suite_helper.py", "value = 42")
-        with temporary_project() as external:
-            path = external.resolve() / "test_runner.py"
-            path.write_text(
-                "from suite_helper import value\n"
-                "def test_success():\n"
-                "    assert value == 42\n",
-                encoding="utf-8",
-            )
-            result = run_engtest(root, str(path.parent))
+    data = DATA / "external-directory"
+    with (
+        temporary_project(data / "root") as root,
+        temporary_project(data / "external") as external,
+    ):
+        path = external.resolve() / "test_runner.py"
+        result = run_engtest(root, str(path.parent))
 
         assert result.returncode == 0, result.stderr + result.stdout
         assert executed_ids(root) == [f"{path.as_posix()}::test_success"]
@@ -115,16 +86,7 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
     """
     A passing test in another file does not mask a discovery error.
     """
-    with temporary_project() as root:
-        write(root, "tests/test_good.py", PASSING_TEST)
-        write(
-            root,
-            "tests/test_import.py",
-            "raise ImportError('deliberate import failure')\n",
-        )
-        write(root, "tests/test_syntax.py", "def test_invalid(\n")
-        write(root, "tests/test_exit.py", "raise SystemExit(0)\n")
-
+    with temporary_project(DATA / "discovery-errors") as root:
         result = run_engtest(root, *args)
 
         assert result.returncode == 2, result.stderr + result.stdout

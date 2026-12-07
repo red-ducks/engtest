@@ -7,6 +7,7 @@ import dataclasses
 import io
 import json
 import pathlib
+import shutil
 import sys
 import tempfile
 from collections.abc import Generator
@@ -14,21 +15,16 @@ from typing import Any
 
 import sh
 
-ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
-PASSING_TEST = "def test_success():\n    assert True\n"
-FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
-
 
 @contextlib.contextmanager
-def temporary_project() -> Generator[pathlib.Path, None, None]:
+def temporary_project(
+    source: pathlib.Path | None = None,
+) -> Generator[pathlib.Path, None, None]:
     with tempfile.TemporaryDirectory() as directory:
-        yield pathlib.Path(directory)
-
-
-def write(root: pathlib.Path, path: str, *sources: str) -> None:
-    file = root / path
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text("\n".join(sources), encoding="utf-8")
+        root = pathlib.Path(directory)
+        if source is not None:
+            shutil.copytree(source, root, dirs_exist_ok=True)
+        yield root
 
 
 @dataclasses.dataclass(frozen=True)

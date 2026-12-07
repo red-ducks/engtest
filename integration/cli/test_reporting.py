@@ -3,17 +3,18 @@ Report command usage, replay seeds, and test execution failures.
 """
 
 import json
+import pathlib
 import re
 import shlex
 
 from integration.cli_support import (
-    ADDITION_TEST,
     executed_ids,
     read_run,
     run_engtest,
     temporary_project,
-    write,
 )
+
+DATA = pathlib.Path(__file__).with_name(".data") / "reporting"
 
 
 def test_help_lists_directory_targets() -> None:
@@ -32,15 +33,8 @@ def test_reported_seed_replays_execution_order() -> None:
     """
     Passing the printed seed replays the order of an unseeded run.
     """
-    with temporary_project() as root:
+    with temporary_project(DATA / "seed-replay") as root:
         target = "math suite/test_math.py::test_*"
-        write(
-            root,
-            "math suite/test_math.py",
-            ADDITION_TEST,
-            "def test_division():\n    assert 6 // 2 == 3\n",
-            "def test_subtraction():\n    assert 5 - 2 == 4\n",
-        )
 
         result = run_engtest(root, target)
         assert result.returncode == 1, result.stderr + result.stdout
@@ -85,9 +79,7 @@ def test_system_exit_cannot_report_success() -> None:
     """
     A test raising SystemExit(0) still makes the CLI exit with code 1.
     """
-    with temporary_project() as root:
-        write(root, "test_exit.py", "def test_exit():\n    raise SystemExit(0)\n")
-
+    with temporary_project(DATA / "system-exit") as root:
         result = run_engtest(root)
 
         assert result.returncode == 1, result.stderr + result.stdout
@@ -96,23 +88,7 @@ def test_system_exit_cannot_report_success() -> None:
 
 
 def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "test_output.py",
-            """import os
-import sys
-
-print("import output")
-saved_stdout = sys.stdout
-
-def test_pass():
-    print("test output", file=saved_stdout, flush=True)
-    print("test stderr", file=sys.stderr)
-    os.write(1, b"descriptor output\\n")
-""",
-        )
-
+    with temporary_project(DATA / "captured-output") as root:
         result = run_engtest(root, "--seed", "0")
 
         assert result.returncode == 0, result.stderr + result.stdout
@@ -123,28 +99,7 @@ def test_pass():
 def test_failed_run_prints_assertion_values_and_keeps_full_diagnostics_in_json() -> (
     None
 ):
-    with temporary_project() as root:
-        write(
-            root,
-            "test_cart.py",
-            """import os
-import sys
-
-class Unprintable:
-    def __repr__(self):
-        raise ValueError("broken repr")
-
-def test_discount():
-    unavailable = Unprintable()
-    total = 100
-    print("test output")
-    os.write(2, b"descriptor stderr\\n")
-    print("test stderr", file=sys.stderr)
-    sys.tracebacklimit = 1
-    assert True; assert total == 90
-""",
-        )
-
+    with temporary_project(DATA / "assertion") as root:
         result = run_engtest(root, "--seed", "48291")
 
         assert result.returncode == 1, result.stderr + result.stdout
@@ -176,30 +131,7 @@ def test_discount():
 
 
 def test_exception_summary_identifies_failure_and_call_site() -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "user.py",
-            """def create_user():
-    payload = {}
-    try:
-        return payload["email"]
-    except KeyError as cause:
-        raise ValueError("invalid user") from cause
-""",
-        )
-        write(
-            root,
-            "test_user.py",
-            """from user import create_user
-
-def run_creation():
-    create_user()
-
-test_create_user = run_creation
-""",
-        )
-
+    with temporary_project(DATA / "exception-chain") as root:
         result = run_engtest(root)
 
         assert result.returncode == 1, result.stderr + result.stdout

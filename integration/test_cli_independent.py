@@ -7,25 +7,14 @@ import pathlib
 import sys
 import unittest
 
-from integration.cli_support import executed_ids, run_engtest, temporary_project, write
+from integration.cli_support import executed_ids, run_engtest, temporary_project
+
+DATA = pathlib.Path(__file__).with_name(".data")
 
 
 class IndependentCliTests(unittest.TestCase):
     def test_installed_cli_discovers_tests_and_propagates_outcomes(self) -> None:
-        with temporary_project() as root:
-            write(
-                root,
-                "test_example.py",
-                """from pathlib import Path
-
-def test_passing():
-    Path("ran").touch()
-
-def test_failing():
-    assert False, "deliberate smoke failure"
-""",
-            )
-
+        with temporary_project(DATA / "smoke") as root:
             passed = run_engtest(root, "test_example.py::test_passing")
             self.assertEqual(passed.returncode, 0, passed.stderr + passed.stdout)
             self.assertTrue((root / "ran").is_file())
@@ -42,23 +31,7 @@ def test_failing():
         """
         A type available only to a type checker does not prevent collection.
         """
-        with temporary_project() as root:
-            write(
-                root,
-                "test_math.py",
-                """from typing import TYPE_CHECKING
-
-from engtest import param
-
-if TYPE_CHECKING:
-    from decimal import Decimal
-
-@param(42)
-def test_value(value: Decimal):
-    assert value == 42
-""",
-            )
-
+        with temporary_project(DATA / "deferred-annotations") as root:
             result = run_engtest(root)
 
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
@@ -69,8 +42,7 @@ def test_value(value: Decimal):
         """
         An invalid path ending in ".." cannot select the current directory.
         """
-        with temporary_project() as root:
-            write(root, "test_math.py", "def test_addition():\n    assert 1 + 2 == 3\n")
+        with temporary_project(DATA / "missing-directory") as root:
             target = str(pathlib.Path("missing_directory") / "..")
 
             result = run_engtest(root, target)

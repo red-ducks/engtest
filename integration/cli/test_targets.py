@@ -2,16 +2,16 @@
 Select test files and functions and report invalid or empty selections.
 """
 
+import pathlib
+
 from engtest import param
 from integration.cli_support import (
-    ADDITION_TEST,
-    FAILING_TEST,
-    PASSING_TEST,
     executed_ids,
     run_engtest,
     temporary_project,
-    write,
 )
+
+DATA = pathlib.Path(__file__).with_name(".data") / "targets"
 
 
 def test_file_selection_reports_only_the_selected_file() -> None:
@@ -19,17 +19,7 @@ def test_file_selection_reports_only_the_selected_file() -> None:
     File selection skips imports from other test files.
     The report includes module-level tests from the selected file.
     """
-    with temporary_project() as root:
-        write(
-            root,
-            "tests/test_runner.py",
-            PASSING_TEST,
-            FAILING_TEST,
-            "def test_exception():\n    raise RuntimeError('unexpected')\n",
-            "class TestExample:\n    def test_method(self):\n        assert False\n",
-        )
-        write(root, "test_other.py", "raise RuntimeError('unselected module')\n")
-
+    with temporary_project(DATA / "file-selection") as root:
         result = run_engtest(root, "tests/test_runner.py", "--seed", "12345")
 
         assert result.returncode == 1, result.stderr + result.stdout
@@ -46,9 +36,7 @@ def test_function_selection_reports_only_the_selected_failure() -> None:
     A function selector reports the selected failure and a reference to its traceback.
     The other functions in the file are skipped.
     """
-    with temporary_project() as root:
-        write(root, "tests/test_runner.py", PASSING_TEST, FAILING_TEST)
-
+    with temporary_project(DATA / "function-selection") as root:
         result = run_engtest(root, "tests/test_runner.py::test_failure")
 
         assert result.returncode == 1, result.stderr + result.stdout
@@ -69,9 +57,7 @@ def test_function_pattern_supports_leading_and_multiple_wildcards(
     """
     A pattern can match the whole file or constrain parts of a name.
     """
-    with temporary_project() as root:
-        write(root, "test_math.py", ADDITION_TEST, PASSING_TEST)
-
+    with temporary_project(DATA / "function-wildcards") as root:
         result = run_engtest(root, f"test_math.py::{pattern}")
 
         assert result.returncode == 0, result.stderr + result.stdout
@@ -84,9 +70,7 @@ def test_function_selection_skips_non_string_module_keys(pattern: str) -> None:
     """
     A module can contain globals that cannot be Python function names.
     """
-    with temporary_project() as root:
-        write(root, "test_math.py", "globals()[1] = None\n", ADDITION_TEST)
-
+    with temporary_project(DATA / "non-string-globals") as root:
         result = run_engtest(root, f"test_math.py::{pattern}")
 
         assert result.returncode == 0, result.stderr + result.stdout
@@ -101,12 +85,7 @@ def test_empty_selections_exit_with_no_tests(*args: str) -> None:
     """
     An empty suite, directory, class-only file, or absent function exits with code 5.
     """
-    with temporary_project() as root:
-        write(
-            root,
-            "test_empty.py",
-            "class TestExample:\n    def test_method(self): pass\n",
-        )
+    with temporary_project(DATA / "empty-selection") as root:
         (root / "empty").mkdir()
         result = run_engtest(root, *args)
 
@@ -119,9 +98,7 @@ def test_empty_selections_exit_with_no_tests(*args: str) -> None:
 @param("test_Add*")
 @param("add*")
 def test_unmatched_function_patterns_exit_with_no_tests(pattern: str) -> None:
-    with temporary_project() as root:
-        write(root, "test_math.py", ADDITION_TEST)
-
+    with temporary_project(DATA / "unmatched-patterns") as root:
         result = run_engtest(root, f"test_math.py::{pattern}")
 
         assert result.returncode == 5, result.stderr + result.stdout
@@ -140,10 +117,7 @@ def test_invalid_targets_exit_with_an_error(target: str) -> None:
     """
     Missing paths and invalid function selectors exit with code 2.
     """
-    with temporary_project() as root:
-        write(root, "test_math.py", ADDITION_TEST)
-        write(root, "test_directory.py/test_math.py", ADDITION_TEST)
-
+    with temporary_project(DATA / "invalid-targets") as root:
         result = run_engtest(root, target)
 
         assert result.returncode == 2, result.stderr + result.stdout
