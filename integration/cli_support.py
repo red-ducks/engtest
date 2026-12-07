@@ -5,11 +5,13 @@ Create isolated projects and launch the installed command.
 import contextlib
 import dataclasses
 import io
+import json
 import pathlib
 import re
 import sys
 import tempfile
 from collections.abc import Generator
+from typing import Any
 
 import sh
 
@@ -53,3 +55,9 @@ def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
         io.TextIOWrapper(io.BytesIO(result.stderr)) as stderr,
     ):
         return CliResult(result.exit_code, stdout.read(), stderr.read())
+
+
+def read_run(root: pathlib.Path) -> dict[str, Any]:
+    manifests = list(root.glob(".engtest/runs/*/run.json"))
+    assert len(manifests) == 1
+    return json.loads(manifests[0].read_text(encoding="utf-8"))
