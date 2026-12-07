@@ -2,6 +2,7 @@
 Discover CLI tests from the working directory or a selected directory.
 """
 
+import json
 import pathlib
 import re
 
@@ -138,4 +139,15 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
         assert "SystemExit: 0" in result.stderr
         assert "Traceback (most recent call last)" not in result.stderr
         assert "  Location: tests/test_syntax.py:1" in result.stderr
-        assert result.stderr.count("  Trace: .engtest/runs/") == 3
+        traces = [
+            json.loads(
+                (root / line.removeprefix("  Trace: ")).read_text(encoding="utf-8")
+            )
+            for line in result.stderr.splitlines()
+            if line.startswith("  Trace: ")
+        ]
+        assert {trace["exceptions"][0]["type"] for trace in traces} == {
+            "ImportError",
+            "SyntaxError",
+            "SystemExit",
+        }
