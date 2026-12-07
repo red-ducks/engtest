@@ -6,8 +6,8 @@ from engtest import param
 from integration.cli_support import (
     ADDITION_TEST,
     FAILING_TEST,
-    PASS_ID_PATTERN,
     PASSING_TEST,
+    executed_ids,
     run_engtest,
     temporary_project,
     write,
@@ -34,7 +34,8 @@ def test_file_selection_reports_only_the_selected_file() -> None:
 
         assert result.returncode == 1, result.stderr + result.stdout
         assert "Seed: 12345" in result.stdout
-        assert "PASS tests/test_runner.py::test_success" in result.stdout
+        assert "test_success" not in result.stdout
+        assert "tests/test_runner.py::test_success" in executed_ids(root)
         assert "1 passed, 2 failed" in result.stdout
         assert "RuntimeError: unexpected" in result.stdout
         assert "test_method" not in result.stdout
@@ -42,7 +43,7 @@ def test_file_selection_reports_only_the_selected_file() -> None:
 
 def test_function_selection_reports_only_the_selected_failure() -> None:
     """
-    A function selector reports the selected failure and its traceback.
+    A function selector reports the selected failure and a reference to its traceback.
     The other functions in the file are skipped.
     """
     with temporary_project() as root:
@@ -52,8 +53,9 @@ def test_function_selection_reports_only_the_selected_failure() -> None:
 
         assert result.returncode == 1, result.stderr + result.stdout
         assert "FAIL tests/test_runner.py::test_failure" in result.stdout
-        assert "Traceback (most recent call last)" in result.stdout
-        assert "AssertionError: deliberate failure" in result.stdout
+        assert "Traceback (most recent call last)" not in result.stdout
+        assert "Trace: .engtest/runs/" in result.stdout
+        assert "Exception: AssertionError: deliberate failure" in result.stdout
         assert "0 passed, 1 failed" in result.stdout
         assert "test_success" not in result.stdout
 
@@ -72,7 +74,7 @@ def test_function_pattern_supports_leading_and_multiple_wildcards(
         result = run_engtest(root, f"test_math.py::{pattern}")
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(PASS_ID_PATTERN.findall(result.stdout)) == expected
+        assert sorted(executed_ids(root)) == expected
 
 
 @param("test_addition")
@@ -87,7 +89,7 @@ def test_function_selection_skips_non_string_module_keys(pattern: str) -> None:
         result = run_engtest(root, f"test_math.py::{pattern}")
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert PASS_ID_PATTERN.findall(result.stdout) == ["test_math.py::test_addition"]
+        assert executed_ids(root) == ["test_math.py::test_addition"]
 
 
 @param()
@@ -145,3 +147,6 @@ def test_invalid_targets_exit_with_an_error(target: str) -> None:
 
         assert result.returncode == 2, result.stderr + result.stdout
         assert "ERROR " in result.stderr
+        assert "Replay: engtest -- " in result.stdout
+        assert "  Trace: .engtest/runs/" in result.stderr
+        assert "Seed:" not in result.stdout

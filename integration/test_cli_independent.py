@@ -7,7 +7,7 @@ import pathlib
 import sys
 import unittest
 
-from integration.cli_support import run_engtest, temporary_project, write
+from integration.cli_support import executed_ids, run_engtest, temporary_project, write
 
 
 class IndependentCliTests(unittest.TestCase):
@@ -62,7 +62,7 @@ def test_value(value: Decimal):
             result = run_engtest(root)
 
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-            self.assertIn("PASS test_math.py::test_value[0]", result.stdout)
+            self.assertEqual(executed_ids(root), ["test_math.py::test_value[0]"])
 
     @unittest.skipUnless(os.name == "posix", "requires POSIX parent path resolution")
     def test_missing_directory_cannot_select_its_parent(self) -> None:

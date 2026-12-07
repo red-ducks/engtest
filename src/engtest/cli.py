@@ -10,7 +10,7 @@ import sys
 import time
 
 from engtest.capture import capture_output
-from engtest.diagnostics import write_diagnostics
+from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import discover
 from engtest.execution import RunResult, run_tests
 from engtest.module_loading import prepend_import_path
@@ -52,7 +52,6 @@ def main() -> ExitCode:
         parser.error("Python optimization disables assert statements")
 
     seed = args.seed if args.seed is not None else secrets.randbits(64)
-    print(f"Seed: {seed}", flush=True)
     start = time.perf_counter()
     root = pathlib.Path.cwd()
     with prepend_import_path(root):
@@ -71,12 +70,13 @@ def main() -> ExitCode:
     )
     exit_code = _exit_code(run)
     try:
-        write_diagnostics(run)
+        paths = write_diagnostics(run)
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
-    report(run.tests, run.discovery_errors, run.duration, run.target)
+        paths = TracePaths()
+    report(run, paths)
     return exit_code
 
 
