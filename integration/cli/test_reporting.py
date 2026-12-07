@@ -74,3 +74,30 @@ def test_system_exit_cannot_report_success() -> None:
         assert result.returncode == 1, result.stderr + result.stdout
         assert "SystemExit: 0" in result.stdout
         assert "0 passed, 1 failed" in result.stdout
+
+
+def test_discovery_and_test_output_are_captured_in_run_json() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_output.py",
+            """import os
+import sys
+
+print("import output")
+saved_stdout = sys.stdout
+
+def test_pass():
+    print("test output", file=saved_stdout, flush=True)
+    print("test stderr", file=sys.stderr)
+    os.write(1, b"descriptor output\\n")
+""",
+        )
+
+        result = run_engtest(root, "--seed", "0")
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "import output" not in result.stdout
+        assert "test output" not in result.stdout
+        assert "descriptor output" not in result.stdout
+        assert result.stderr == ""
