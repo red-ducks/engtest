@@ -13,7 +13,13 @@ import tempfile
 from engtest.execution import RunResult
 
 
-def write_diagnostics(run: RunResult) -> None:
+@dataclasses.dataclass(frozen=True)
+class TracePaths:
+    tests: dict[int, str] = dataclasses.field(default_factory=dict)
+    discovery_errors: dict[int, str] = dataclasses.field(default_factory=dict)
+
+
+def write_diagnostics(run: RunResult) -> TracePaths:
     """
     Write a run manifest and individual traces. Use a unique directory so each
     reported path continues to identify the same failure.
@@ -21,9 +27,9 @@ def write_diagnostics(run: RunResult) -> None:
     runs = run.root / ".engtest" / "runs"
     runs.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory = pathlib.Path(tempfile.mkdtemp(prefix="run-", dir=runs))
-    failure_count = 0
+    paths = TracePaths()
     tests = []
-    for result in run.tests:
+    for index, result in enumerate(run.tests):
         record = {
             "id": result.id,
             "duration": result.duration,
@@ -32,8 +38,7 @@ def write_diagnostics(run: RunResult) -> None:
         if result.failure is None:
             record.update(dataclasses.asdict(result.output))
         else:
-            failure_count += 1
-            trace = directory / f"f{failure_count:03}.json"
+            trace = directory / f"f{len(paths.tests) + 1:03}.json"
             _write_json(
                 trace,
                 {
@@ -44,6 +49,7 @@ def write_diagnostics(run: RunResult) -> None:
                 },
             )
             record["trace"] = trace.name
+            paths.tests[index] = trace.relative_to(run.root).as_posix()
         tests.append(record)
 
     errors = []
@@ -60,6 +66,7 @@ def write_diagnostics(run: RunResult) -> None:
                 "traceback": "".join(failure.format()) if failure is not None else None,
             },
         )
+        paths.discovery_errors[index] = trace.relative_to(run.root).as_posix()
         errors.append(record)
 
     _write_json(
@@ -80,6 +87,7 @@ def write_diagnostics(run: RunResult) -> None:
             "discovery_output": dataclasses.asdict(run.discovery_output),
         },
     )
+    return paths
 
 
 def _write_json(path: pathlib.Path, data: dict[str, object]) -> None:

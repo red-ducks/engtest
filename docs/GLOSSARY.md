@@ -48,3 +48,7 @@ version.
 Test Result:
 The outcome of running a Test Case, including its Test ID and duration. A
 failed Test Result also includes a traceback.
+
+Run Diagnostics:
+The structured record of a run, including its Seed, Target, execution order,
+captured output, and detailed failure traces.
