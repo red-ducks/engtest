@@ -10,6 +10,7 @@ import sys
 import traceback
 
 from engtest.diagnostics import TracePaths
+from engtest.discovery import DiscoveryError
 from engtest.execution import RunResult, TestResult
 from engtest.failures import exception_type
 
@@ -18,53 +19,64 @@ def report(run: RunResult, paths: TracePaths) -> None:
     """
     Print the run summary and actionable failure details.
     """
+    if not run.tests and not run.discovery_errors:
+        selection = f" for {_one_line(run.target)}" if run.target else ""
+        print(f"No tests found{selection}")
+        return
+
     failures = [
         (index, test)
         for index, test in enumerate(run.tests)
         if test.failure is not None
     ]
-    passed = len(run.tests) - len(failures)
-    elapsed = f"in {run.duration:.2f}s"
     if not failures and not run.discovery_errors:
-        if not passed:
-            print(
-                f"No tests found for {_one_line(run.target)}"
-                if run.target
-                else "No tests found"
-            )
-        else:
-            tests = "test" if passed == 1 else "tests"
-            print(f"PASS: {passed} {tests} passed {elapsed}")
+        passed = len(run.tests)
+        tests = "test" if passed == 1 else "tests"
+        print(f"PASS: {passed} {tests} passed in {run.duration:.2f}s")
         return
 
-    counts = f"{passed} passed, {len(failures)} failed"
-    if run.discovery_errors:
-        count = len(run.discovery_errors)
-        errors = "error" if count == 1 else "errors"
-        counts += f", {count} discovery {errors}"
-    lines = [f"FAIL: {counts} {elapsed}"]
-    if run.tests:
-        lines.append(f"Seed: {run.seed}")
-    command = ["engtest", *run.replay_args]
-    if os.name == "nt" or not all(argument.isprintable() for argument in command):
-        lines.append(f"Replay argv: {json.dumps(command)}")
-    else:
-        lines.append(f"Replay: {shlex.join(command)}")
+    lines = _failure_header(run, len(failures))
     for index, test in failures:
         lines.extend(_test_failure(run.root, test, paths.tests.get(index)))
     print("\n".join(lines), flush=True)
 
     for index, error in enumerate(run.discovery_errors):
-        lines = [f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}"]
-        if error.traceback is not None:
-            location = _location(run.root, error.traceback)
-            if location is not None:
-                lines.append(f"  Location: {location}")
-            lines.append(f"  Exception: {_exception_summary(error.traceback)}")
         trace = paths.discovery_errors.get(index)
-        if trace is not None:
-            lines.append(f"  Trace: {trace}")
-        print("\n".join(lines), file=sys.stderr)
+        print("\n".join(_discovery_error(run.root, error, trace)), file=sys.stderr)
+
+
+def _failure_header(run: RunResult, failed: int) -> list[str]:
+    passed = len(run.tests) - failed
+    counts = f"{passed} passed, {failed} failed"
+    if run.discovery_errors:
+        count = len(run.discovery_errors)
+        errors = "error" if count == 1 else "errors"
+        counts += f", {count} discovery {errors}"
+
+    lines = [f"FAIL: {counts} in {run.duration:.2f}s"]
+    if run.tests:
+        lines.append(f"Seed: {run.seed}")
+
+    command = ["engtest", *run.replay_args]
+    if os.name == "nt" or not all(argument.isprintable() for argument in command):
+        lines.append(f"Replay argv: {json.dumps(command)}")
+    else:
+        lines.append(f"Replay: {shlex.join(command)}")
+    return lines
+
+
+def _discovery_error(
+    root: pathlib.Path, error: DiscoveryError, trace: str | None
+) -> list[str]:
+    lines = [f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}"]
+    if error.traceback is not None:
+        location = _location(root, error.traceback)
+        if location is not None:
+            lines.append(f"  Location: {location}")
+        lines.append(f"  Exception: {_exception_summary(error.traceback)}")
+    if trace is not None:
+        lines.append(f"  Trace: {trace}")
+    return lines
 
 
 def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> list[str]:
