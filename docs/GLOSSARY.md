@@ -1,54 +1,38 @@
-# Glossary
+---
+title: Glossary
+navbar:
+  text: Glossary
+  after: Developer Guide
+---
 
-engtest is a command-line runner for Python tests written as functions.
+**Test File**. A Python file matching `test_*.py`.
 
-## Language
+**Test Function**. A synchronous, non-generator function defined in a Test
+File under a name starting with `test_`.
 
-Test File:
-A Python file whose name matches `test_*.py` and that engtest can search for
-Test Functions.
+**Parameter Row**. One set of positional arguments for a Test Function.
 
-Test Function:
-A synchronous, non-generator Python function defined in a Test File under a
-name beginning with `test_`.
+**Target**. An optional CLI selection. It accepts a directory, Test File, or
+Test File with a `::` function pattern. Relative paths start at the working
+directory.
 
-Parameter Row:
-One set of positional arguments for a Test Function.
+**Discovery**. Finding and loading Test Files, then collecting the Test
+Functions and valid Parameter Rows that match the Target.
 
-Target:
-An optional command-line selection written as a directory path, a Test File
-path, or a Test File path followed by `::` and a pattern for Test Function
-names in that file.
-Relative paths are resolved from the working directory.
+**Discovery Error**. A problem during Discovery, such as a failed import,
+invalid Target or Parameter Row, or unsupported function type.
 
-Discovery:
-The process of finding Test Files, loading them, and collecting Test Functions
-that match the Target, if supplied. Each valid Parameter Row produces its own
-Test Case.
+**Test Case**. One invocation of a Test Function, with one Parameter Row if
+parameterized.
 
-Discovery Error:
-A problem encountered during Discovery, such as an invalid Target, a Test File
-that fails to import, an invalid Parameter Row, or an unsupported async or
-generator function.
+**Test ID**. A Test Case identifier, written as `path::function` or
+`path::function[index]`. Paths outside the working directory are absolute.
 
-Test Case:
-A single invocation of a Test Function with a Test ID and, when parameterized,
-one Parameter Row.
+**Seed**. An integer that reproduces execution order for the same Test IDs
+and Python version.
 
-Test ID:
-The identifier for a Test Case, written as `path::function` or
-`path::function[index]` for a Parameter Row. The path is relative to the
-working directory for files inside it and absolute otherwise.
+**Test Result**. A Test Case outcome, including its ID and duration. Failures
+also include a traceback.
 
-Seed:
-The integer that determines the execution order of the collected Test Cases.
-The same Seed reproduces the order for the same set of Test IDs and Python
-version.
-
-Test Result:
-The outcome of running a Test Case, including its Test ID and duration. A
-failed Test Result also includes a traceback.
-
-Run Diagnostics:
-The structured record of a run, including its Seed, Target, execution order,
-captured output, and detailed failure traces.
+**Run Diagnostics**. A structured record of the Target, Seed, execution order,
+captured output, and failure traces.
