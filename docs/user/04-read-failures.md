@@ -25,8 +25,24 @@ same Seed with `-n 0`. In `Replay argv`, the first item is the command. Pass
 each remaining item as a separate argument.
 
 For simple equality assertions, engtest shows operands when it can recover
-them from source literals or bound names. A failure in a helper can also show
-where the test called it. Discovery Errors appear on stderr, and collected
-Test Cases still run.
+them from source literals or bound names. When both values are dictionaries,
+lists, or sets of the same built-in type, the report can also show a Structural
+Diff.
+
+```text
+  Diff:
+    ['items'][1]: extra item 'banana'
+    ['total']: expected 10, got 12
+    ['tags']: missing member 'organic', extra member 'local'
+    ['currency']: missing key with expected value 'GBP'
+```
+
+Paths follow dictionary keys and list indices. List diffs align matching items
+across insertions and deletions. A missing item uses its expected index. Extra
+items and replacements use their actual indices. A large diff is abbreviated in
+the console, and its entries are available in the JSON failure trace.
+
+A failure in a helper can also show where the test called it. Discovery Errors
+appear on stderr, and collected Test Cases still run.
 
 [Inspect run diagnostics](05-run-diagnostics.md) · [Check exit codes](06-exit-codes.md)

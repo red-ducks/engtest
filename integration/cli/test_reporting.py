@@ -3,8 +3,10 @@ Report command usage, replay seeds, and test execution failures.
 """
 
 import json
+import pathlib
 import re
 import shlex
+import shutil
 
 from integration.cli_support import (
     ADDITION_TEST,
@@ -14,6 +16,8 @@ from integration.cli_support import (
     temporary_project,
     write,
 )
+
+DATA = pathlib.Path(__file__).with_name("data") / "reporting"
 
 
 def test_help_lists_directory_targets() -> None:
@@ -173,6 +177,147 @@ def test_discount():
         assert "Traceback (most recent call last)" in trace["traceback"]
         assert "assert total == 90" in trace["traceback"]
         assert read_run(root)["seed"] == 48291
+
+
+def test_collection_assertion_reports_nested_structural_diff() -> None:
+    """
+    Show nested dictionary, list, and set edits in the CLI and JSON trace.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "nested_collections.py", root / "test_cart.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        lines = result.stdout.splitlines()
+        assert lines[-7:-1] == [
+            "  Diff:",
+            "    ['items'][1]: extra item 'banana'",
+            "    ['total']: expected 10, got 12",
+            "    ['tags']: missing member 'organic', extra member 'local'",
+            "    ['currency']: missing key with expected value 'GBP'",
+            "  Message: cart differs",
+        ]
+        trace_path = root / lines[-1].removeprefix("  Trace: ")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        diff = trace["assertion"]["diff"]
+        assert [(entry["path"], entry["kind"]) for entry in diff] == [
+            ("['items'][1]", "extra_item"),
+            ("['total']", "changed"),
+            ("['tags']", "set_members"),
+            ("['currency']", "missing_key"),
+        ]
+        assert diff[0]["actual"] == "'banana'"
+        assert diff[1]["actual"] == "12"
+        assert diff[1]["expected"] == "10"
+        assert diff[2]["missing"] == ["'organic'"]
+        assert diff[2]["extra"] == ["'local'"]
+        assert diff[3]["expected"] == "'GBP'"
+
+
+def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> None:
+    """
+    Align rows around a missing item and report a changed field at its actual index.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "missing_rows.py", root / "test_rows.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-4:-1] == [
+            "  Diff:",
+            "    [1]: missing item {'id': 2}",
+            "    [2]['count']: expected 1, got 0",
+        ]
+
+
+def test_collection_diff_does_not_recompute_assertion_operands() -> None:
+    """
+    Report the assertion source for a computed operand and call the loader once.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "computed_operand.py", root / "test_loader.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        lines = result.stdout.splitlines()
+        assert lines[-2] == "  Assertion: assert load_items() == []"
+        trace_path = root / lines[-1].removeprefix("  Trace: ")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        assert trace["stdout"] == "loaded\n"
+        assert trace["assertion"] == {
+            "source": "assert load_items() == []",
+            "expected": None,
+            "actual": None,
+        }
+
+
+def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
+    """
+    Report one extra item when an insertion splits a run of equal values.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "repeated_items.py", root / "test_items.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-3:-1] == ["  Diff:", "    [1]: extra item 1"]
+
+
+def test_list_diff_aligns_unhashable_items_using_equality() -> None:
+    """
+    Match an unhashable list item with a hashable item that compares equal.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "unhashable_items.py", root / "test_items.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-4:-1] == [
+            "  Diff:",
+            "    [0]: missing item 'inserted'",
+            "    [1]: expected 'new', got 'old'",
+        ]
+
+
+def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
+    """
+    Keep both values visible in the CLI and the full key path in the trace.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "long_key.py", root / "test_long_key.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        lines = result.stdout.splitlines()
+        assert lines[-3] == "  Diff:"
+        assert lines[-2].endswith("...: expected 2, got 1")
+        trace_path = root / lines[-1].removeprefix("  Trace: ")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        assert trace["assertion"]["diff"][0]["path"] == f"[{'x' * 300!r}]"
+
+
+def test_unsupported_scalar_keeps_report_when_metaclass_equality_raises() -> None:
+    """
+    Preserve the original scalar assertion report when comparing its type would raise.
+    """
+    with temporary_project() as root:
+        shutil.copyfile(DATA / "scalar_metaclass.py", root / "test_scalar.py")
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-5:-1] == [
+            '  Assertion: assert actual == expected, "original assertion"',
+            "  Expected: Scalar()",
+            "  Actual: Scalar()",
+            "  Message: original assertion",
+        ]
 
 
 def test_exception_summary_identifies_failure_and_call_site() -> None:

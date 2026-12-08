@@ -10,12 +10,17 @@ import sys
 import traceback
 import types
 
+from engtest.differences import Difference, collection_differences, safe_repr
+
+_UNAVAILABLE = object()
+
 
 @dataclasses.dataclass(frozen=True)
 class AssertionDetails:
     source: str
     expected: str | None = None
     actual: str | None = None
+    diff: tuple[Difference, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -66,7 +71,7 @@ def snapshot_exception(exc: BaseException) -> traceback.TracebackException:
             trace.stack, traceback.walk_tb(error.__traceback__)
         ):
             summary.locals = {
-                name: _safe_repr(value) for name, value in frame.f_locals.copy().items()
+                name: safe_repr(value) for name, value in frame.f_locals.copy().items()
             }
 
         if trace.__cause__ is not None and error.__cause__ is not None:
@@ -118,10 +123,15 @@ def describe_assertion(
 
     match assertion.test:
         case ast.Compare(left=left, ops=[ast.Eq()], comparators=[right]):
-            actual = _operand_repr(left, frame)
-            expected = _operand_repr(right, frame)
-            if actual is not None and expected is not None:
-                return AssertionDetails(statement, expected=expected, actual=actual)
+            actual = _operand_value(left, frame)
+            expected = _operand_value(right, frame)
+            if actual is not _UNAVAILABLE and expected is not _UNAVAILABLE:
+                return AssertionDetails(
+                    statement,
+                    expected=safe_repr(expected),
+                    actual=safe_repr(actual),
+                    diff=collection_differences(actual, expected),
+                )
     return AssertionDetails(statement)
 
 
@@ -152,25 +162,17 @@ def _assertion_at(source: str, line: int, column: int | None) -> ast.Assert | No
     return candidates[0] if len(candidates) == 1 else None
 
 
-def _operand_repr(node: ast.expr, frame: types.FrameType) -> str | None:
+def _operand_value(node: ast.expr, frame: types.FrameType) -> object:
     if isinstance(node, ast.Name):
         for bindings in (frame.f_locals, frame.f_globals):
             if node.id in bindings:
-                return _safe_repr(bindings[node.id])
-        return None
+                return bindings[node.id]
+        return _UNAVAILABLE
 
     try:
-        value = ast.literal_eval(node)
+        return ast.literal_eval(node)
     except (ValueError, SyntaxError, RecursionError):
-        return None
-    return _safe_repr(value)
-
-
-def _safe_repr(value: object) -> str:
-    try:
-        return repr(value)
-    except (Exception, SystemExit):  # noqa: BLE001 - Diagnostics must survive broken repr.
-        return f"<unavailable repr for {type(value).__name__}>"
+        return _UNAVAILABLE
 
 
 def _exception_type(snapshot: traceback.TracebackException) -> str:

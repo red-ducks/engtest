@@ -35,5 +35,8 @@ Test IDs and Python version reproduces their dispatch and report order.
 **Test Result**. A Test Case outcome, including its ID and duration. Failures
 also include a traceback.
 
+**Structural Diff**. A failure detail that identifies changes by dictionary
+key, list index, or set member in a collection equality assertion.
+
 **Run Diagnostics**. A structured record of the Target, optional Seed,
 worker setting, Test Case order, captured output, and failure traces.
