@@ -1,6 +1,6 @@
-# engtest documentation
+# Engtest documentation
 
-engtest runs ordinary Python test functions and saves detailed failure traces
+Engtest runs ordinary Python test functions and saves detailed failure traces
 for inspection. It requires Python 3.11 or newer.
 
 - [Run your first test](user/01-quickstart.md)
