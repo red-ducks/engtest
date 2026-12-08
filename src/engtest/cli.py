@@ -2,19 +2,16 @@
 Command-line entry point for engtest.
 """
 
+from __future__ import annotations
+
 import argparse
 import enum
-import pathlib
-import secrets
 import sys
 import time
+from typing import TYPE_CHECKING
 
-from engtest.capture import capture_output
-from engtest.diagnostics import TracePaths, write_diagnostics
-from engtest.discovery import discover
-from engtest.execution import RunResult, run_tests
-from engtest.module_loading import prepend_import_path
-from engtest.reporting import report
+if TYPE_CHECKING:
+    from engtest.execution import RunResult
 
 
 class ExitCode(enum.IntEnum):
@@ -51,7 +48,18 @@ def main() -> ExitCode:
     if not __debug__:
         parser.error("Python optimization disables assert statements")
 
-    seed = args.seed if args.seed is not None else secrets.randbits(64)
+    # Help and usage errors exit before loading the test runner.
+    import pathlib
+    from random import SystemRandom
+
+    from engtest.capture import capture_output
+    from engtest.diagnostics import TracePaths, write_diagnostics
+    from engtest.discovery import discover
+    from engtest.execution import RunResult, run_tests
+    from engtest.module_loading import prepend_import_path
+    from engtest.reporting import report
+
+    seed = args.seed if args.seed is not None else SystemRandom().getrandbits(64)
     start = time.perf_counter()
     root = pathlib.Path.cwd()
     with prepend_import_path(root):

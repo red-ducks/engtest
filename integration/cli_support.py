@@ -4,15 +4,13 @@ Create isolated projects and launch the installed command.
 
 import contextlib
 import dataclasses
-import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 from collections.abc import Generator
 from typing import Any
-
-import sh
 
 ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
 PASSING_TEST = "def test_success():\n    assert True\n"
@@ -40,19 +38,16 @@ class CliResult:
 
 def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
     executable = pathlib.Path(sys.executable).with_name("engtest")
-    command = sh.Command(str(executable))
-    try:
-        result = command(
-            *args, _cwd=str(root), _tty_out=False, _return_cmd=True, _timeout=10
-        )
-    except sh.ErrorReturnCode as failure:
-        result = failure
-
-    with (
-        io.TextIOWrapper(io.BytesIO(result.stdout)) as stdout,
-        io.TextIOWrapper(io.BytesIO(result.stderr)) as stderr,
-    ):
-        return CliResult(result.exit_code, stdout.read(), stderr.read())
+    result = subprocess.run(
+        [str(executable), *args],
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    return CliResult(result.returncode, result.stdout, result.stderr)
 
 
 def read_run(root: pathlib.Path) -> dict[str, Any]:
