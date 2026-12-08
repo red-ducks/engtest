@@ -3,8 +3,9 @@ Exercise test data through the installed CLI.
 """
 
 import json
+import shutil
 
-from engtest import param
+from engtest import data, param
 from integration.cli_support import (
     executed_ids,
     read_run,
@@ -17,33 +18,15 @@ from integration.cli_support import (
 @param("0")
 @param("2")
 def test_only_the_failed_rows_data_paths_appear_in_its_trace(workers: str) -> None:
+    """
+    Serial and parallel failure traces list only the relevant inputs.
+    """
     with temporary_project() as root:
-        write(
-            root,
-            "tests/parser/test_parser.py",
-            """from engtest import data, param
-
-@param(data.files("inputs/*.txt"))
-def test_parse(path):
-    data.shared.path("format.txt")
-    data.shared.text("format.txt")
-    assert path.read_text(encoding="utf-8").strip() == "good"
-
-@param(data.directories("cases/*"))
-def test_case(case):
-    assert case.text("expected.txt").strip() == "expected"
-
-def test_other():
-    data.bytes("other.txt")
-    assert False
-""",
-        )
-        write(root, "tests/parser/testdata/inputs/bad.txt", "bad")
-        write(root, "tests/parser/testdata/inputs/good.txt", "good")
-        write(root, "tests/parser/testdata/cases/basic/expected.txt", "actual")
-        write(root, "tests/parser/testdata/other.txt", "other")
-        write(root, "tests/testdata/format.txt", "plain text")
-        write(root, "tests/parser/testdata/test_raw_input.py", "not valid Python!")
+        sample = data.path("projects/trace-isolation/tests/parser/test_parser.py")
+        shutil.copytree(sample.parents[2], root, dirs_exist_ok=True)
+        # Give invalid source a discoverable name only in the copied project.
+        raw_input = root / "tests/parser/testdata/test_raw_input.py.txt"
+        raw_input.rename(raw_input.with_suffix(""))
 
         result = run_engtest(root, "-n", workers, "--seed", "9")
 
@@ -73,34 +56,15 @@ def test_other():
 
 
 def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
+    """
+    Resolve local and shared files independently of the working directory.
+    """
     with temporary_project() as root:
-        write(
+        shutil.copytree(
+            data.path("projects/outside-cwd/pyproject.toml").parent,
             root,
-            "project/tests/parser/test_parser.py",
-            """from engtest import data, param
-from helper import local_message
-
-MODULE_DATA = data.text("message")
-
-@param(data.files("inputs/*.txt"))
-def test_parse(path):
-    assert MODULE_DATA == local_message() == "local"
-    assert data.shared.text("message") == "shared"
-    assert path.is_absolute()
-    assert path.read_text(encoding="utf-8") == path.stem
-""",
+            dirs_exist_ok=True,
         )
-        write(
-            root,
-            "helper.py",
-            "from engtest import data\n\ndef local_message():\n    return data.text('message')",
-        )
-        write(root, "project/tests/parser/testdata/message", "local")
-        write(root, "project/tests/testdata/message", "shared")
-        write(root, "project/tests/parser/testdata/inputs/βeta.txt", "βeta")
-        write(root, "project/tests/parser/testdata/inputs/alpha.txt", "alpha")
-        write(root, "testdata/message", "working directory")
-        write(root, "pyproject.toml", "[tool.engtest]\nrandom_order = false")
 
         result = run_engtest(root, "-n", "2", "project/tests/parser")
 
@@ -115,30 +79,15 @@ def test_parse(path):
 @param("test_case[second]")
 @param("test_explicit[1]")
 def test_selects_exactly_one_parameter_row(suffix: str) -> None:
+    """
+    Replay a single file, directory, or numeric parameter row.
+    """
     with temporary_project() as root:
-        write(
+        shutil.copytree(
+            data.path("projects/row-selection/test_parser.py").parent,
             root,
-            "test_parser.py",
-            """from engtest import data, param
-
-@param(data.files("valid/**"))
-def test_parse(path):
-    assert path.parent.name == "sub"
-
-@param(data.directories("cases/*"))
-def test_case(case):
-    assert case.json("input.json") == 2
-
-@param(1)
-@param(2)
-def test_explicit(value):
-    assert value == 2
-""",
+            dirs_exist_ok=True,
         )
-        write(root, "testdata/valid/a[1].json", "1")
-        write(root, "testdata/valid/sub/a[1].json", "2")
-        write(root, "testdata/cases/first/input.json", "1")
-        write(root, "testdata/cases/second/input.json", "2")
         target = f"test_parser.py::{suffix}"
 
         result = run_engtest(root, target)
