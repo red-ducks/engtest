@@ -5,7 +5,7 @@ Exercise test data through the installed CLI.
 import json
 
 from engtest import param
-from integration.cli_support import run_engtest, temporary_project, write
+from integration.cli_support import executed_ids, run_engtest, temporary_project, write
 
 
 @param("json", '{"broken": }')
@@ -37,3 +37,27 @@ def test_invalid():
             repr(str((root / "testdata/invalid.payload").resolve()))
             in trace["traceback"]
         )
+
+
+def test_selects_exactly_one_parameter_row() -> None:
+    """
+    Select one explicit parameter row by its numeric label.
+    """
+    with temporary_project() as root:
+        write(
+            root,
+            "test_parser.py",
+            """from engtest import param
+
+@param(1)
+@param(2)
+def test_explicit(value):
+    assert value == 2
+""",
+        )
+        target = "test_parser.py::test_explicit[1]"
+
+        result = run_engtest(root, target)
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert executed_ids(root) == [target]

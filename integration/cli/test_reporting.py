@@ -22,13 +22,13 @@ DATA = pathlib.Path(__file__).with_name("data") / "reporting"
 
 def test_help_lists_directory_targets() -> None:
     """
-    The command's help describes directory targets and function patterns.
+    The help describes directory targets, function patterns, and row labels.
     """
     with temporary_project() as root:
         result = run_engtest(root, "--help")
 
         assert result.returncode == 0, result.stderr
-        assert "DIR | FILE[::FUNCTION_PATTERN]" in result.stdout
+        assert "DIR | FILE[::FUNCTION_PATTERN[ROW]]" in result.stdout
         assert "directory to search recursively" in result.stdout
 
 

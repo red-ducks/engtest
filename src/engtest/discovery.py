@@ -61,8 +61,8 @@ class Discovery:
 
 def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     """
-    Collect tests recursively from root or a selected directory. For a file
-    target, optionally match function names using a pattern with `*` wildcards.
+    Collect tests recursively from root or a selected directory. A file target
+    can select by function pattern and exact parameter row label.
 
     Resolve relative targets against root. Return discovery errors alongside
     any tests that could be collected.
@@ -71,13 +71,18 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     if target is None:
         return _discover_directory(root, root)
 
-    path_text, separator, function_pattern = target.partition("::")
-    if not path_text or (
-        separator and not function_pattern.replace("*", "_").isidentifier()
+    path_text, separator, function_target = target.partition("::")
+    function_pattern, row_separator, row_suffix = function_target.partition("[")
+    if (
+        not path_text
+        or (separator and not function_pattern.replace("*", "_").isidentifier())
+        or (row_separator and (len(row_suffix) < 2 or not row_suffix.endswith("]")))
     ):
         return Discovery(
             errors=[
-                DiscoveryError(target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN")
+                DiscoveryError(
+                    target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]"
+                )
             ]
         )
 
@@ -107,7 +112,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return Discovery(errors=[DiscoveryError(path_text, message)])
 
     discovery = Discovery()
-    collect_file(root, path, discovery, function_pattern or None)
+    collect_file(root, path, discovery, function_target)
     return discovery
 
 
@@ -125,7 +130,7 @@ def collect_file(
     root: pathlib.Path,
     path: pathlib.Path,
     discovery: Discovery,
-    function_pattern: str | None = None,
+    function_target: str = "",
 ) -> None:
     """
     Import one file and collect its synchronous, non-generator test functions.
@@ -144,13 +149,13 @@ def collect_file(
         )
         return
 
+    function_pattern, row_separator, row_suffix = function_target.partition("[")
+    row_label = row_suffix[:-1] if row_separator else None
     for name, function in vars(module).items():
         if not (
             isinstance(name, str)
             and name.startswith("test_")
-            and (
-                function_pattern is None or fnmatch.fnmatchcase(name, function_pattern)
-            )
+            and (not function_pattern or fnmatch.fnmatchcase(name, function_pattern))
             and inspect.isfunction(function)
             and function.__module__ == module.__name__
         ):
@@ -176,8 +181,8 @@ def collect_file(
 
         rows = _param_rows(function)
         if rows:
-            _collect_parameter_rows(test_id, function, rows, path, discovery)
-        else:
+            _collect_parameter_rows(test_id, function, rows, path, discovery, row_label)
+        elif row_label is None:
             discovery.tests.append(TestCase(test_id, function, path))
 
 
@@ -187,6 +192,7 @@ def _collect_parameter_rows(
     rows: tuple[tuple[object, ...], ...],
     path: pathlib.Path,
     discovery: Discovery,
+    row_label: str | None,
 ) -> None:
     """
     Collect each row that binds to the function and report invalid rows.
@@ -213,7 +219,10 @@ def _collect_parameter_rows(
         return
 
     for index, args in enumerate(rows):
-        row_id = f"{test_id}[{index}]"
+        label = str(index)
+        if row_label is not None and label != row_label:
+            continue
+        row_id = f"{test_id}[{label}]"
         try:
             signature.bind(*args)
         except TypeError as exc:
