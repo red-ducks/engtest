@@ -1,5 +1,7 @@
 ---
 title: Load test data from files
+aliases:
+  - ../load-test-data.html
 ---
 
 Put local data in a `testdata/` directory beside the Test File. Put common
@@ -106,4 +108,4 @@ The loaders open files for reading. On failure, the saved trace under
 `data_files`. This includes a file supplied by `data.files()` and
 files resolved through a loader during the test.
 
-[Inspect run diagnostics](05-run-diagnostics.md)
+[Inspect run diagnostics](06-run-diagnostics.md)

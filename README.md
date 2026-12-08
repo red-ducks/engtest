@@ -15,9 +15,9 @@ uv add engtest
 
 ## Documentation
 
-Start with the [documentation](https://github.com/red-ducks/engtest/blob/e6b461c56e8e42e365be85c048b2ce9805dc45a8/docs/README.md),
-or go directly to the [user docs](https://github.com/red-ducks/engtest/blob/e6b461c56e8e42e365be85c048b2ce9805dc45a8/docs/user/README.md)
-or [developer docs](https://github.com/red-ducks/engtest/blob/e6b461c56e8e42e365be85c048b2ce9805dc45a8/docs/dev/README.md).
+Start with the [documentation](https://red-ducks.github.io/engtest/),
+or go directly to the [user guide](https://red-ducks.github.io/engtest/user/quickstart.html)
+or [developer guide](https://red-ducks.github.io/engtest/dev/setup.html).
 
 ## About engtest
 

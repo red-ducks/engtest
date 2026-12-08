@@ -1,5 +1,7 @@
 ---
 title: Check exit codes
+aliases:
+  - ../exit-codes.html
 ---
 
 | Code | Meaning |
@@ -9,4 +11,4 @@ title: Check exit codes
 | 2 | A Discovery Error, invalid arguments or project configuration, Python optimization, or a diagnostics write error after an otherwise successful run. |
 | 5 | No Test Cases were collected and Discovery reported no errors. |
 
-[Select tests](02-select-tests.md) · [Read and replay failures](04-read-failures.md)
+[Select tests](../02-features/01-select-tests.md) · [Read and replay failures](../02-features/05-read-failures.md)

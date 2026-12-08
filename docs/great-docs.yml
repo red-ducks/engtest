@@ -3,6 +3,8 @@ reference: false
 sections:
   - title: User Guide
     dir: user
+    dir_titles:
+      concepts: Concepts & Philosophy
   - title: Developer Guide
     dir: dev
     navbar_after: User Guide

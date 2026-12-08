@@ -1,5 +1,7 @@
 ---
 title: Inspect run diagnostics
+aliases:
+  - ../run-diagnostics.html
 ---
 
 If the report includes a `Trace` path, open it relative to the working
@@ -22,4 +24,4 @@ Traces can contain local variable representations and captured text. Add
 `.engtest/` to your project's Git ignore rules and review traces before
 sharing them.
 
-[Read and replay failures](04-read-failures.md)
+[Read and replay failures](05-read-failures.md)

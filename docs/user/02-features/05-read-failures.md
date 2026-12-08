@@ -1,5 +1,7 @@
 ---
 title: Read and replay failures
+aliases:
+  - ../read-failures.html
 ---
 
 For test failures and Discovery Errors, the report starts with counts and
@@ -45,4 +47,4 @@ the console, and its entries are available in the JSON failure trace.
 A failure in a helper can also show where the test called it. Discovery Errors
 appear on stderr, and collected Test Cases still run.
 
-[Inspect run diagnostics](05-run-diagnostics.md) · [Check exit codes](06-exit-codes.md)
+[Inspect run diagnostics](06-run-diagnostics.md) · [Check exit codes](../04-reference/01-exit-codes.md)
