@@ -17,5 +17,6 @@ site locally and prints its URL.
 Give each task its own Markdown page and update the guide's `README.md`.
 Numbered filenames set the page order. Link to the Markdown source so links
 work on GitHub and in the compiled site. Aim for under a minute per page.
+Add new user-facing features under `docs/user/02-features/`.
 
 [Start of the user guide](../user/01-quickstart.md)

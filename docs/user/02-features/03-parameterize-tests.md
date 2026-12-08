@@ -1,5 +1,7 @@
 ---
 title: Run a test with several inputs
+aliases:
+  - ../parameterize-tests.html
 ---
 
 Add one `@param(...)` decorator for each set of positional arguments.
@@ -28,6 +30,6 @@ If a row cannot bind to the function signature, engtest reports a Discovery
 Error for that row and still runs valid rows. A function without `@param`
 runs once with no arguments and uses the `path::function` ID.
 
-[Generate rows from files or directories](08-load-test-data.md)
+[Generate rows from files or directories](04-load-test-data.md)
 
-[Read and replay failures](04-read-failures.md)
+[Read and replay failures](05-read-failures.md)

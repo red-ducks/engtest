@@ -1,10 +1,22 @@
 # User guide
 
 - [Run your first test](01-quickstart.md)
-- [Select tests](02-select-tests.md)
-- [Run a test with several inputs](03-parameterize-tests.md)
-- [Read and replay failures](04-read-failures.md)
-- [Inspect run diagnostics](05-run-diagnostics.md)
-- [Check exit codes](06-exit-codes.md)
-- [Configure test order](07-configure-test-order.md)
-- [Load test data from files](08-load-test-data.md)
+
+## Features
+
+- [Select tests](02-features/01-select-tests.md)
+- [Run tests in parallel](02-features/02-parallel-execution.md)
+- [Run a test with several inputs](02-features/03-parameterize-tests.md)
+- [Load test data from files](02-features/04-load-test-data.md)
+- [Read and replay failures](02-features/05-read-failures.md)
+- [Inspect run diagnostics](02-features/06-run-diagnostics.md)
+- [Configure test order](02-features/07-configure-test-order.md)
+
+## Concepts & Philosophy
+
+- [Test concepts](03-concepts/01-test-concepts.md)
+- [Engtest philosophy](03-concepts/02-philosophy.md)
+
+## Reference
+
+- [Check exit codes](04-reference/01-exit-codes.md)
