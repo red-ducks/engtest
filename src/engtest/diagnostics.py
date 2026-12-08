@@ -31,15 +31,25 @@ def write_diagnostics(run: RunResult) -> TracePaths:
     paths = TracePaths()
     tests = []
     for index, result in enumerate(run.tests):
+        failure = result.failure
         record = {
             "id": result.id,
             "duration": result.duration,
-            "status": "passed" if result.failure is None else "failed",
+            "status": "failed" if result.failed else "passed",
         }
-        if result.failure is None:
+        if not result.failed:
             record.update(dataclasses.asdict(result.output))
         else:
             trace = directory / f"f{len(paths.tests) + 1:03}.json"
+            cleanup = {}
+            if result.cleanup_failures:
+                cleanup["cleanup_failures"] = [
+                    {
+                        "exceptions": error.exceptions,
+                        "traceback": error.traceback,
+                    }
+                    for error in result.cleanup_failures
+                ]
             _write_json(
                 trace,
                 {
@@ -49,8 +59,9 @@ def write_diagnostics(run: RunResult) -> TracePaths:
                     "call_site": result.call_site,
                     "data_files": result.data_files,
                     "assertion": _assertion_data(result.assertion),
-                    "exceptions": result.failure.exceptions,
-                    "traceback": result.failure.traceback,
+                    "exceptions": failure.exceptions if failure is not None else [],
+                    "traceback": failure.traceback if failure is not None else None,
+                    **cleanup,
                 },
             )
             record["trace"] = trace.name

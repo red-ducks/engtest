@@ -32,6 +32,12 @@ invalid Target or Parameter Row, or unsupported function type.
 **Test Case**. One collected call to a Test Function, with one Parameter Row
 if parameterized.
 
+**Test Context**. The resource lifetime for one Test Case. A Parameter Row
+has its own Test Context.
+
+**Resource**. A value acquired for a Test Case that needs cleanup, such as
+a temporary directory or an open connection.
+
 **Test ID**. A Test Case identifier, written as `path::function` or
 `path::function[label]`. Paths inside the working directory are relative to
 it. Other paths are absolute.

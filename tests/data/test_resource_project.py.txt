@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import engtest as runner
+from engtest import Test as Resources
+from engtest import param
+
+if TYPE_CHECKING:
+    from missing_at_runtime import OptionalType
+
+events: list[str] = []
+directories: list[Path] = []
+
+
+@contextmanager
+def resource(name: str, dependency: str = "") -> Iterator[str]:
+    events.append(f"enter {name}")
+    try:
+        yield f"{dependency}{name}"
+    finally:
+        events.append(f"exit {name}")
+
+
+@param("one")
+@param("two")
+def test_resources(
+    context: Resources, name: str, unused: OptionalType | None = None
+) -> None:
+    """
+    Each case enters its resources immediately and releases them in reverse order.
+    """
+    assert not any(directory.exists() for directory in directories)
+    directory = context.temp_dir()
+    directories.append(directory)
+    (directory / "example.txt").write_text(name, encoding="utf-8")
+    first = context.use(resource("first"))
+    second = context.use(resource("second", first))
+    assert second == "firstsecond"
+    assert events[-2:] == ["enter first", "enter second"]
+
+
+@param("one")
+def test_keyword_only(name: str, *, context: "runner.Test") -> None:
+    """
+    A keyword-only context leaves positional row binding unchanged.
+    """
+    assert context.use(resource(name)) == name
+
+
+def test_verify_cleanup() -> None:
+    """
+    The preceding cases remove their directories and unwind dependent resources first.
+    """
+    assert len(directories) == 2
+    assert all(not directory.exists() for directory in directories)
+    assert events == [
+        "enter one",
+        "exit one",
+        "enter first",
+        "enter second",
+        "exit second",
+        "exit first",
+        "enter first",
+        "enter second",
+        "exit second",
+        "exit first",
+    ]

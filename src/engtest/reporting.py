@@ -27,11 +27,7 @@ def report(run: RunResult, paths: TracePaths) -> None:
         print(f"No tests found{selection}")
         return
 
-    failures = [
-        (index, test)
-        for index, test in enumerate(run.tests)
-        if test.failure is not None
-    ]
+    failures = [(index, test) for index, test in enumerate(run.tests) if test.failed]
     if not failures and not run.discovery_errors:
         passed = len(run.tests)
         tests = "test" if passed == 1 else "tests"
@@ -85,9 +81,23 @@ def _discovery_error(
 
 
 def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> list[str]:
-    failure = test.failure
-    assert failure is not None
     lines = [f"FAIL {_one_line(test.id)}"]
+    if test.failure is not None:
+        lines.extend(_test_failure_details(root, test, test.failure))
+    for failure in test.cleanup_failures:
+        detail = _exception_summary(failure)
+        if failure.location is not None:
+            detail += f" ({_source_location(root, *failure.location)})"
+        lines.append(f"  Resource cleanup: {detail}")
+    if trace is not None:
+        lines.append(f"  Trace: {trace}")
+    return lines
+
+
+def _test_failure_details(
+    root: pathlib.Path, test: TestResult, failure: Failure
+) -> list[str]:
+    lines = []
     location = None
     if failure.location is not None:
         location = _source_location(root, *failure.location)
@@ -117,8 +127,6 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
         call_site = _source_location(root, *test.call_site)
         if call_site != location:
             lines.append(f"  Called from: {call_site}")
-    if trace is not None:
-        lines.append(f"  Trace: {trace}")
     return lines
 
 

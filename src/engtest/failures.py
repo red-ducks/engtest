@@ -57,29 +57,44 @@ class Failure:
         )
 
 
-def snapshot_exception(exc: BaseException) -> traceback.TracebackException:
+def snapshot_exception(
+    exc: BaseException, traceback_at_raise: types.TracebackType | None = None
+) -> traceback.TracebackException:
     """
     Save complete exception stacks and locals without retaining live frames.
     """
-    snapshot = traceback.TracebackException.from_exception(
-        exc, limit=sys.maxsize, max_group_width=sys.maxsize, max_group_depth=sys.maxsize
+    stack = traceback_at_raise if traceback_at_raise is not None else exc.__traceback__
+    snapshot = traceback.TracebackException(
+        type(exc),
+        exc,
+        stack,
+        limit=sys.maxsize,
+        max_group_width=sys.maxsize,
+        max_group_depth=sys.maxsize,
     )
-    pending = [(snapshot, exc)]
+    pending = [(snapshot, exc, stack)]
     while pending:
-        trace, error = pending.pop()
-        for summary, (frame, _) in zip(
-            trace.stack, traceback.walk_tb(error.__traceback__)
-        ):
+        trace, error, error_stack = pending.pop()
+        for summary, (frame, _) in zip(trace.stack, traceback.walk_tb(error_stack)):
             summary.locals = {
                 name: safe_repr(value) for name, value in frame.f_locals.copy().items()
             }
 
         if trace.__cause__ is not None and error.__cause__ is not None:
-            pending.append((trace.__cause__, error.__cause__))
+            pending.append(
+                (trace.__cause__, error.__cause__, error.__cause__.__traceback__)
+            )
         if trace.__context__ is not None and error.__context__ is not None:
-            pending.append((trace.__context__, error.__context__))
+            pending.append(
+                (trace.__context__, error.__context__, error.__context__.__traceback__)
+            )
         if trace.exceptions is not None and isinstance(error, BaseExceptionGroup):
-            pending.extend(zip(trace.exceptions, error.exceptions, strict=True))
+            pending.extend(
+                (child_trace, child, child.__traceback__)
+                for child_trace, child in zip(
+                    trace.exceptions, error.exceptions, strict=True
+                )
+            )
     return snapshot
 
 

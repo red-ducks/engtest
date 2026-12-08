@@ -6,14 +6,13 @@ import collections
 import collections.abc
 import dataclasses
 import fnmatch
-import functools
 import inspect
 import os
 import pathlib
 import sys
 import types
 
-from engtest import _param_rows
+from engtest import Test, _param_rows
 from engtest._testdata import Case, TestDataError, _DataGlob, test_data_context
 from engtest.failures import Failure, snapshot_exception
 from engtest.module_loading import load_test_module
@@ -26,13 +25,15 @@ class TestCase:
     """
     A collected call and its stable test ID.
 
-    The runner calls the function without arguments.
+    The runner supplies the row arguments and a context when requested.
     """
 
     id: str
-    function: collections.abc.Callable[[], object]
+    function: collections.abc.Callable[..., object]
     path: pathlib.Path | None = None
     data_file: pathlib.Path | None = None
+    args: tuple[object, ...] = ()
+    context_parameter: inspect.Parameter | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -182,44 +183,106 @@ def collect_file(
             continue
 
         rows = _param_rows(function)
-        if rows:
-            _collect_parameter_rows(test_id, function, rows, path, discovery, row_label)
-        elif row_label is None:
-            discovery.tests.append(TestCase(test_id, function, path))
+        if not rows and row_label is not None:
+            continue
+
+        location = (function.__code__.co_filename, function.__code__.co_firstlineno)
+        try:
+            signature = _test_signature(function)
+            context_parameter = _context_parameter(signature, function.__globals__)
+        except (TypeError, ValueError) as exc:
+            discovery.errors.append(
+                DiscoveryError(test_id, str(exc), location=location)
+            )
+            continue
+
+        case = TestCase(test_id, function, path, context_parameter=context_parameter)
+        if not rows:
+            discovery.tests.append(case)
+            continue
+        if context_parameter is not None:
+            parameters = [
+                parameter
+                for parameter in signature.parameters.values()
+                if parameter is not context_parameter
+            ]
+            signature = signature.replace(parameters=parameters)
+        _collect_parameter_rows(case, signature, rows, discovery, row_label, location)
 
 
-def _collect_parameter_rows(
-    test_id: str,
-    function: types.FunctionType,
-    rows: tuple[tuple[object, ...], ...],
-    path: pathlib.Path,
-    discovery: Discovery,
-    row_label: str | None,
-) -> None:
-    """
-    Collect each row that binds to the function and report invalid rows.
-    """
-    location = (function.__code__.co_filename, function.__code__.co_firstlineno)
+def _test_signature(function: types.FunctionType) -> inspect.Signature:
     try:
         if sys.version_info >= (3, 14):
-            # Binding arguments does not require evaluating deferred annotations.
             import annotationlib
 
-            signature = inspect.signature(
+            return inspect.signature(
                 function,
                 follow_wrapped=False,
                 annotation_format=annotationlib.Format.STRING,
             )
-        else:
-            signature = inspect.signature(function, follow_wrapped=False)
+        return inspect.signature(function, follow_wrapped=False)
     except (TypeError, ValueError) as exc:
-        discovery.errors.append(
-            DiscoveryError(
-                test_id, f"Could not inspect test signature: {exc}", location=location
+        raise ValueError(f"Could not inspect test signature: {exc}") from exc
+
+
+def _context_parameter(
+    signature: inspect.Signature, namespace: dict[str, object]
+) -> inspect.Parameter | None:
+    context_parameters = [
+        parameter
+        for parameter in signature.parameters.values()
+        if _is_test_annotation(parameter.annotation, namespace)
+    ]
+    if not context_parameters:
+        return None
+    if len(context_parameters) > 1:
+        raise ValueError("Expected at most one parameter annotated as Test")
+
+    (parameter,) = context_parameters
+    first = next(iter(signature.parameters.values()))
+    if parameter.default is not inspect.Parameter.empty or not (
+        parameter.kind == inspect.Parameter.KEYWORD_ONLY
+        or (
+            parameter is first
+            and parameter.kind
+            in (
+                inspect.Parameter.POSITIONAL_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
             )
         )
-        return
+    ):
+        raise ValueError(
+            "A Test parameter must be required and first positional or keyword-only"
+        )
+    return parameter
 
+
+def _is_test_annotation(annotation: object, namespace: dict[str, object]) -> bool:
+    if not isinstance(annotation, str):
+        return annotation is Test
+
+    # Resolve imported names and qualified references without evaluating expressions.
+    name, *attributes = annotation.strip().strip("'\"").split(".")
+    value = namespace.get(name.strip())
+    for attribute in attributes:
+        value = inspect.getattr_static(value, attribute.strip(), None)
+    return value is Test
+
+
+def _collect_parameter_rows(
+    case: TestCase,
+    signature: inspect.Signature,
+    rows: tuple[tuple[object, ...], ...],
+    discovery: Discovery,
+    row_label: str | None,
+    location: tuple[str, int],
+) -> None:
+    """
+    Collect each row that binds to the function and report invalid rows.
+    """
+    test_id = case.id
+    path = case.path
+    assert path is not None
     parameter_rows = []
     for index, args in enumerate(rows):
         source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
@@ -276,7 +339,7 @@ def _collect_parameter_rows(
             )
         else:
             discovery.tests.append(
-                TestCase(row_id, functools.partial(function, *args), path, data_file)
+                dataclasses.replace(case, id=row_id, args=args, data_file=data_file)
             )
 
 

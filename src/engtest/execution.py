@@ -4,10 +4,12 @@ Run collected tests and record their outcomes.
 
 import collections.abc
 import dataclasses
+import inspect
 import pathlib
 import random
 import time
 
+from engtest._resources import Test
 from engtest._testdata import record_data_file, test_data_context
 from engtest.capture import CapturedOutput, capture_output
 from engtest.configuration import WorkerCount
@@ -34,6 +36,11 @@ class TestResult:
     assertion: AssertionDetails | None = None
     call_site: tuple[str, int] | None = None
     data_files: tuple[str, ...] = ()
+    cleanup_failures: tuple[Failure, ...] = ()
+
+    @property
+    def failed(self) -> bool:
+        return self.failure is not None or bool(self.cleanup_failures)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -89,20 +96,52 @@ def run_test(test: TestCase) -> TestResult:
     failure = None
     assertion = None
     call_site = None
+    parameter = test.context_parameter
+    context = Test() if parameter is not None else None
+    cleanup_errors = []
     with capture_output() as output, test_data_context(test.path) as data_files:
         if test.data_file is not None:
             record_data_file(test.data_file)
         start = time.perf_counter()
         try:
-            test.function()
-        except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
-            duration = time.perf_counter() - start
-            trace = snapshot_exception(exc)
-            assertion = describe_assertion(exc, trace)
-            call_site = find_call_site(exc, test.function)
-            failure = Failure.from_traceback(trace)
+            if parameter is None:
+                test.function(*test.args)
+            elif parameter.kind == inspect.Parameter.KEYWORD_ONLY:
+                test.function(*test.args, **{parameter.name: context})
+            else:
+                test.function(context, *test.args)
+        except BaseException as exc:  # noqa: BLE001 - Clean up before propagating.
+            body_duration = time.perf_counter() - start
+            try:
+                if not isinstance(exc, (Exception, SystemExit)):
+                    raise
+                trace = snapshot_exception(exc)
+                assertion = describe_assertion(exc, trace)
+                call_site = find_call_site(exc, test.function)
+                failure = Failure.from_traceback(trace)
+            finally:
+                cleanup_start = time.perf_counter()
+                if context is not None:
+                    cleanup_errors = context._finish(exc)
+                duration = body_duration + (time.perf_counter() - cleanup_start)
         else:
+            if context is not None:
+                cleanup_errors = context._finish(None)
             duration = time.perf_counter() - start
+
+        cleanup_failures = []
+        for cleanup_error, traceback_at_raise in cleanup_errors:
+            if not isinstance(cleanup_error, (Exception, SystemExit)):
+                raise cleanup_error
+            trace = snapshot_exception(cleanup_error, traceback_at_raise)
+            cleanup_failures.append(Failure.from_traceback(trace))
     return TestResult(
-        test.id, duration, failure, output, assertion, call_site, tuple(data_files)
+        test.id,
+        duration,
+        failure,
+        output,
+        assertion,
+        call_site,
+        tuple(data_files),
+        tuple(cleanup_failures),
     )

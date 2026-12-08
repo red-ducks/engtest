@@ -1,0 +1,30 @@
+from pathlib import Path
+
+from engtest import Test, param
+
+
+@param("valid")
+@param()
+def test_rows(context: Test, value: str) -> None:
+    """
+    The required value still needs a row argument.
+    """
+    assert context.temp_dir().is_dir()
+    assert value == "valid"
+
+
+def test_misplaced(value: str, context: Test) -> None:
+    """
+    A Test context may only appear first or as a keyword-only parameter.
+    """
+
+
+def test_interrupt(context: Test) -> None:
+    """
+    Interrupting a case still removes its temporary directory.
+    """
+    directory = context.temp_dir()
+    Path(__file__).with_name("directory.txt").write_text(
+        str(directory), encoding="utf-8"
+    )
+    raise KeyboardInterrupt

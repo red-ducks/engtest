@@ -1,0 +1,95 @@
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from types import TracebackType
+
+from engtest import Test
+
+
+class Suppressor:
+    @staticmethod
+    def __enter__() -> None:
+        pass
+
+    @staticmethod
+    def __exit__(
+        error_type: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        assert sys.exception() is error
+        assert error_type is not None
+        print(f"suppressor saw {error_type.__name__}: {error}")
+        return True
+
+
+@contextmanager
+def broken_cleanup(name: str, log: Path) -> Iterator[None]:
+    try:
+        yield
+    except AssertionError as error:
+        with log.open("a", encoding="utf-8") as output:
+            print(f"{name} saw {error}", file=output)
+        raise RuntimeError(name) from None
+    else:
+        raise RuntimeError(name)
+
+
+@contextmanager
+def broken_acquisition() -> Iterator[None]:
+    raise ValueError("acquisition failed")
+    yield
+
+
+def test_acquisition(context: Test) -> None:
+    """
+    A failed acquisition still removes earlier resources.
+    """
+    directory = context.temp_dir()
+    Path(__file__).with_name("directory.txt").write_text(
+        str(directory), encoding="utf-8"
+    )
+    context.use(broken_acquisition())
+
+
+def test_assertion(context: Test) -> None:
+    """
+    Every cleanup sees the original assertion despite suppression and errors.
+    """
+    log = Path(__file__).with_name("cleanup.txt")
+    context.use(broken_cleanup("outer cleanup", log))
+    context.use(Suppressor())
+    context.use(broken_cleanup("inner cleanup", log))
+    assert {"actual": 1} == {"actual": 2}, "body failed"
+
+
+def test_cleanup_only(context: Test) -> None:
+    """
+    A cleanup error fails a case whose body passed.
+    """
+    context.use(broken_cleanup("only cleanup", Path(__file__)))
+
+
+def test_shared_error(context: Test) -> None:
+    """
+    Reusing an exception object still records each cleanup's own traceback.
+    """
+    shared_error = RuntimeError("shared cleanup")
+
+    @contextmanager
+    def outer() -> Iterator[None]:
+        try:
+            yield
+        finally:
+            raise shared_error.with_traceback(None)
+
+    @contextmanager
+    def inner() -> Iterator[None]:
+        try:
+            yield
+        finally:
+            raise shared_error.with_traceback(None)
+
+    context.use(outer())
+    context.use(inner())

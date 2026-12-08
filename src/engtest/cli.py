@@ -117,7 +117,7 @@ def _parse_workers(value: str) -> WorkerCount:
 def _exit_code(run: RunResult) -> ExitCode:
     if run.discovery_errors:
         return ExitCode.DISCOVERY_ERROR
-    if any(result.failure is not None for result in run.tests):
+    if any(result.failed for result in run.tests):
         return ExitCode.TEST_FAILURE
     if not run.tests:
         return ExitCode.NO_TESTS

@@ -13,7 +13,9 @@ directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
 - `f*.json` files contain failed Test Case details, captured output, the
   traceback, structured exception frames, and `data_files`. This field lists
   the absolute paths resolved by the test data API during the Test Case,
-  including a file supplied by `data.files()`.
+  including a file supplied by `data.files()`. If resource cleanup fails,
+  `cleanup_failures` lists its exception records and tracebacks in cleanup
+  order.
 - `e*.json` files describe Discovery Errors and include the traceback when
   available.
 
