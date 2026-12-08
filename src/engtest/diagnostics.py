@@ -9,10 +9,8 @@ import pathlib
 import platform
 import sys
 import tempfile
-import traceback
 
 from engtest.execution import RunResult
-from engtest.failures import exception_type
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,8 +49,8 @@ def write_diagnostics(run: RunResult) -> TracePaths:
                     "assertion": dataclasses.asdict(result.assertion)
                     if result.assertion is not None
                     else None,
-                    "exceptions": _exception_data(result.failure),
-                    "traceback": "".join(result.failure.format()),
+                    "exceptions": result.failure.exceptions,
+                    "traceback": result.failure.traceback,
                 },
             )
             record["trace"] = trace.name
@@ -63,7 +61,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
     for index, error in enumerate(run.discovery_errors):
         trace = directory / f"e{index + 1:03}.json"
         record = {"path": error.path, "message": error.message, "trace": trace.name}
-        failure = error.traceback
+        failure = error.failure
         _write_json(
             trace,
             {
@@ -71,8 +69,8 @@ def write_diagnostics(run: RunResult) -> TracePaths:
                 "message": error.message,
                 "location": error.location,
                 "run": "run.json",
-                "exceptions": _exception_data(failure) if failure is not None else [],
-                "traceback": "".join(failure.format()) if failure is not None else None,
+                "exceptions": failure.exceptions if failure is not None else [],
+                "traceback": failure.traceback if failure is not None else None,
             },
         )
         paths.discovery_errors[index] = trace.relative_to(run.root).as_posix()
@@ -85,6 +83,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
             "cwd": str(run.root),
             "target": run.target,
             "seed": run.seed,
+            "workers": run.workers if run.workers is not None else "auto",
             "duration": run.duration,
             "python_version": platform.python_version(),
             "python_executable": sys.executable,
@@ -103,44 +102,3 @@ def _write_json(path: pathlib.Path, data: dict[str, object]) -> None:
     with path.open("w", encoding="utf-8") as file:
         json.dump(data, file, indent=2)
         file.write("\n")
-
-
-def _exception_data(trace: traceback.TracebackException) -> list[dict[str, object]]:
-    """
-    Store the outer exception first and link related exceptions by list index.
-    This keeps the JSON readable for long cause chains and exception groups.
-    """
-    traces = [trace]
-    indices = {id(trace): 0}
-    records: list[dict[str, object]] = []
-
-    def index_of(other: traceback.TracebackException | None) -> int | None:
-        if other is None:
-            return None
-        if id(other) not in indices:
-            indices[id(other)] = len(traces)
-            traces.append(other)
-        return indices[id(other)]
-
-    for exception in traces:
-        records.append(
-            {
-                "type": exception_type(exception),
-                "message": str(exception),
-                "details": "".join(exception.format_exception_only()),
-                "frames": [
-                    {
-                        "file": frame.filename,
-                        "line": frame.lineno,
-                        "function": frame.name,
-                        "source": frame.line,
-                        "locals": frame.locals or {},
-                    }
-                    for frame in exception.stack
-                ],
-                "cause": index_of(exception.__cause__),
-                "context": index_of(exception.__context__),
-                "children": [index_of(child) for child in exception.exceptions or ()],
-            }
-        )
-    return records

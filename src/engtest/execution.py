@@ -7,12 +7,13 @@ import dataclasses
 import pathlib
 import random
 import time
-import traceback
 
 from engtest.capture import CapturedOutput, capture_output
+from engtest.configuration import WorkerCount
 from engtest.discovery import DiscoveryError, TestCase
 from engtest.failures import (
     AssertionDetails,
+    Failure,
     describe_assertion,
     find_call_site,
     snapshot_exception,
@@ -27,7 +28,7 @@ class TestResult:
 
     id: str
     duration: float
-    failure: traceback.TracebackException | None
+    failure: Failure | None
     output: CapturedOutput = dataclasses.field(default_factory=CapturedOutput)
     assertion: AssertionDetails | None = None
     call_site: tuple[str, int] | None = None
@@ -42,12 +43,15 @@ class RunResult:
     tests: list[TestResult]
     discovery_errors: list[DiscoveryError]
     discovery_output: CapturedOutput
+    workers: WorkerCount | None = None
 
     @property
     def replay_args(self) -> list[str]:
         args = (
             ["--seed", str(self.seed)] if self.tests and self.seed is not None else []
         )
+        if self.workers is not None:
+            args.extend(["-n", str(self.workers)])
         if self.target is not None:
             args.extend(["--", self.target])
         return args
@@ -57,18 +61,25 @@ def run_tests(
     tests: collections.abc.Iterable[TestCase], seed: int | None
 ) -> list[TestResult]:
     """
-    Run tests in Test ID order or shuffle them when a Seed is supplied.
+    Run the tests serially and return results in execution order.
+    """
+    return [run_test(test) for test in order_tests(tests, seed)]
 
+
+def order_tests(
+    tests: collections.abc.Iterable[TestCase], seed: int | None
+) -> list[TestCase]:
+    """
     Sort by test ID before shuffling so a replay is independent of the input
     order of the cases.
     """
     ordered = sorted(tests, key=lambda test: test.id)
     if seed is not None:
         random.Random(seed).shuffle(ordered)
-    return [_run_test(test) for test in ordered]
+    return ordered
 
 
-def _run_test(test: TestCase) -> TestResult:
+def run_test(test: TestCase) -> TestResult:
     """
     Time one test call and capture exceptions, including SystemExit, as
     failures. Let KeyboardInterrupt propagate.
@@ -82,9 +93,10 @@ def _run_test(test: TestCase) -> TestResult:
             test.function()
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
             duration = time.perf_counter() - start
-            failure = snapshot_exception(exc)
-            assertion = describe_assertion(exc, failure)
+            trace = snapshot_exception(exc)
+            assertion = describe_assertion(exc, trace)
             call_site = find_call_site(exc, test.function)
+            failure = Failure.from_traceback(trace)
         else:
             duration = time.perf_counter() - start
     return TestResult(test.id, duration, failure, output, assertion, call_site)

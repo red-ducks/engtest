@@ -73,6 +73,7 @@ def test_explicit_seed_overrides_random_order_false() -> None:
 
 
 @param('[tool.engtest]\nrandom_order = "false"', "tool.engtest.random_order")
+@param("[tool.engtest]\nworkers = true", "tool.engtest.workers")
 @param("[tool]\nengtest = false", "tool.engtest")
 @param("[tool.engtest", "pyproject.toml")
 def test_invalid_config_stops_before_discovery(config: str, setting: str) -> None:

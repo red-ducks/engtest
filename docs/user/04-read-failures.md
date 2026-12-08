@@ -19,8 +19,10 @@ FAIL tests/test_cart.py::test_apply_discount
 
 With uv, run `uv run engtest --seed 48291` for this example. Keep the original
 selection, working directory, Python version, and set of Test IDs to reproduce
-the order. In `Replay argv`, the first item is the command. Pass each
-remaining item as a separate argument.
+the order in the report. That order also determines dispatch in a parallel run,
+but worker timing can vary. To replay with a fixed execution order, use the
+same Seed with `-n 0`. In `Replay argv`, the first item is the command. Pass
+each remaining item as a separate argument.
 
 For simple equality assertions, engtest shows operands when it can recover
 them from source literals or bound names. A failure in a helper can also show

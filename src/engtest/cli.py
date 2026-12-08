@@ -10,11 +10,12 @@ import sys
 import time
 
 from engtest.capture import capture_output
-from engtest.configuration import load_random_order
+from engtest.configuration import WorkerCount, load_configuration
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import discover
 from engtest.execution import RunResult, run_tests
 from engtest.module_loading import prepend_import_path
+from engtest.parallel import run_parallel, worker_count
 from engtest.reporting import report
 
 
@@ -47,6 +48,13 @@ def main() -> ExitCode:
         "function pattern using '*'",
     )
     parser.add_argument("--seed", type=int, help="shuffle tests with this seed")
+    parser.add_argument(
+        "-n",
+        "--workers",
+        type=_parse_workers,
+        metavar="auto | N",
+        help="number of worker processes (defaults to auto, with 0 for serial execution)",
+    )
     args = parser.parse_args()
 
     if not __debug__:
@@ -56,17 +64,21 @@ def main() -> ExitCode:
     root = pathlib.Path.cwd()
     config_path = root / "pyproject.toml"
     try:
-        random_order = load_random_order(config_path)
+        config = load_configuration(config_path, workers_override=args.workers)
     except (OSError, TypeError, ValueError) as exc:
         parser.error(f"{config_path}: {exc}")
 
     seed = args.seed
-    if seed is None and random_order:
+    if seed is None and config.random_order:
         seed = secrets.randbits(64)
     with prepend_import_path(root):
         with capture_output() as discovery_output:
             discovery = discover(root, args.target)
-        results = run_tests(discovery.tests, seed)
+        count = worker_count(config.workers, len(discovery.tests))
+        if count > 1:
+            results = run_parallel(root, args.target, discovery, seed, count)
+        else:
+            results = run_tests(discovery.tests, seed)
 
     run = RunResult(
         root,
@@ -76,6 +88,7 @@ def main() -> ExitCode:
         results,
         discovery.errors,
         discovery_output,
+        config.workers,
     )
     exit_code = _exit_code(run)
     try:
@@ -87,6 +100,18 @@ def main() -> ExitCode:
         paths = TracePaths()
     report(run, paths)
     return exit_code
+
+
+def _parse_workers(value: str) -> WorkerCount:
+    if value == "auto":
+        return "auto"
+    try:
+        count = int(value)
+    except ValueError:
+        count = -1
+    if count < 0:
+        raise argparse.ArgumentTypeError('expected "auto" or a non-negative integer')
+    return count
 
 
 def _exit_code(run: RunResult) -> ExitCode:
