@@ -47,6 +47,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
                     **dataclasses.asdict(result.output),
                     "run": "run.json",
                     "call_site": result.call_site,
+                    "data_files": result.data_files,
                     "assertion": _assertion_data(result.assertion),
                     "exceptions": result.failure.exceptions,
                     "traceback": result.failure.traceback,

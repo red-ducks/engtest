@@ -9,7 +9,9 @@ directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
   Case order, replay arguments, and captured discovery output. The Seed is
   `null` when shuffling is disabled.
 - `f*.json` files contain failed Test Case details, captured output, the
-  traceback, and structured exception frames.
+  traceback, structured exception frames, and `data_files`. This field lists
+  the absolute paths resolved by the test data API during the Test Case,
+  including a file supplied by `data.files()`.
 - `e*.json` files describe Discovery Errors and include the traceback when
   available.
 
