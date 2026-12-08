@@ -28,4 +28,6 @@ If a row cannot bind to the function signature, engtest reports a Discovery
 Error for that row and still runs valid rows. A function without `@param`
 runs once with no arguments and uses the `path::function` ID.
 
+[Generate rows from files or directories](08-load-test-data.md)
+
 [Read and replay failures](04-read-failures.md)

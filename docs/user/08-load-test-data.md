@@ -11,6 +11,13 @@ tests/
         test_parser.py
         testdata/
             users.json
+            valid/
+                basic.json
+                unicode.json
+            cases/
+                nested/
+                    input.json
+                    expected.json
     testdata/
         shared_users.json
 ```
@@ -49,3 +56,47 @@ The method determines how the file is read. For example,
 `text` and `csv` also accept an `encoding` keyword argument. CSV uses the
 first row as the header and requires unique, nonempty column names and
 matching record widths.
+
+## Run one Test Case per file
+
+```python
+from pathlib import Path
+
+from engtest import data, param
+
+
+@param(data.files("valid/*.json"))
+def test_parser(path: Path):
+    assert parse(path.read_text(encoding="utf-8")).is_valid
+```
+
+Each match is a separate Test Case, such as `test_parser[basic.json]`.
+Add a file under `valid/` to add a case. Select one by its exact label.
+
+```sh
+uv run engtest 'tests/parser/test_parser.py::test_parser[basic.json]'
+```
+
+Globs are relative to the local `testdata/` directory. A trailing `**`
+matches entries recursively below that point. Each glob expands in sorted
+path order during Discovery. Labels use the part of the path
+below the fixed prefix of the glob. For `valid/**/*.json`, for example,
+`valid/nested/basic.json` has the label `nested/basic.json`. A glob
+without an entry of the requested kind produces a Discovery Error.
+
+## Run one Test Case per directory
+
+```python
+from engtest import Case, data, param
+
+
+@param(data.directories("cases/*"))
+def test_transform(case: Case):
+    result = transform(case.json("input.json"))
+    assert result == case.json("expected.json")
+```
+
+A `Case` offers the same six loaders as `data`, all relative to its
+matched directory. The example collects `test_transform[nested]`.
+Supply each glob as the sole argument to its `@param` decorator. If
+you stack decorators, each resulting row needs a distinct label.

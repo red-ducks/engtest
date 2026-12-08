@@ -1,18 +1,20 @@
 """
-Resolve and read test data for an active Test File.
+Resolve and read test data within a Test File or Data Case.
 """
 
 import contextlib
 import csv
+import dataclasses
 import datetime
 import json
+import os
 import pathlib
 import stat
 import tomllib
 from abc import ABC, abstractmethod
 from collections.abc import Generator
 from contextvars import ContextVar
-from typing import TypeAlias
+from typing import Literal, TypeAlias
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
@@ -197,6 +199,18 @@ def _read_csv(path: pathlib.Path, encoding: str) -> list[dict[str, str]]:
         return records
 
 
+@dataclasses.dataclass(frozen=True)
+class Case(_DataDirectory):
+    """
+    A directory of related test data for one parameterized test case.
+    """
+
+    directory: pathlib.Path
+
+    def _root(self, requested: _DataPath) -> pathlib.Path:
+        return self.directory
+
+
 def _test_file(requested: _DataPath) -> pathlib.Path:
     module = _active_module.get()
     if module is None:
@@ -219,11 +233,81 @@ class _SharedData(_DataDirectory):
         )
 
 
+@dataclasses.dataclass(frozen=True)
+class _DataGlob:
+    pattern: str
+    kind: Literal["file", "directory"]
+
+    def entries(self, module: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
+        directory = module.parent / "testdata"
+        pattern = _relative_path(self.pattern, directory)
+        root = _checked_root(self.pattern, directory)
+        location = root / pattern
+        if not pattern.parts:
+            raise _data_error(
+                self.pattern, location, "expected a nonempty glob pattern"
+            )
+
+        prefix = root
+        for part in pattern.parts[:-1]:
+            if any(char in part for char in "*?["):
+                break
+            prefix /= part
+
+        glob_pattern = self.pattern
+        if pattern.name == "**":
+            # Make terminal ** match descendants on every supported Python version.
+            glob_pattern = (pattern / "*").as_posix()
+            if self.pattern.endswith((os.sep, os.altsep or os.sep)):
+                glob_pattern += "/"
+        try:
+            matches = sorted(root.glob(glob_pattern), key=pathlib.Path.as_posix)
+        except (ValueError, OSError) as exc:
+            raise _data_error(
+                self.pattern, location, f"could not expand glob ({exc})"
+            ) from exc
+
+        entries = []
+        wrong_type = None
+        is_expected_type = stat.S_ISDIR if self.kind == "directory" else stat.S_ISREG
+        for match in matches:
+            path = _within_root(self.pattern, match, root)
+            try:
+                mode = path.stat().st_mode
+            except OSError as exc:
+                raise _data_error(self.pattern, path, str(exc)) from exc
+            if is_expected_type(mode):
+                entries.append((match.relative_to(prefix).as_posix(), path))
+            elif wrong_type is None:
+                wrong_type = path
+        if entries:
+            return entries
+        if wrong_type is not None:
+            raise _data_error(
+                self.pattern, wrong_type, f"glob matched no entries of type {self.kind}"
+            )
+        raise _data_error(
+            self.pattern, location, f"glob matched no {self.kind} entries"
+        )
+
+
 class _LocalData(_DataDirectory):
     shared = _SharedData()
 
     def _root(self, requested: _DataPath) -> pathlib.Path:
         return _test_file(requested).parent / "testdata"
+
+    def files(self, pattern: str) -> _DataGlob:
+        """
+        Supply one Path argument per matching file to a param decorator.
+        """
+        return _DataGlob(pattern, "file")
+
+    def directories(self, pattern: str) -> _DataGlob:
+        """
+        Supply one Case argument per matching directory to a param decorator.
+        """
+        return _DataGlob(pattern, "directory")
 
 
 data = _LocalData()

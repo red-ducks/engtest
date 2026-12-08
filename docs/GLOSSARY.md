@@ -16,6 +16,9 @@ File under a name starting with `test_`.
 Local Test Data belongs to a Test File's directory. Shared Test Data belongs
 to its tests tree.
 
+**Data Case**. A directory of related Test Data used together as a
+Parameter Row.
+
 **Target**. An optional CLI selection. It accepts a directory, Test File, or
 Test File with a `::` function pattern and optional row label. Relative paths
 start at the working directory.
