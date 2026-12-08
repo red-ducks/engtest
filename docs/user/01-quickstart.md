@@ -6,7 +6,7 @@ Use Python 3.11 or newer. These guides follow engtest's development version.
 With access to the GitHub repository, run this from your uv project's root.
 
 ```sh
-uv add --dev 'engtest @ git+https://github.com/red-ducks/engtest.git@main'
+uv add --dev engtest
 ```
 
 In an engtest checkout, run `uv sync --locked`. The PyPI release, available
