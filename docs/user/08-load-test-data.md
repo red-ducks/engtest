@@ -100,3 +100,10 @@ A `Case` offers the same six loaders as `data`, all relative to its
 matched directory. The example collects `test_transform[nested]`.
 Supply each glob as the sole argument to its `@param` decorator. If
 you stack decorators, each resulting row needs a distinct label.
+
+The loaders open files for reading. On failure, the saved trace under
+`.engtest/runs/` lists the resolved paths used by the Test Case in
+`data_files`. This includes a file supplied by `data.files()` and
+files resolved through a loader during the test.
+
+[Inspect run diagnostics](05-run-diagnostics.md)

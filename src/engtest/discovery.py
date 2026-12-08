@@ -32,6 +32,7 @@ class TestCase:
     id: str
     function: collections.abc.Callable[[], object]
     path: pathlib.Path | None = None
+    data_file: pathlib.Path | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -223,7 +224,7 @@ def _collect_parameter_rows(
     for index, args in enumerate(rows):
         source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
         if source is None:
-            parameter_rows.append((str(index), args))
+            parameter_rows.append((str(index), args, None))
             continue
         try:
             if len(args) != 1:
@@ -238,19 +239,19 @@ def _collect_parameter_rows(
             continue
         for label, entry in entries:
             if source.kind == "file":
-                parameter_rows.append((label, (entry,)))
+                parameter_rows.append((label, (entry,), entry))
             else:
-                parameter_rows.append((label, (Case(entry),)))
+                parameter_rows.append((label, (Case(entry),), None))
 
     duplicates = {
         label
         for label, count in collections.Counter(
-            label for label, _ in parameter_rows
+            label for label, _, _ in parameter_rows
         ).items()
         if count > 1
     }
     reported_duplicates: set[str] = set()
-    for label, args in parameter_rows:
+    for label, args, data_file in parameter_rows:
         if row_label is not None and label != row_label:
             continue
         row_id = f"{test_id}[{label}]"
@@ -275,7 +276,7 @@ def _collect_parameter_rows(
             )
         else:
             discovery.tests.append(
-                TestCase(row_id, functools.partial(function, *args), path)
+                TestCase(row_id, functools.partial(function, *args), path, data_file)
             )
 
 

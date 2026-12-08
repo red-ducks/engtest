@@ -42,15 +42,27 @@ class TestDataError(ValueError):
 _active_module: ContextVar[pathlib.Path | None] = ContextVar(
     "engtest_data_module", default=None
 )
+_accessed_files: ContextVar[dict[str, None] | None] = ContextVar(
+    "engtest_data_files", default=None
+)
 
 
 @contextlib.contextmanager
-def test_data_context(module: pathlib.Path | None) -> Generator[None]:
+def test_data_context(module: pathlib.Path | None) -> Generator[dict[str, None]]:
+    files: dict[str, None] = {}
     module_token = _active_module.set(module)
+    files_token = _accessed_files.set(files)
     try:
-        yield
+        yield files
     finally:
+        _accessed_files.reset(files_token)
         _active_module.reset(module_token)
+
+
+def record_data_file(path: pathlib.Path) -> None:
+    files = _accessed_files.get()
+    if files is not None:
+        files[str(path)] = None
 
 
 def _data_error(
@@ -128,6 +140,7 @@ class _DataDirectory(ABC):
             raise _data_error(name, path, str(exc)) from exc
         if not stat.S_ISREG(mode):
             raise _data_error(name, path, "expected a regular file")
+        record_data_file(path)
         return path
 
     def text(self, name: _DataPath, *, encoding: str = "utf-8") -> str:
