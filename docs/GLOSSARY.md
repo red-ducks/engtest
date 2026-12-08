@@ -17,8 +17,8 @@ Local Test Data belongs to a Test File's directory. Shared Test Data belongs
 to its tests tree.
 
 **Target**. An optional CLI selection. It accepts a directory, Test File, or
-Test File with a `::` function pattern. Relative paths start at the working
-directory.
+Test File with a `::` function pattern and optional row label. Relative paths
+start at the working directory.
 
 **Discovery**. Finding and loading Test Files, then collecting Test Cases.
 A Target can narrow which functions are collected.
@@ -30,7 +30,7 @@ invalid Target or Parameter Row, or unsupported function type.
 if parameterized.
 
 **Test ID**. A Test Case identifier, written as `path::function` or
-`path::function[index]`. Paths inside the working directory are relative to
+`path::function[label]`. Paths inside the working directory are relative to
 it. Other paths are absolute.
 
 **Seed**. An integer used to shuffle Test Cases. Reusing it with the same

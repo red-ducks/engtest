@@ -42,10 +42,10 @@ def main() -> ExitCode:
     parser = argparse.ArgumentParser(description="Run ordinary Python test functions.")
     parser.add_argument(
         "target",
-        metavar="DIR | FILE[::FUNCTION_PATTERN]",
+        metavar="DIR | FILE[::FUNCTION_PATTERN[ROW]]",
         nargs="?",
         help="directory to search recursively or test file with an optional "
-        "function pattern using '*'",
+        "function pattern using '*' and exact parameter row label",
     )
     parser.add_argument("--seed", type=int, help="shuffle tests with this seed")
     parser.add_argument(

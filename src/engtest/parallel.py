@@ -43,7 +43,7 @@ def run_parallel(
     Dispatch cases in run order and append any worker collection errors.
     """
     ordered = order_tests(discovery.tests, seed)
-    pattern = (target or "").partition("::")[2] or None
+    function_target = (target or "").partition("::")[2]
     results = []
     pool = ProcessPoolExecutor(
         max_workers=workers, mp_context=multiprocessing.get_context("spawn")
@@ -55,7 +55,9 @@ def run_parallel(
             for test in ordered:
                 assert test.path is not None
                 pending.append(
-                    pool.submit(_run_worker_test, root, test.path, test.id, pattern)
+                    pool.submit(
+                        _run_worker_test, root, test.path, test.id, function_target
+                    )
                 )
         except (BrokenProcessPool, OSError) as exc:
             worker_error = str(exc)
@@ -85,9 +87,9 @@ def run_parallel(
 
 
 def _run_worker_test(
-    root: pathlib.Path, path: pathlib.Path, test_id: str, pattern: str | None
+    root: pathlib.Path, path: pathlib.Path, test_id: str, function_target: str
 ) -> TestResult | DiscoveryError:
-    tests, errors = _collect_worker_file(root, path, pattern)
+    tests, errors = _collect_worker_file(root, path, function_target)
     if test_id in tests:
         return run_test(tests[test_id])
     return errors.get(test_id) or next(
@@ -98,13 +100,13 @@ def _run_worker_test(
 
 @functools.cache
 def _collect_worker_file(
-    root: pathlib.Path, path: pathlib.Path, pattern: str | None
+    root: pathlib.Path, path: pathlib.Path, function_target: str
 ) -> tuple[dict[str, TestCase], dict[str, DiscoveryError]]:
     # Recreate functions and parameter values locally. A worker only imports
     # files containing cases it is assigned, and only once per file.
     discovery = Discovery()
     with capture_output():
-        collect_file(root, path, discovery, pattern)
+        collect_file(root, path, discovery, function_target)
     return (
         {test.id: test for test in discovery.tests},
         {error.path: error for error in discovery.errors},
