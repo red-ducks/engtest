@@ -37,7 +37,7 @@ class TestResult:
 class RunResult:
     root: pathlib.Path
     target: str | None
-    seed: int
+    seed: int | None
     duration: float
     tests: list[TestResult]
     discovery_errors: list[DiscoveryError]
@@ -45,21 +45,26 @@ class RunResult:
 
     @property
     def replay_args(self) -> list[str]:
-        args = ["--seed", str(self.seed)] if self.tests else []
+        args = (
+            ["--seed", str(self.seed)] if self.tests and self.seed is not None else []
+        )
         if self.target is not None:
             args.extend(["--", self.target])
         return args
 
 
-def run_tests(tests: collections.abc.Iterable[TestCase], seed: int) -> list[TestResult]:
+def run_tests(
+    tests: collections.abc.Iterable[TestCase], seed: int | None
+) -> list[TestResult]:
     """
-    Run the tests in seeded order and return results in execution order.
+    Run tests in Test ID order or shuffle them when a Seed is supplied.
 
     Sort by test ID before shuffling so a replay is independent of the input
     order of the cases.
     """
     ordered = sorted(tests, key=lambda test: test.id)
-    random.Random(seed).shuffle(ordered)
+    if seed is not None:
+        random.Random(seed).shuffle(ordered)
     return [_run_test(test) for test in ordered]
 
 

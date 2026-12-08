@@ -10,6 +10,7 @@ import sys
 import time
 
 from engtest.capture import capture_output
+from engtest.configuration import load_random_order
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import discover
 from engtest.execution import RunResult, run_tests
@@ -45,15 +46,23 @@ def main() -> ExitCode:
         help="directory to search recursively or test file with an optional "
         "function pattern using '*'",
     )
-    parser.add_argument("--seed", type=int, help="reproduce test order with this seed")
+    parser.add_argument("--seed", type=int, help="shuffle tests with this seed")
     args = parser.parse_args()
 
     if not __debug__:
         parser.error("Python optimization disables assert statements")
 
-    seed = args.seed if args.seed is not None else secrets.randbits(64)
     start = time.perf_counter()
     root = pathlib.Path.cwd()
+    config_path = root / "pyproject.toml"
+    try:
+        random_order = load_random_order(config_path)
+    except (OSError, TypeError, ValueError) as exc:
+        parser.error(f"{config_path}: {exc}")
+
+    seed = args.seed
+    if seed is None and random_order:
+        seed = secrets.randbits(64)
     with prepend_import_path(root):
         with capture_output() as discovery_output:
             discovery = discover(root, args.target)

@@ -54,7 +54,7 @@ def _failure_header(run: RunResult, failed: int) -> list[str]:
         counts += f", {count} discovery {errors}"
 
     lines = [f"FAIL: {counts} in {run.duration:.2f}s"]
-    if run.tests:
+    if run.tests and run.seed is not None:
         lines.append(f"Seed: {run.seed}")
 
     command = ["engtest", *run.replay_args]

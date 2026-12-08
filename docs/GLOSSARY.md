@@ -35,5 +35,5 @@ Test IDs and Python version reproduces their execution order.
 **Test Result**. A Test Case outcome, including its ID and duration. Failures
 also include a traceback.
 
-**Run Diagnostics**. A structured record of the Target, Seed, execution order,
-captured output, and failure traces.
+**Run Diagnostics**. A structured record of the Target, optional Seed,
+execution order, captured output, and failure traces.
