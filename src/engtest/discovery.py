@@ -2,6 +2,7 @@
 Find test files and collect the functions they define.
 """
 
+import collections
 import collections.abc
 import dataclasses
 import fnmatch
@@ -13,7 +14,7 @@ import sys
 import types
 
 from engtest import _param_rows
-from engtest._testdata import test_data_context
+from engtest._testdata import Case, TestDataError, _DataGlob, test_data_context
 from engtest.failures import Failure, snapshot_exception
 from engtest.module_loading import load_test_module
 
@@ -218,11 +219,52 @@ def _collect_parameter_rows(
         )
         return
 
+    parameter_rows = []
     for index, args in enumerate(rows):
-        label = str(index)
+        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
+        if source is None:
+            parameter_rows.append((str(index), args))
+            continue
+        try:
+            if len(args) != 1:
+                raise TestDataError(
+                    "a test data glob must be the sole argument to param"
+                )
+            entries = source.entries(path)
+        except TestDataError as exc:
+            discovery.errors.append(
+                DiscoveryError(test_id, str(exc), location=location)
+            )
+            continue
+        for label, entry in entries:
+            if source.kind == "file":
+                parameter_rows.append((label, (entry,)))
+            else:
+                parameter_rows.append((label, (Case(entry),)))
+
+    duplicates = {
+        label
+        for label, count in collections.Counter(
+            label for label, _ in parameter_rows
+        ).items()
+        if count > 1
+    }
+    reported_duplicates: set[str] = set()
+    for label, args in parameter_rows:
         if row_label is not None and label != row_label:
             continue
         row_id = f"{test_id}[{label}]"
+        if label in duplicates:
+            if label not in reported_duplicates:
+                discovery.errors.append(
+                    DiscoveryError(
+                        row_id,
+                        "Duplicate parameter row label; use distinct glob patterns or names",
+                        location=location,
+                    )
+                )
+                reported_duplicates.add(label)
+            continue
         try:
             signature.bind(*args)
         except TypeError as exc:

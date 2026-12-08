@@ -4,6 +4,7 @@ Run Python test functions with engtest.
 
 import collections.abc
 
+from engtest._testdata import Case as Case
 from engtest._testdata import TestDataError as TestDataError
 from engtest._testdata import data as data
 
@@ -13,7 +14,9 @@ _TestFunction = collections.abc.Callable[..., object]
 
 def param(*args: object) -> collections.abc.Callable[[_TestFunction], _TestFunction]:
     """
-    Declare one row of positional arguments for a test function.
+    Declare positional arguments for a test function.
+
+    A single data.files or data.directories argument supplies one row per match.
     """
 
     def decorate(function: _TestFunction) -> _TestFunction:
