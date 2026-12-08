@@ -4,4 +4,7 @@ def load_items():
 
 
 def test_items():
+    """
+    Fail a collection assertion with a call on the left side.
+    """
     assert load_items() == []

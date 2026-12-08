@@ -9,5 +9,8 @@ class Scalar(metaclass=Meta):
 
 
 def test_scalar():
+    """
+    Fail an instance comparison where a comparison of the classes would raise.
+    """
     actual, expected = Scalar(), Scalar()
     assert actual == expected, "original assertion"

@@ -180,6 +180,9 @@ def test_discount():
 
 
 def test_collection_assertion_reports_nested_structural_diff() -> None:
+    """
+    Show nested dictionary, list, and set edits in the CLI and JSON trace.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "nested_collections.py", root / "test_cart.py")
 
@@ -213,6 +216,9 @@ def test_collection_assertion_reports_nested_structural_diff() -> None:
 
 
 def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> None:
+    """
+    Align rows around a missing item and report a changed field at its actual index.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "missing_rows.py", root / "test_rows.py")
 
@@ -227,6 +233,9 @@ def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> No
 
 
 def test_collection_diff_does_not_recompute_assertion_operands() -> None:
+    """
+    Report the assertion source for a computed operand and call the loader once.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "computed_operand.py", root / "test_loader.py")
 
@@ -246,6 +255,9 @@ def test_collection_diff_does_not_recompute_assertion_operands() -> None:
 
 
 def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
+    """
+    Report one extra item when an insertion splits a run of equal values.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "repeated_items.py", root / "test_items.py")
 
@@ -256,6 +268,9 @@ def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
 
 
 def test_list_diff_aligns_unhashable_items_using_equality() -> None:
+    """
+    Match an unhashable list item with a hashable item that compares equal.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "unhashable_items.py", root / "test_items.py")
 
@@ -270,6 +285,9 @@ def test_list_diff_aligns_unhashable_items_using_equality() -> None:
 
 
 def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
+    """
+    Keep both values visible in the CLI and the full key path in the trace.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "long_key.py", root / "test_long_key.py")
 
@@ -285,6 +303,9 @@ def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
 
 
 def test_unsupported_scalar_keeps_report_when_metaclass_equality_raises() -> None:
+    """
+    Preserve the original scalar assertion report when comparing its type would raise.
+    """
     with temporary_project() as root:
         shutil.copyfile(DATA / "scalar_metaclass.py", root / "test_scalar.py")
 
