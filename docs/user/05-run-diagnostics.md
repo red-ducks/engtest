@@ -5,9 +5,9 @@ title: Inspect run diagnostics
 If the report includes a `Trace` path, open it relative to the working
 directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
 
-- `run.json` records the Target, Seed, Python version, execution order,
-  replay arguments, and captured discovery output. The Seed is `null` when
-  shuffling is disabled.
+- `run.json` records the Target, Seed, worker setting, Python version, Test
+  Case order, replay arguments, and captured discovery output. The Seed is
+  `null` when shuffling is disabled.
 - `f*.json` files contain failed Test Case details, captured output, the
   traceback, and structured exception frames.
 - `e*.json` files describe Discovery Errors and include the traceback when

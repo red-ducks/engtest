@@ -18,6 +18,40 @@ class AssertionDetails:
     actual: str | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class Failure:
+    """
+    Report data that can cross process boundaries without exception classes.
+    """
+
+    name: str
+    message: str
+    summary_message: str
+    location: tuple[str, int | str | None] | None
+    traceback: str
+    exceptions: list[dict[str, object]]
+
+    @classmethod
+    def from_traceback(cls, trace: traceback.TracebackException) -> "Failure":
+        filename = getattr(trace, "filename", None)
+        location = None
+        if filename is not None:
+            location = (filename, getattr(trace, "lineno", None))
+        elif trace.stack:
+            frame = trace.stack[-1]
+            location = (frame.filename, frame.lineno)
+
+        message = str(trace)
+        return cls(
+            _exception_type(trace),
+            message,
+            getattr(trace, "msg", message),
+            location,
+            "".join(trace.format()),
+            _exception_data(trace),
+        )
+
+
 def snapshot_exception(exc: BaseException) -> traceback.TracebackException:
     """
     Save complete exception stacks and locals without retaining live frames.
@@ -139,7 +173,7 @@ def _safe_repr(value: object) -> str:
         return f"<unavailable repr for {type(value).__name__}>"
 
 
-def exception_type(snapshot: traceback.TracebackException) -> str:
+def _exception_type(snapshot: traceback.TracebackException) -> str:
     """
     Return the exception type across supported traceback module versions.
     """
@@ -149,3 +183,44 @@ def exception_type(snapshot: traceback.TracebackException) -> str:
     return (
         snapshot.exc_type.__qualname__ if snapshot.exc_type is not None else "Exception"
     )
+
+
+def _exception_data(trace: traceback.TracebackException) -> list[dict[str, object]]:
+    """
+    Store the outer exception first and link related exceptions by list index.
+    This keeps the JSON readable for long cause chains and exception groups.
+    """
+    traces = [trace]
+    indices = {id(trace): 0}
+    records: list[dict[str, object]] = []
+
+    def index_of(other: traceback.TracebackException | None) -> int | None:
+        if other is None:
+            return None
+        if id(other) not in indices:
+            indices[id(other)] = len(traces)
+            traces.append(other)
+        return indices[id(other)]
+
+    for exception in traces:
+        records.append(
+            {
+                "type": _exception_type(exception),
+                "message": str(exception),
+                "details": "".join(exception.format_exception_only()),
+                "frames": [
+                    {
+                        "file": frame.filename,
+                        "line": frame.lineno,
+                        "function": frame.name,
+                        "source": frame.line,
+                        "locals": frame.locals or {},
+                    }
+                    for frame in exception.stack
+                ],
+                "cause": index_of(exception.__cause__),
+                "context": index_of(exception.__context__),
+                "children": [index_of(child) for child in exception.exceptions or ()],
+            }
+        )
+    return records

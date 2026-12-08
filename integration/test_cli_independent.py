@@ -7,10 +7,112 @@ import pathlib
 import sys
 import unittest
 
-from integration.cli_support import executed_ids, run_engtest, temporary_project, write
+from integration.cli_support import (
+    executed_ids,
+    read_run,
+    run_engtest,
+    temporary_project,
+    write,
+)
 
 
 class IndependentCliTests(unittest.TestCase):
+    def test_default_workers_run_rows_in_the_same_file_concurrently(self) -> None:
+        if hasattr(os, "process_cpu_count"):
+            cpus = os.process_cpu_count()
+        elif hasattr(os, "sched_getaffinity"):
+            cpus = len(os.sched_getaffinity(0))
+        else:
+            cpus = os.cpu_count()
+        if (cpus or 1) < 2:
+            self.skipTest("automatic parallel execution requires two available CPUs")
+
+        with temporary_project() as root:
+            write(
+                root,
+                "test_workers.py",
+                """import os
+import time
+from pathlib import Path
+
+from engtest import param
+
+print("collection output")
+
+@param(lambda: ("first", "second"))
+@param(lambda: ("second", "first"))
+def test_worker(names):
+    name, other = names()
+    Path(name).write_text(str(os.getpid()))
+    deadline = time.monotonic() + 5
+    while not Path(other).is_file():
+        assert time.monotonic() < deadline, "parameter rows did not overlap"
+        time.sleep(0.01)
+    print(name)
+    if name == "second":
+        class WorkerFailure(Exception):
+            pass
+        raise WorkerFailure("deliberate worker failure")
+""",
+            )
+
+            result = run_engtest(root, "test_workers.py::test_worker")
+
+            self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+            self.assertIn("1 passed, 1 failed", result.stdout)
+            self.assertIn("WorkerFailure: deliberate worker failure", result.stdout)
+            self.assertEqual(result.stderr, "")
+            self.assertNotIn("collection output", result.stdout)
+            self.assertNotEqual(
+                (root / "first").read_text(), (root / "second").read_text()
+            )
+            manifest = read_run(root)
+            self.assertEqual(manifest["workers"], "auto")
+            self.assertEqual(
+                manifest["discovery_output"]["stdout"], "collection output\n"
+            )
+            passed = next(
+                test for test in manifest["tests"] if test["status"] == "passed"
+            )
+            self.assertEqual(passed["stdout"], "first\n")
+
+    def test_serial_workers_from_config_and_cli_override(self) -> None:
+        for config, args in [(0, ()), (2, ("-n", "0"))]:
+            with self.subTest(config=config, args=args), temporary_project() as root:
+                write(
+                    root,
+                    "pyproject.toml",
+                    "[tool.engtest]",
+                    f"workers = {config}",
+                    "random_order = false",
+                )
+                write(
+                    root,
+                    "test_workers.py",
+                    """from engtest import param
+
+calls = 0
+
+@param(1)
+@param(2)
+def test_worker(row):
+    global calls
+    calls += 1
+    print(calls)
+""",
+                )
+
+                result = run_engtest(root, *args)
+
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                manifest = read_run(root)
+                self.assertEqual(manifest["workers"], 0)
+                self.assertIsNone(manifest["seed"])
+                self.assertEqual(manifest["replay_args"], ["-n", "0"])
+                self.assertEqual(
+                    [test["stdout"] for test in manifest["tests"]], ["1\n", "2\n"]
+                )
+
     def test_installed_cli_discovers_tests_and_propagates_outcomes(self) -> None:
         with temporary_project() as root:
             write(

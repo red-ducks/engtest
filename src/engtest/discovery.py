@@ -10,11 +10,10 @@ import inspect
 import os
 import pathlib
 import sys
-import traceback as traceback_module
 import types
 
 from engtest import _param_rows
-from engtest.failures import snapshot_exception
+from engtest.failures import Failure, snapshot_exception
 from engtest.module_loading import load_test_module
 
 TEST_FILE_PATTERN = "test_*.py"
@@ -30,6 +29,7 @@ class TestCase:
 
     id: str
     function: collections.abc.Callable[[], object]
+    path: pathlib.Path | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -42,7 +42,7 @@ class DiscoveryError:
 
     path: str
     message: str
-    traceback: traceback_module.TracebackException | None = None
+    failure: Failure | None = None
     location: tuple[str, int] | None = None
 
 
@@ -106,7 +106,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return Discovery(errors=[DiscoveryError(path_text, message)])
 
     discovery = Discovery()
-    _collect_file(root, path, discovery, function_pattern or None)
+    collect_file(root, path, discovery, function_pattern or None)
     return discovery
 
 
@@ -116,11 +116,11 @@ def _discover_directory(root: pathlib.Path, directory: pathlib.Path) -> Discover
     """
     discovery = Discovery()
     for path in _test_files(root, directory, discovery.errors):
-        _collect_file(root, path, discovery)
+        collect_file(root, path, discovery)
     return discovery
 
 
-def _collect_file(
+def collect_file(
     root: pathlib.Path,
     path: pathlib.Path,
     discovery: Discovery,
@@ -137,7 +137,7 @@ def _collect_file(
             DiscoveryError(
                 label,
                 "Could not import test module",
-                snapshot_exception(exc),
+                Failure.from_traceback(snapshot_exception(exc)),
             )
         )
         return
@@ -174,15 +174,16 @@ def _collect_file(
 
         rows = _param_rows(function)
         if rows:
-            _collect_parameter_rows(test_id, function, rows, discovery)
+            _collect_parameter_rows(test_id, function, rows, path, discovery)
         else:
-            discovery.tests.append(TestCase(test_id, function))
+            discovery.tests.append(TestCase(test_id, function, path))
 
 
 def _collect_parameter_rows(
     test_id: str,
     function: types.FunctionType,
     rows: tuple[tuple[object, ...], ...],
+    path: pathlib.Path,
     discovery: Discovery,
 ) -> None:
     """
@@ -220,7 +221,9 @@ def _collect_parameter_rows(
                 )
             )
         else:
-            discovery.tests.append(TestCase(row_id, functools.partial(function, *args)))
+            discovery.tests.append(
+                TestCase(row_id, functools.partial(function, *args), path)
+            )
 
 
 def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:

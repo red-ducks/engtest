@@ -30,10 +30,10 @@ if parameterized.
 it. Other paths are absolute.
 
 **Seed**. An integer used to shuffle Test Cases. Reusing it with the same
-Test IDs and Python version reproduces their execution order.
+Test IDs and Python version reproduces their dispatch and report order.
 
 **Test Result**. A Test Case outcome, including its ID and duration. Failures
 also include a traceback.
 
 **Run Diagnostics**. A structured record of the Target, optional Seed,
-execution order, captured output, and failure traces.
+worker setting, Test Case order, captured output, and failure traces.

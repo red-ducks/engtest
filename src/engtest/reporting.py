@@ -7,12 +7,11 @@ import os
 import pathlib
 import shlex
 import sys
-import traceback
 
 from engtest.diagnostics import TracePaths
 from engtest.discovery import DiscoveryError
 from engtest.execution import RunResult, TestResult
-from engtest.failures import exception_type
+from engtest.failures import Failure
 
 
 def report(run: RunResult, paths: TracePaths) -> None:
@@ -69,15 +68,13 @@ def _discovery_error(
     root: pathlib.Path, error: DiscoveryError, trace: str | None
 ) -> list[str]:
     lines = [f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}"]
-    location = None
-    if error.location is not None:
-        location = _source_location(root, *error.location)
-    elif error.traceback is not None:
-        location = _location(root, error.traceback)
+    location = error.location
+    if location is None and error.failure is not None:
+        location = error.failure.location
     if location is not None:
-        lines.append(f"  Location: {location}")
-    if error.traceback is not None:
-        lines.append(f"  Exception: {_exception_summary(error.traceback)}")
+        lines.append(f"  Location: {_source_location(root, *location)}")
+    if error.failure is not None:
+        lines.append(f"  Exception: {_exception_summary(error.failure)}")
     if trace is not None:
         lines.append(f"  Trace: {trace}")
     return lines
@@ -87,8 +84,9 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     failure = test.failure
     assert failure is not None
     lines = [f"FAIL {_one_line(test.id)}"]
-    location = _location(root, failure)
-    if location is not None:
+    location = None
+    if failure.location is not None:
+        location = _source_location(root, *failure.location)
         lines.append(f"  Location: {location}")
 
     assertion = test.assertion
@@ -100,8 +98,8 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
         if assertion.expected is not None and assertion.actual is not None:
             lines.append(f"  Expected: {_excerpt(assertion.expected)}")
             lines.append(f"  Actual: {_excerpt(assertion.actual)}")
-        if str(failure):
-            lines.append(f"  Message: {_excerpt(str(failure))}")
+        if failure.message:
+            lines.append(f"  Message: {_excerpt(failure.message)}")
 
     if test.call_site is not None:
         call_site = _source_location(root, *test.call_site)
@@ -112,16 +110,6 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     return lines
 
 
-def _location(root: pathlib.Path, failure: traceback.TracebackException) -> str | None:
-    filename = getattr(failure, "filename", None)
-    if filename is not None:
-        return _source_location(root, filename, getattr(failure, "lineno", None))
-    if failure.stack:
-        frame = failure.stack[-1]
-        return _source_location(root, frame.filename, frame.lineno)
-    return None
-
-
 def _source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:
     path = pathlib.Path(filename)
     if path.is_relative_to(root):
@@ -130,10 +118,10 @@ def _source_location(root: pathlib.Path, filename: str, line: int | str | None) 
     return f"{label}:{line}" if line is not None else label
 
 
-def _exception_summary(failure: traceback.TracebackException) -> str:
-    name = exception_type(failure)
-    message = getattr(failure, "msg", str(failure))
-    return f"{name}: {_excerpt(message)}" if message else name
+def _exception_summary(failure: Failure) -> str:
+    if failure.summary_message:
+        return f"{failure.name}: {_excerpt(failure.summary_message)}"
+    return failure.name
 
 
 def _one_line(value: str) -> str:

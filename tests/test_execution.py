@@ -26,8 +26,8 @@ def test_failure() -> None:
 
     assert result.id == "test_math.py::test_addition"
     assert result.failure is not None
-    assert result.failure.exc_type is AssertionError
-    assert "AssertionError: deliberate failure" in "".join(result.failure.format())
+    assert result.failure.name == "AssertionError"
+    assert "AssertionError: deliberate failure" in result.failure.traceback
     assert result.duration >= 0
 
 
