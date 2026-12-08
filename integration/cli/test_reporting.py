@@ -98,21 +98,12 @@ def test_system_exit_cannot_report_success() -> None:
 
 
 def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:
+    """
+    Capture import and test output without adding console lines.
+    """
     with temporary_project() as root:
-        write(
-            root,
-            "test_output.py",
-            """import os
-import sys
-
-print("import output")
-saved_stdout = sys.stdout
-
-def test_pass():
-    print("test output", file=saved_stdout, flush=True)
-    print("test stderr", file=sys.stderr)
-    os.write(1, b"descriptor output\\n")
-""",
+        shutil.copyfile(
+            data.path("reporting/output_capture.py"), root / "test_output.py"
         )
 
         result = run_engtest(root, "--seed", "0")
@@ -125,26 +116,12 @@ def test_pass():
 def test_failed_run_prints_assertion_values_and_keeps_full_diagnostics_in_json() -> (
     None
 ):
+    """
+    Report the failed assertion and retain the full captured diagnostics.
+    """
     with temporary_project() as root:
-        write(
-            root,
-            "test_cart.py",
-            """import os
-import sys
-
-class Unprintable:
-    def __repr__(self):
-        raise ValueError("broken repr")
-
-def test_discount():
-    unavailable = Unprintable()
-    total = 100
-    print("test output")
-    os.write(2, b"descriptor stderr\\n")
-    print("test stderr", file=sys.stderr)
-    sys.tracebacklimit = 1
-    assert True; assert total == 90
-""",
+        shutil.copyfile(
+            data.path("reporting/assertion_failure.py.txt"), root / "test_cart.py"
         )
 
         result = run_engtest(root, "--seed", "48291")
@@ -329,28 +306,16 @@ def test_unsupported_scalar_keeps_report_when_metaclass_equality_raises() -> Non
 
 
 def test_exception_summary_identifies_failure_and_call_site() -> None:
+    """
+    Report the exception and the Test File call site.
+    """
     with temporary_project() as root:
-        write(
-            root,
-            "user.py",
-            """def create_user():
-    payload = {}
-    try:
-        return payload["email"]
-    except KeyError as cause:
-        raise ValueError("invalid user") from cause
-""",
+        shutil.copyfile(
+            data.path("reporting/exception_call_site/user.py.txt"), root / "user.py"
         )
-        write(
-            root,
-            "test_user.py",
-            """from user import create_user
-
-def run_creation():
-    create_user()
-
-test_create_user = run_creation
-""",
+        shutil.copyfile(
+            data.path("reporting/exception_call_site/test_user.py.txt"),
+            root / "test_user.py",
         )
 
         result = run_engtest(root)
