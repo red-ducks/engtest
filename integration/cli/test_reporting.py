@@ -3,8 +3,10 @@ Report command usage, replay seeds, and test execution failures.
 """
 
 import json
+import pathlib
 import re
 import shlex
+import shutil
 
 from integration.cli_support import (
     ADDITION_TEST,
@@ -14,6 +16,8 @@ from integration.cli_support import (
     temporary_project,
     write,
 )
+
+DATA = pathlib.Path(__file__).with_name("data") / "reporting"
 
 
 def test_help_lists_directory_targets() -> None:
@@ -177,24 +181,7 @@ def test_discount():
 
 def test_collection_assertion_reports_nested_structural_diff() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_cart.py",
-            """def test_cart():
-    actual = {
-        'items': ['apple', 'banana', 'pear'],
-        'total': 12,
-        'tags': {'sale', 'local'},
-    }
-    expected = {
-        'items': ['apple', 'pear'],
-        'total': 10,
-        'tags': {'sale', 'organic'},
-        'currency': 'GBP',
-    }
-    assert actual == expected, 'cart differs'
-""",
-        )
+        shutil.copyfile(DATA / "nested_collections.py", root / "test_cart.py")
 
         result = run_engtest(root)
 
@@ -227,15 +214,7 @@ def test_collection_assertion_reports_nested_structural_diff() -> None:
 
 def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_rows.py",
-            """def test_rows():
-    assert [{'id': 1}, {'id': 3}, {'id': 4, 'count': 0}] == [
-        {'id': 1}, {'id': 2}, {'id': 3}, {'id': 4, 'count': 1},
-    ]
-""",
-        )
+        shutil.copyfile(DATA / "missing_rows.py", root / "test_rows.py")
 
         result = run_engtest(root)
 
@@ -249,17 +228,7 @@ def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> No
 
 def test_collection_diff_does_not_recompute_assertion_operands() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_loader.py",
-            """def load_items():
-    print('loaded')
-    return [1]
-
-def test_items():
-    assert load_items() == []
-""",
-        )
+        shutil.copyfile(DATA / "computed_operand.py", root / "test_loader.py")
 
         result = run_engtest(root)
 
@@ -278,11 +247,7 @@ def test_items():
 
 def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_items.py",
-            "def test_items():\n    assert [0, 1, 0, 0] == [0, 0, 0]\n",
-        )
+        shutil.copyfile(DATA / "repeated_items.py", root / "test_items.py")
 
         result = run_engtest(root)
 
@@ -292,19 +257,7 @@ def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
 
 def test_list_diff_aligns_unhashable_items_using_equality() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_items.py",
-            """class EqualToOne:
-    def __eq__(self, other):
-        return other == 1
-
-def test_items():
-    actual = [EqualToOne(), 'old', 'end']
-    expected = ['inserted', 1, 'new', 'end']
-    assert actual == expected
-""",
-        )
+        shutil.copyfile(DATA / "unhashable_items.py", root / "test_items.py")
 
         result = run_engtest(root)
 
@@ -318,16 +271,7 @@ def test_items():
 
 def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_long_key.py",
-            """def test_long_key():
-    key = 'x' * 300
-    actual = {key: 1}
-    expected = {key: 2}
-    assert actual == expected
-""",
-        )
+        shutil.copyfile(DATA / "long_key.py", root / "test_long_key.py")
 
         result = run_engtest(root)
 
@@ -342,28 +286,13 @@ def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
 
 def test_unsupported_scalar_keeps_report_when_metaclass_equality_raises() -> None:
     with temporary_project() as root:
-        write(
-            root,
-            "test_scalar.py",
-            """class Meta(type):
-    def __eq__(self, other):
-        raise RuntimeError('metaclass equality')
-
-class Scalar(metaclass=Meta):
-    def __repr__(self):
-        return 'Scalar()'
-
-def test_scalar():
-    actual, expected = Scalar(), Scalar()
-    assert actual == expected, 'original assertion'
-""",
-        )
+        shutil.copyfile(DATA / "scalar_metaclass.py", root / "test_scalar.py")
 
         result = run_engtest(root)
 
         assert result.returncode == 1, result.stderr + result.stdout
         assert result.stdout.splitlines()[-5:-1] == [
-            "  Assertion: assert actual == expected, 'original assertion'",
+            '  Assertion: assert actual == expected, "original assertion"',
             "  Expected: Scalar()",
             "  Actual: Scalar()",
             "  Message: original assertion",

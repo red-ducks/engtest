@@ -1,0 +1,13 @@
+def test_cart():
+    actual = {
+        "items": ["apple", "banana", "pear"],
+        "total": 12,
+        "tags": {"sale", "local"},
+    }
+    expected = {
+        "items": ["apple", "pear"],
+        "total": 10,
+        "tags": {"sale", "organic"},
+        "currency": "GBP",
+    }
+    assert actual == expected, "cart differs"
