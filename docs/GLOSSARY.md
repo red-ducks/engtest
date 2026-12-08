@@ -12,6 +12,10 @@ File under a name starting with `test_`.
 
 **Parameter Row**. One set of positional arguments for a Test Function.
 
+**Test Data**. File-based inputs and expected outputs used by a Test Case.
+Local Test Data belongs to a Test File's directory. Shared Test Data belongs
+to its tests tree.
+
 **Target**. An optional CLI selection. It accepts a directory, Test File, or
 Test File with a `::` function pattern. Relative paths start at the working
 directory.

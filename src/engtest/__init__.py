@@ -4,6 +4,9 @@ Run Python test functions with engtest.
 
 import collections.abc
 
+from engtest._testdata import TestDataError as TestDataError
+from engtest._testdata import data as data
+
 _PARAM_ROWS = "__engtest_param_rows__"
 _TestFunction = collections.abc.Callable[..., object]
 
