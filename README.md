@@ -7,31 +7,21 @@
 [![Built with uv](https://img.shields.io/badge/built%20with-uv-DE5FE9?logo=uv)](https://docs.astral.sh/uv/)
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](https://github.com/red-ducks/engtest/blob/main/LICENSE)
 
-Engtest runs ordinary Python test functions with plain `assert` statements.
-It requires Python 3.11 or newer and has no runtime dependencies.
-
-## Quickstart
-
-Save this as `test_math.py`.
-
-```python
-def test_addition():
-    assert 1 + 2 == 3
-```
-
-Run the test from the same directory with uv.
+## Installation
 
 ```sh
-uvx engtest test_math.py
+uv add engtest
 ```
-
-To install with pip, use `python -m pip install engtest`, then run
-`engtest test_math.py`.
 
 ## Documentation
 
-The [online documentation](https://red-ducks.github.io/engtest/) covers test
-selection, parameterization, failure reports, and development setup. The guides
-follow the development version. See the
-[release notes](https://github.com/red-ducks/engtest/releases) for published
-versions.
+Start with the [documentation](https://github.com/red-ducks/engtest/blob/e6b461c56e8e42e365be85c048b2ce9805dc45a8/docs/README.md),
+or go directly to the [user docs](https://github.com/red-ducks/engtest/blob/e6b461c56e8e42e365be85c048b2ce9805dc45a8/docs/user/README.md)
+or [developer docs](https://github.com/red-ducks/engtest/blob/e6b461c56e8e42e365be85c048b2ce9805dc45a8/docs/dev/README.md).
+
+## About engtest
+
+Engtest discovers and runs ordinary Python test functions in `test_*.py` files.
+Write tests with plain `assert` statements, run them with several inputs using
+`@param`, and reuse a run's seed to investigate order-dependent failures.
+Engtest requires Python 3.11 or newer and has no runtime dependencies.
