@@ -8,6 +8,7 @@ import pathlib
 import random
 import time
 
+from engtest._testdata import record_data_file, test_data_context
 from engtest.capture import CapturedOutput, capture_output
 from engtest.configuration import WorkerCount
 from engtest.discovery import DiscoveryError, TestCase
@@ -32,6 +33,7 @@ class TestResult:
     output: CapturedOutput = dataclasses.field(default_factory=CapturedOutput)
     assertion: AssertionDetails | None = None
     call_site: tuple[str, int] | None = None
+    data_files: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -87,7 +89,9 @@ def run_test(test: TestCase) -> TestResult:
     failure = None
     assertion = None
     call_site = None
-    with capture_output() as output:
+    with capture_output() as output, test_data_context(test.path) as data_files:
+        if test.data_file is not None:
+            record_data_file(test.data_file)
         start = time.perf_counter()
         try:
             test.function()
@@ -99,4 +103,6 @@ def run_test(test: TestCase) -> TestResult:
             failure = Failure.from_traceback(trace)
         else:
             duration = time.perf_counter() - start
-    return TestResult(test.id, duration, failure, output, assertion, call_site)
+    return TestResult(
+        test.id, duration, failure, output, assertion, call_site, tuple(data_files)
+    )

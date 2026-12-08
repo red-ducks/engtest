@@ -7,7 +7,8 @@ The runner lives in `src/engtest`.
 1. `cli.py` handles the Target, reads project settings through
    `configuration.py`, and chooses a Seed when shuffling is enabled.
 2. `discovery.py` loads Test Files and collects Test Cases. Valid Parameter
-   Rows become individual Test Cases with indexed Test IDs.
+   Rows become individual Test Cases. Explicit rows have numeric labels,
+   and rows generated from Test Data use file or directory labels.
 3. `execution.py` sorts Test Cases by Test ID, shuffles them when a Seed is
    present, and captures a Test Result for each invocation. For parallel runs,
    `parallel.py` dispatches Test Cases to worker processes, where each worker

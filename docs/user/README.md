@@ -7,3 +7,4 @@
 - [Inspect run diagnostics](05-run-diagnostics.md)
 - [Check exit codes](06-exit-codes.md)
 - [Configure test order](07-configure-test-order.md)
+- [Load test data from files](08-load-test-data.md)

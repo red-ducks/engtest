@@ -3,11 +3,11 @@ Report command usage, replay seeds, and test execution failures.
 """
 
 import json
-import pathlib
 import re
 import shlex
 import shutil
 
+from engtest import data
 from integration.cli_support import (
     ADDITION_TEST,
     executed_ids,
@@ -17,18 +17,16 @@ from integration.cli_support import (
     write,
 )
 
-DATA = pathlib.Path(__file__).with_name("data") / "reporting"
-
 
 def test_help_lists_directory_targets() -> None:
     """
-    The command's help describes directory targets and function patterns.
+    The help describes directory targets, function patterns, and row labels.
     """
     with temporary_project() as root:
         result = run_engtest(root, "--help")
 
         assert result.returncode == 0, result.stderr
-        assert "DIR | FILE[::FUNCTION_PATTERN]" in result.stdout
+        assert "DIR | FILE[::FUNCTION_PATTERN[ROW]]" in result.stdout
         assert "directory to search recursively" in result.stdout
 
 
@@ -184,7 +182,9 @@ def test_collection_assertion_reports_nested_structural_diff() -> None:
     Show nested dictionary, list, and set edits in the CLI and JSON trace.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "nested_collections.py", root / "test_cart.py")
+        shutil.copyfile(
+            data.path("reporting/nested_collections.py"), root / "test_cart.py"
+        )
 
         result = run_engtest(root)
 
@@ -220,7 +220,7 @@ def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> No
     Align rows around a missing item and report a changed field at its actual index.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "missing_rows.py", root / "test_rows.py")
+        shutil.copyfile(data.path("reporting/missing_rows.py"), root / "test_rows.py")
 
         result = run_engtest(root)
 
@@ -237,7 +237,9 @@ def test_collection_diff_does_not_recompute_assertion_operands() -> None:
     Report the assertion source for a computed operand and call the loader once.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "computed_operand.py", root / "test_loader.py")
+        shutil.copyfile(
+            data.path("reporting/computed_operand.py"), root / "test_loader.py"
+        )
 
         result = run_engtest(root)
 
@@ -259,7 +261,9 @@ def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
     Report one extra item when an insertion splits a run of equal values.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "repeated_items.py", root / "test_items.py")
+        shutil.copyfile(
+            data.path("reporting/repeated_items.py"), root / "test_items.py"
+        )
 
         result = run_engtest(root)
 
@@ -272,7 +276,9 @@ def test_list_diff_aligns_unhashable_items_using_equality() -> None:
     Match an unhashable list item with a hashable item that compares equal.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "unhashable_items.py", root / "test_items.py")
+        shutil.copyfile(
+            data.path("reporting/unhashable_items.py"), root / "test_items.py"
+        )
 
         result = run_engtest(root)
 
@@ -289,7 +295,7 @@ def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
     Keep both values visible in the CLI and the full key path in the trace.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "long_key.py", root / "test_long_key.py")
+        shutil.copyfile(data.path("reporting/long_key.py"), root / "test_long_key.py")
 
         result = run_engtest(root)
 
@@ -307,7 +313,9 @@ def test_unsupported_scalar_keeps_report_when_metaclass_equality_raises() -> Non
     Preserve the original scalar assertion report when comparing its type would raise.
     """
     with temporary_project() as root:
-        shutil.copyfile(DATA / "scalar_metaclass.py", root / "test_scalar.py")
+        shutil.copyfile(
+            data.path("reporting/scalar_metaclass.py"), root / "test_scalar.py"
+        )
 
         result = run_engtest(root)
 

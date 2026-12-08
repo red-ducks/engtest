@@ -2,6 +2,7 @@
 Find test files and collect the functions they define.
 """
 
+import collections
 import collections.abc
 import dataclasses
 import fnmatch
@@ -13,6 +14,7 @@ import sys
 import types
 
 from engtest import _param_rows
+from engtest._testdata import Case, TestDataError, _DataGlob, test_data_context
 from engtest.failures import Failure, snapshot_exception
 from engtest.module_loading import load_test_module
 
@@ -30,6 +32,7 @@ class TestCase:
     id: str
     function: collections.abc.Callable[[], object]
     path: pathlib.Path | None = None
+    data_file: pathlib.Path | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -60,27 +63,32 @@ class Discovery:
 
 def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     """
-    Collect tests recursively from root or a selected directory. For a file
-    target, optionally match function names using a pattern with `*` wildcards.
+    Collect tests recursively from root or a selected directory. A file target
+    can select by function pattern and exact parameter row label.
 
     Resolve relative targets against root. Return discovery errors alongside
     any tests that could be collected.
     """
+    root = root.absolute()
     if target is None:
         return _discover_directory(root, root)
 
-    path_text, separator, function_pattern = target.partition("::")
-    if not path_text or (
-        separator and not function_pattern.replace("*", "_").isidentifier()
+    path_text, separator, function_target = target.partition("::")
+    function_pattern, row_separator, row_suffix = function_target.partition("[")
+    if (
+        not path_text
+        or (separator and not function_pattern.replace("*", "_").isidentifier())
+        or (row_separator and (len(row_suffix) < 2 or not row_suffix.endswith("]")))
     ):
         return Discovery(
             errors=[
-                DiscoveryError(target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN")
+                DiscoveryError(
+                    target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]"
+                )
             ]
         )
 
     try:
-        root = root.absolute()
         path = root / path_text
         is_directory = not separator and path.is_dir()
         if is_directory and ".." in path.parts:
@@ -106,7 +114,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return Discovery(errors=[DiscoveryError(path_text, message)])
 
     discovery = Discovery()
-    collect_file(root, path, discovery, function_pattern or None)
+    collect_file(root, path, discovery, function_target)
     return discovery
 
 
@@ -124,14 +132,15 @@ def collect_file(
     root: pathlib.Path,
     path: pathlib.Path,
     discovery: Discovery,
-    function_pattern: str | None = None,
+    function_target: str = "",
 ) -> None:
     """
     Import one file and collect its synchronous, non-generator test functions.
     """
     label = _path_label(root, path)
     try:
-        module = load_test_module(path)
+        with test_data_context(path):
+            module = load_test_module(path)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - Report errors from imported test code.
         discovery.errors.append(
             DiscoveryError(
@@ -142,13 +151,13 @@ def collect_file(
         )
         return
 
+    function_pattern, row_separator, row_suffix = function_target.partition("[")
+    row_label = row_suffix[:-1] if row_separator else None
     for name, function in vars(module).items():
         if not (
             isinstance(name, str)
             and name.startswith("test_")
-            and (
-                function_pattern is None or fnmatch.fnmatchcase(name, function_pattern)
-            )
+            and (not function_pattern or fnmatch.fnmatchcase(name, function_pattern))
             and inspect.isfunction(function)
             and function.__module__ == module.__name__
         ):
@@ -174,8 +183,8 @@ def collect_file(
 
         rows = _param_rows(function)
         if rows:
-            _collect_parameter_rows(test_id, function, rows, path, discovery)
-        else:
+            _collect_parameter_rows(test_id, function, rows, path, discovery, row_label)
+        elif row_label is None:
             discovery.tests.append(TestCase(test_id, function, path))
 
 
@@ -185,6 +194,7 @@ def _collect_parameter_rows(
     rows: tuple[tuple[object, ...], ...],
     path: pathlib.Path,
     discovery: Discovery,
+    row_label: str | None,
 ) -> None:
     """
     Collect each row that binds to the function and report invalid rows.
@@ -210,8 +220,52 @@ def _collect_parameter_rows(
         )
         return
 
+    parameter_rows = []
     for index, args in enumerate(rows):
-        row_id = f"{test_id}[{index}]"
+        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
+        if source is None:
+            parameter_rows.append((str(index), args, None))
+            continue
+        try:
+            if len(args) != 1:
+                raise TestDataError(
+                    "a test data glob must be the sole argument to param"
+                )
+            entries = source.entries(path)
+        except TestDataError as exc:
+            discovery.errors.append(
+                DiscoveryError(test_id, str(exc), location=location)
+            )
+            continue
+        for label, entry in entries:
+            if source.kind == "file":
+                parameter_rows.append((label, (entry,), entry))
+            else:
+                parameter_rows.append((label, (Case(entry),), None))
+
+    duplicates = {
+        label
+        for label, count in collections.Counter(
+            label for label, _, _ in parameter_rows
+        ).items()
+        if count > 1
+    }
+    reported_duplicates: set[str] = set()
+    for label, args, data_file in parameter_rows:
+        if row_label is not None and label != row_label:
+            continue
+        row_id = f"{test_id}[{label}]"
+        if label in duplicates:
+            if label not in reported_duplicates:
+                discovery.errors.append(
+                    DiscoveryError(
+                        row_id,
+                        "Duplicate parameter row label; use distinct glob patterns or names",
+                        location=location,
+                    )
+                )
+                reported_duplicates.add(label)
+            continue
         try:
             signature.bind(*args)
         except TypeError as exc:
@@ -222,7 +276,7 @@ def _collect_parameter_rows(
             )
         else:
             discovery.tests.append(
-                TestCase(row_id, functools.partial(function, *args), path)
+                TestCase(row_id, functools.partial(function, *args), path, data_file)
             )
 
 
@@ -242,7 +296,7 @@ def _test_files(
     Yield matching test files under directory and label walk errors from root.
 
     Below the starting directory, skip hidden directories, virtual environments,
-    __pycache__, and directory symlinks.
+    __pycache__, testdata directories, and directory symlinks.
     """
 
     def record_error(exc: OSError) -> None:
@@ -260,7 +314,7 @@ def _test_files(
         subdirs[:] = sorted(
             name
             for name in subdirs
-            if not name.startswith(".") and name != "__pycache__"
+            if not name.startswith(".") and name not in {"__pycache__", "testdata"}
         )
         yield from (
             path / filename

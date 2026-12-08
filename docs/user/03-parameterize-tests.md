@@ -16,8 +16,8 @@ def test_add(a: int, b: int, expected: int):
     assert a + b == expected
 ```
 
-Run `uv run engtest test_math.py::test_add` to run all three rows. The CLI
-cannot select an individual row.
+Run `uv run engtest test_math.py::test_add` to run all three rows. Run
+`uv run engtest 'test_math.py::test_add[0]'` to select the first row.
 
 Test IDs number rows from top to bottom, starting at zero. Here,
 `test_math.py::test_add[0]` always identifies `@param(1, 2, 3)`, the top
@@ -27,5 +27,7 @@ the same.
 If a row cannot bind to the function signature, engtest reports a Discovery
 Error for that row and still runs valid rows. A function without `@param`
 runs once with no arguments and uses the `path::function` ID.
+
+[Generate rows from files or directories](08-load-test-data.md)
 
 [Read and replay failures](04-read-failures.md)
