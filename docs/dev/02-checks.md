@@ -16,8 +16,8 @@ The engtest suite covers Discovery, execution, and the installed CLI. To run
 only its CLI scenarios, use `uv run --locked engtest integration/cli`.
 
 The separate unittest suite exercises the installed CLI independently.
-Both CLI suites use Python `sh` on POSIX. Some scenarios are gated on Python
-version or platform.
+Both CLI suites require POSIX and the Python `sh` package. Some scenarios
+have additional Python or platform requirements.
 
 The pull request workflow runs these checks across the configured Python
 versions.

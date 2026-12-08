@@ -16,20 +16,21 @@ File under a name starting with `test_`.
 Test File with a `::` function pattern. Relative paths start at the working
 directory.
 
-**Discovery**. Finding and loading Test Files, then collecting the Test
-Functions and valid Parameter Rows that match the Target.
+**Discovery**. Finding and loading Test Files, then collecting Test Cases.
+A Target can narrow which functions are collected.
 
 **Discovery Error**. A problem during Discovery, such as a failed import,
 invalid Target or Parameter Row, or unsupported function type.
 
-**Test Case**. One invocation of a Test Function, with one Parameter Row if
-parameterized.
+**Test Case**. One collected call to a Test Function, with one Parameter Row
+if parameterized.
 
 **Test ID**. A Test Case identifier, written as `path::function` or
-`path::function[index]`. Paths outside the working directory are absolute.
+`path::function[index]`. Paths inside the working directory are relative to
+it. Other paths are absolute.
 
-**Seed**. An integer that reproduces execution order for the same Test IDs
-and Python version.
+**Seed**. An integer used to shuffle Test Cases. Reusing it with the same
+Test IDs and Python version reproduces their execution order.
 
 **Test Result**. A Test Case outcome, including its ID and duration. Failures
 also include a traceback.

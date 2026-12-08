@@ -14,9 +14,8 @@ uv run --locked --group docs great-docs preview
 The build writes HTML to `docs/_site/`. The preview command serves the
 site locally and prints its URL.
 
-Add one task per Markdown page in the relevant guide and update its
-`README.md`. The numbered filenames set the page order. Link to the Markdown
-source so links work on GitHub and in the compiled site. Aim for a
-page readers can finish in under a minute.
+Give each task its own Markdown page and update the guide's `README.md`.
+Numbered filenames set the page order. Link to the Markdown source so links
+work on GitHub and in the compiled site. Aim for under a minute per page.
 
 [Start of the user guide](../user/01-quickstart.md)

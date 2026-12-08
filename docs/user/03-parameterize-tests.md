@@ -16,9 +16,13 @@ def test_add(a: int, b: int, expected: int):
     assert a + b == expected
 ```
 
-Run `uv run engtest test_math.py::test_add` to run all three rows. A Test ID
-such as `test_math.py::test_add[0]` identifies one row. Indices count from the
-top decorator, starting at zero. The Seed determines execution order.
+Run `uv run engtest test_math.py::test_add` to run all three rows. The CLI
+cannot select an individual row.
+
+Test IDs number rows from top to bottom, starting at zero. Here,
+`test_math.py::test_add[0]` always identifies `@param(1, 2, 3)`, the top
+decorator. Changing the Seed can change execution order while the IDs stay
+the same.
 
 If a row cannot bind to the function signature, engtest reports a Discovery
 Error for that row and still runs valid rows. A function without `@param`

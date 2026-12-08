@@ -2,8 +2,8 @@
 title: Inspect run diagnostics
 ---
 
-Open the `Trace` path printed for a failure. Paths are relative to the working
-directory. Each run's diagnostics go in a unique directory under `.engtest/runs/`.
+If the report includes a `Trace` path, open it relative to the working
+directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
 
 - `run.json` records the Target, Seed, Python version, execution order,
   replay arguments, and captured discovery output.
@@ -12,8 +12,8 @@ directory. Each run's diagnostics go in a unique directory under `.engtest/runs/
 - `e*.json` files describe Discovery Errors and include the traceback when
   available.
 
-Use the manifest to see which Test Cases ran and find their traces. For
-passing tests, captured stdout and stderr are stored in the manifest.
+The manifest lists the Test Cases that ran. It stores captured stdout and
+stderr for passing tests and filenames for traces in the same directory.
 
 Traces can contain local variable representations and captured text. Add
 `.engtest/` to your project's Git ignore rules and review traces before

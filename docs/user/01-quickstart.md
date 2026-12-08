@@ -3,15 +3,14 @@ title: Run your first test
 ---
 
 Use Python 3.11 or newer. These guides follow engtest's development version.
-To try it in an existing uv project, run this from the project root.
+With access to the GitHub repository, run this from your uv project's root.
 
 ```sh
 uv add --dev 'engtest @ git+https://github.com/red-ducks/engtest.git@main'
 ```
 
-In an engtest checkout, run `uv sync --locked`. You can install the published
-release with `uv add --dev engtest`. Version 0.1.0 has different test selection
-and reporting behavior.
+In an engtest checkout, run `uv sync --locked`. The PyPI release, available
+with `uv add --dev engtest`, has different selection and reporting behavior.
 
 Save this as `test_math.py`.
 

@@ -2,8 +2,8 @@
 title: Read and replay failures
 ---
 
-A failed run starts with counts and a replay command, followed by a block for
-each failing Test Case.
+For test failures and Discovery Errors, the report starts with counts and
+replay instructions. Each failed Test Case has its own block.
 
 ```text
 FAIL: 127 passed, 1 failed in 1.32s
@@ -19,8 +19,8 @@ FAIL tests/test_cart.py::test_apply_discount
 
 With uv, run `uv run engtest --seed 48291` for this example. Keep the original
 selection, working directory, Python version, and set of Test IDs to reproduce
-the order. If the report shows `Replay argv`, pass those arguments to the
-command individually.
+the order. In `Replay argv`, the first item is the command. Pass each
+remaining item as a separate argument.
 
 For simple equality assertions, engtest shows operands when it can recover
 them from source literals or bound names. A failure in a helper can also show

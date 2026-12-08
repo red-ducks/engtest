@@ -4,7 +4,7 @@ title: Follow a test run through the code
 
 The runner lives in `src/engtest`.
 
-1. `cli.py` parses the Target and Seed and coordinates the run.
+1. `cli.py` handles the Target and uses a supplied or generated Seed.
 2. `discovery.py` loads Test Files and collects Test Cases. Valid Parameter
    Rows become individual Test Cases with indexed Test IDs.
 3. `execution.py` sorts Test Cases by Test ID, shuffles them using the Seed,
