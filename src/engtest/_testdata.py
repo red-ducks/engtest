@@ -10,9 +10,9 @@ import pathlib
 import stat
 import tomllib
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from contextvars import ContextVar
-from typing import TypeAlias, TypeVar
+from typing import TypeAlias
 
 JsonValue: TypeAlias = (
     str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
@@ -29,7 +29,6 @@ TomlValue: TypeAlias = (
     | dict[str, "TomlValue"]
 )
 _DataPath = str | pathlib.Path
-_T = TypeVar("_T")
 
 
 class TestDataError(ValueError):
@@ -133,36 +132,42 @@ class _DataDirectory(ABC):
         """
         Read a test data file as text.
         """
-        return self._load(name, lambda path: path.read_text(encoding=encoding))
+        with self._read_path(name) as path:
+            return path.read_text(encoding=encoding)
 
     def bytes(self, name: _DataPath) -> bytes:
         """
         Read a test data file as raw bytes.
         """
-        return self._load(name, pathlib.Path.read_bytes)
+        with self._read_path(name) as path:
+            return path.read_bytes()
 
     def json(self, name: _DataPath) -> JsonValue:
         """
         Parse a JSON test data file.
         """
-        return self._load(name, lambda path: json.loads(path.read_bytes()))
+        with self._read_path(name) as path:
+            return json.loads(path.read_bytes())
 
     def csv(self, name: _DataPath, *, encoding: str = "utf-8") -> list[dict[str, str]]:
         """
         Read CSV records using the first row as column names.
         """
-        return self._load(name, lambda path: _read_csv(path, encoding))
+        with self._read_path(name) as path:
+            return _read_csv(path, encoding)
 
     def toml(self, name: _DataPath) -> dict[str, TomlValue]:
         """
         Parse a TOML test data file.
         """
-        return self._load(name, _read_toml)
+        with self._read_path(name) as path, path.open("rb") as file:
+            return tomllib.load(file)
 
-    def _load(self, name: _DataPath, read: Callable[[pathlib.Path], _T]) -> _T:
+    @contextlib.contextmanager
+    def _read_path(self, name: _DataPath) -> Generator[pathlib.Path]:
         path = self.path(name)
         try:
-            return read(path)
+            yield path
         except OSError as exc:
             raise _data_error(name, path, f"could not read file ({exc})") from exc
         except LookupError as exc:
@@ -190,11 +195,6 @@ def _read_csv(path: pathlib.Path, encoding: str) -> list[dict[str, str]]:
                 )
             records.append(dict(zip(header, row, strict=True)))
         return records
-
-
-def _read_toml(path: pathlib.Path) -> dict[str, TomlValue]:
-    with path.open("rb") as file:
-        return tomllib.load(file)
 
 
 def _test_file(requested: _DataPath) -> pathlib.Path:
