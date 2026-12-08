@@ -175,6 +175,201 @@ def test_discount():
         assert read_run(root)["seed"] == 48291
 
 
+def test_collection_assertion_reports_nested_structural_diff() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_cart.py",
+            """def test_cart():
+    actual = {
+        'items': ['apple', 'banana', 'pear'],
+        'total': 12,
+        'tags': {'sale', 'local'},
+    }
+    expected = {
+        'items': ['apple', 'pear'],
+        'total': 10,
+        'tags': {'sale', 'organic'},
+        'currency': 'GBP',
+    }
+    assert actual == expected, 'cart differs'
+""",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        lines = result.stdout.splitlines()
+        assert lines[-7:-1] == [
+            "  Diff:",
+            "    ['items'][1]: extra item 'banana'",
+            "    ['total']: expected 10, got 12",
+            "    ['tags']: missing member 'organic', extra member 'local'",
+            "    ['currency']: missing key with expected value 'GBP'",
+            "  Message: cart differs",
+        ]
+        trace_path = root / lines[-1].removeprefix("  Trace: ")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        diff = trace["assertion"]["diff"]
+        assert [(entry["path"], entry["kind"]) for entry in diff] == [
+            ("['items'][1]", "extra_item"),
+            ("['total']", "changed"),
+            ("['tags']", "set_members"),
+            ("['currency']", "missing_key"),
+        ]
+        assert diff[0]["actual"] == "'banana'"
+        assert diff[1]["actual"] == "12"
+        assert diff[1]["expected"] == "10"
+        assert diff[2]["missing"] == ["'organic'"]
+        assert diff[2]["extra"] == ["'local'"]
+        assert diff[3]["expected"] == "'GBP'"
+
+
+def test_list_literals_align_unchanged_dictionaries_across_missing_items() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_rows.py",
+            """def test_rows():
+    assert [{'id': 1}, {'id': 3}, {'id': 4, 'count': 0}] == [
+        {'id': 1}, {'id': 2}, {'id': 3}, {'id': 4, 'count': 1},
+    ]
+""",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-4:-1] == [
+            "  Diff:",
+            "    [1]: missing item {'id': 2}",
+            "    [2]['count']: expected 1, got 0",
+        ]
+
+
+def test_collection_diff_does_not_recompute_assertion_operands() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_loader.py",
+            """def load_items():
+    print('loaded')
+    return [1]
+
+def test_items():
+    assert load_items() == []
+""",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        lines = result.stdout.splitlines()
+        assert lines[-2] == "  Assertion: assert load_items() == []"
+        trace_path = root / lines[-1].removeprefix("  Trace: ")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        assert trace["stdout"] == "loaded\n"
+        assert trace["assertion"] == {
+            "source": "assert load_items() == []",
+            "expected": None,
+            "actual": None,
+        }
+
+
+def test_list_diff_aligns_repeated_items_across_an_insertion() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_items.py",
+            "def test_items():\n    assert [0, 1, 0, 0] == [0, 0, 0]\n",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-3:-1] == ["  Diff:", "    [1]: extra item 1"]
+
+
+def test_list_diff_aligns_unhashable_items_using_equality() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_items.py",
+            """class EqualToOne:
+    def __eq__(self, other):
+        return other == 1
+
+def test_items():
+    actual = [EqualToOne(), 'old', 'end']
+    expected = ['inserted', 1, 'new', 'end']
+    assert actual == expected
+""",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-4:-1] == [
+            "  Diff:",
+            "    [0]: missing item 'inserted'",
+            "    [1]: expected 'new', got 'old'",
+        ]
+
+
+def test_long_diff_path_keeps_expected_and_actual_values_visible() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_long_key.py",
+            """def test_long_key():
+    key = 'x' * 300
+    actual = {key: 1}
+    expected = {key: 2}
+    assert actual == expected
+""",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        lines = result.stdout.splitlines()
+        assert lines[-3] == "  Diff:"
+        assert lines[-2].endswith("...: expected 2, got 1")
+        trace_path = root / lines[-1].removeprefix("  Trace: ")
+        trace = json.loads(trace_path.read_text(encoding="utf-8"))
+        assert trace["assertion"]["diff"][0]["path"] == f"[{'x' * 300!r}]"
+
+
+def test_unsupported_scalar_keeps_report_when_metaclass_equality_raises() -> None:
+    with temporary_project() as root:
+        write(
+            root,
+            "test_scalar.py",
+            """class Meta(type):
+    def __eq__(self, other):
+        raise RuntimeError('metaclass equality')
+
+class Scalar(metaclass=Meta):
+    def __repr__(self):
+        return 'Scalar()'
+
+def test_scalar():
+    actual, expected = Scalar(), Scalar()
+    assert actual == expected, 'original assertion'
+""",
+        )
+
+        result = run_engtest(root)
+
+        assert result.returncode == 1, result.stderr + result.stdout
+        assert result.stdout.splitlines()[-5:-1] == [
+            "  Assertion: assert actual == expected, 'original assertion'",
+            "  Expected: Scalar()",
+            "  Actual: Scalar()",
+            "  Message: original assertion",
+        ]
+
+
 def test_exception_summary_identifies_failure_and_call_site() -> None:
     with temporary_project() as root:
         write(

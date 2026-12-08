@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from engtest.execution import RunResult
+from engtest.failures import AssertionDetails
 
 
 @dataclasses.dataclass(frozen=True)
@@ -46,9 +47,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
                     **dataclasses.asdict(result.output),
                     "run": "run.json",
                     "call_site": result.call_site,
-                    "assertion": dataclasses.asdict(result.assertion)
-                    if result.assertion is not None
-                    else None,
+                    "assertion": _assertion_data(result.assertion),
                     "exceptions": result.failure.exceptions,
                     "traceback": result.failure.traceback,
                 },
@@ -102,3 +101,12 @@ def _write_json(path: pathlib.Path, data: dict[str, object]) -> None:
     with path.open("w", encoding="utf-8") as file:
         json.dump(data, file, indent=2)
         file.write("\n")
+
+
+def _assertion_data(assertion: AssertionDetails | None) -> dict[str, object] | None:
+    if assertion is None:
+        return None
+    data = dataclasses.asdict(assertion)
+    if not assertion.diff:
+        del data["diff"]
+    return data

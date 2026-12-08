@@ -9,9 +9,13 @@ import shlex
 import sys
 
 from engtest.diagnostics import TracePaths
+from engtest.differences import Difference, SetDifference
 from engtest.discovery import DiscoveryError
 from engtest.execution import RunResult, TestResult
 from engtest.failures import Failure
+
+_MAX_DIFF_LINES = 10
+_DIFF_PART_LENGTH = 70
 
 
 def report(run: RunResult, paths: TracePaths) -> None:
@@ -98,6 +102,14 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
         if assertion.expected is not None and assertion.actual is not None:
             lines.append(f"  Expected: {_excerpt(assertion.expected)}")
             lines.append(f"  Actual: {_excerpt(assertion.actual)}")
+        if assertion.diff:
+            lines.append("  Diff:")
+            lines.extend(
+                _difference_line(diff) for diff in assertion.diff[:_MAX_DIFF_LINES]
+            )
+            omitted = len(assertion.diff) - _MAX_DIFF_LINES
+            if omitted > 0:
+                lines.append(f"    ... {omitted} more")
         if failure.message:
             lines.append(f"  Message: {_excerpt(failure.message)}")
 
@@ -108,6 +120,32 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     if trace is not None:
         lines.append(f"  Trace: {trace}")
     return lines
+
+
+def _difference_line(diff: Difference) -> str:
+    if isinstance(diff, SetDifference):
+        parts = []
+        for label, members in (("missing", diff.missing), ("extra", diff.extra)):
+            if members:
+                changes = ", ".join(f"{label} member {member}" for member in members)
+                parts.append(_excerpt(changes, _DIFF_PART_LENGTH))
+        detail = ", ".join(parts)
+    else:
+        expected = _excerpt(diff.expected or "", _DIFF_PART_LENGTH)
+        actual = _excerpt(diff.actual or "", _DIFF_PART_LENGTH)
+        match diff.kind:
+            case "changed":
+                detail = f"expected {expected}, got {actual}"
+            case "missing_key":
+                detail = f"missing key with expected value {expected}"
+            case "extra_key":
+                detail = f"extra key with value {actual}"
+            case "missing_item":
+                detail = f"missing item {expected}"
+            case "extra_item":
+                detail = f"extra item {actual}"
+    path = _excerpt(diff.path or "<root>", _DIFF_PART_LENGTH)
+    return f"    {path}: {detail}"
 
 
 def _source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:
@@ -128,6 +166,6 @@ def _one_line(value: str) -> str:
     return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in value)
 
 
-def _excerpt(value: str) -> str:
+def _excerpt(value: str, limit: int = 240) -> str:
     text = _one_line(value.strip())
-    return text if len(text) <= 240 else text[:237] + "..."
+    return text if len(text) <= limit else text[: limit - 3] + "..."
