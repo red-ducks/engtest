@@ -13,6 +13,7 @@ import sys
 import types
 
 from engtest import _param_rows
+from engtest._testdata import test_data_context
 from engtest.failures import Failure, snapshot_exception
 from engtest.module_loading import load_test_module
 
@@ -66,6 +67,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     Resolve relative targets against root. Return discovery errors alongside
     any tests that could be collected.
     """
+    root = root.absolute()
     if target is None:
         return _discover_directory(root, root)
 
@@ -80,7 +82,6 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         )
 
     try:
-        root = root.absolute()
         path = root / path_text
         is_directory = not separator and path.is_dir()
         if is_directory and ".." in path.parts:
@@ -131,7 +132,8 @@ def collect_file(
     """
     label = _path_label(root, path)
     try:
-        module = load_test_module(path)
+        with test_data_context(path):
+            module = load_test_module(path)
     except (Exception, SystemExit) as exc:  # noqa: BLE001 - Report errors from imported test code.
         discovery.errors.append(
             DiscoveryError(
@@ -242,7 +244,7 @@ def _test_files(
     Yield matching test files under directory and label walk errors from root.
 
     Below the starting directory, skip hidden directories, virtual environments,
-    __pycache__, and directory symlinks.
+    __pycache__, testdata directories, and directory symlinks.
     """
 
     def record_error(exc: OSError) -> None:
@@ -260,7 +262,7 @@ def _test_files(
         subdirs[:] = sorted(
             name
             for name in subdirs
-            if not name.startswith(".") and name != "__pycache__"
+            if not name.startswith(".") and name not in {"__pycache__", "testdata"}
         )
         yield from (
             path / filename

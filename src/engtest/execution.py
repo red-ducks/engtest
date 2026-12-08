@@ -8,6 +8,7 @@ import pathlib
 import random
 import time
 
+from engtest._testdata import test_data_context
 from engtest.capture import CapturedOutput, capture_output
 from engtest.configuration import WorkerCount
 from engtest.discovery import DiscoveryError, TestCase
@@ -87,7 +88,7 @@ def run_test(test: TestCase) -> TestResult:
     failure = None
     assertion = None
     call_site = None
-    with capture_output() as output:
+    with capture_output() as output, test_data_context(test.path):
         start = time.perf_counter()
         try:
             test.function()
