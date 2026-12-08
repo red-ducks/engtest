@@ -1,0 +1,13 @@
+reference: false
+sections:
+  - title: User Guide
+    dir: user
+  - title: Developer Guide
+    dir: dev
+    navbar_after: User Guide
+changelog:
+  enabled: false
+skill:
+  enabled: false
+site_root:
+  pages: [GLOSSARY.md]

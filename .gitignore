@@ -227,3 +227,7 @@ __marimo__/
 
 # engtest run diagnostics
 .engtest/
+
+# Great Docs build output
+/docs/_quarto/
+/docs/_site/

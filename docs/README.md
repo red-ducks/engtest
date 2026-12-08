@@ -1,7 +1,8 @@
 # engtest documentation
 
-- [User docs](user/README.md) are for people using engtest. Add installation,
-  usage, and troubleshooting guides here.
-- [Developer docs](dev/README.md) are for people contributing to engtest. Add
-  local setup, testing, and architecture guides here.
-- The [glossary](GLOSSARY.md) is shared by both audiences.
+engtest runs ordinary Python test functions and saves detailed failure traces
+for inspection. It requires Python 3.11 or newer.
+
+- [Run your first test](user/01-quickstart.md)
+- [Set up a development checkout](dev/01-setup.md)
+- [Look up a term](GLOSSARY.md)
