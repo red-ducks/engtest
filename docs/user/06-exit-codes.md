@@ -1,0 +1,12 @@
+---
+title: Check exit codes
+---
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Help was shown, or at least one Test Case ran, all passed, Discovery reported no errors, and diagnostics were saved. |
+| 1 | At least one Test Case failed and Discovery reported no errors. |
+| 2 | A Discovery Error, invalid arguments, Python optimization, or a diagnostics write error after an otherwise successful run. |
+| 5 | No Test Cases were collected and Discovery reported no errors. |
+
+[Select tests](02-select-tests.md) · [Read and replay failures](04-read-failures.md)
