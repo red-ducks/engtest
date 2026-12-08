@@ -1,15 +1,30 @@
 [project]
 name = "engtest"
 version = "0.1.0"
-description = "A Python test runner"
+description = "Run ordinary Python test functions with plain assert statements."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Testing",
+]
 
 [project.scripts]
 engtest = "engtest.cli:main"
+
+[project.urls]
+Documentation = "https://red-ducks.github.io/engtest/"
+Repository = "https://github.com/red-ducks/engtest"
+Issues = "https://github.com/red-ducks/engtest/issues"
+Changelog = "https://github.com/red-ducks/engtest/releases"
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

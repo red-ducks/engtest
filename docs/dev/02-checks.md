@@ -18,7 +18,7 @@ only its CLI scenarios, use `uv run --locked engtest integration/cli`.
 The separate unittest suite exercises the installed CLI independently.
 Some scenarios have additional Python or platform requirements.
 
-The pull request workflow runs these checks across the configured Python
-versions.
+The Tests workflow runs these checks across the configured Python versions on
+pull requests and pushes to `main`.
 
 [Follow a test run through the code](03-runner.md)
