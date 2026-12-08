@@ -6,3 +6,4 @@
 - [Read and replay failures](04-read-failures.md)
 - [Inspect run diagnostics](05-run-diagnostics.md)
 - [Check exit codes](06-exit-codes.md)
+- [Configure test order](07-configure-test-order.md)
