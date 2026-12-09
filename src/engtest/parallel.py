@@ -12,7 +12,7 @@ from concurrent.futures.process import BrokenProcessPool
 from engtest.capture import capture_output
 from engtest.configuration import WorkerCount
 from engtest.discovery import Discovery, DiscoveryError, TestCase, collect_file
-from engtest.execution import TestResult, order_tests, run_test
+from engtest.execution import ExecutionResult, TestResult, order_tests, run_test
 
 
 def worker_count(requested: WorkerCount | None, test_count: int) -> int:
@@ -38,9 +38,9 @@ def run_parallel(
     discovery: Discovery,
     seed: int | None,
     workers: int,
-) -> list[TestResult]:
+) -> ExecutionResult:
     """
-    Dispatch cases in run order and append any worker collection errors.
+    Return completed test results and any discovery errors reported by workers.
     """
     ordered = order_tests(discovery.tests, seed)
     function_target = (target or "").partition("::")[2]
@@ -74,16 +74,16 @@ def run_parallel(
             else:
                 results.append(outcome)
 
-        discovery.errors.extend(collection_errors.values())
+        errors = list(collection_errors.values())
         if worker_error is not None:
-            discovery.errors.append(
+            errors.append(
                 DiscoveryError(
                     target or ".", f"Parallel workers failed: {worker_error}"
                 )
             )
     finally:
         pool.shutdown(cancel_futures=True)
-    return results
+    return ExecutionResult(results, errors)
 
 
 def _run_worker_test(

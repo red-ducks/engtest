@@ -76,17 +76,17 @@ def main() -> ExitCode:
             discovery = discover(root, args.target)
         count = worker_count(config.workers, len(discovery.tests))
         if count > 1:
-            results = run_parallel(root, args.target, discovery, seed, count)
+            execution = run_parallel(root, args.target, discovery, seed, count)
         else:
-            results = run_tests(discovery.tests, seed)
+            execution = run_tests(discovery.tests, seed)
 
     run = RunResult(
         root,
         args.target,
         seed,
         time.perf_counter() - start,
-        results,
-        discovery.errors,
+        execution.tests,
+        discovery.errors + execution.discovery_errors,
         discovery_output,
         config.workers,
     )

@@ -1,0 +1,12 @@
+from multiprocessing import parent_process
+
+if parent_process() is not None:
+    raise ImportError("worker cannot load this file")
+
+
+def test_one():
+    pass
+
+
+def test_two():
+    pass

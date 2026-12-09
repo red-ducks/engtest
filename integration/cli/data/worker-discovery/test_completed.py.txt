@@ -1,0 +1,10 @@
+async def test_unsupported():
+    pass
+
+
+def test_passes():
+    pass
+
+
+def test_fails():
+    assert False, "ordinary test failure"

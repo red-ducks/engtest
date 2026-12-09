@@ -1,5 +1,9 @@
-from engtest.discovery import TestCase
+import pathlib
+import tempfile
+
+from engtest.discovery import Discovery, TestCase
 from engtest.execution import run_tests
+from engtest.parallel import run_parallel
 
 # ---- Helpers ----
 
@@ -22,7 +26,7 @@ def test_failure() -> None:
     """
     failing_test = TestCase("test_math.py::test_addition", fails_an_assertion)
 
-    (result,) = run_tests([failing_test], seed=12345)
+    (result,) = run_tests([failing_test], seed=12345).tests
 
     assert result.id == "test_math.py::test_addition"
     assert result.failure is not None
@@ -38,8 +42,10 @@ def test_passing_function_has_no_failure() -> None:
     """
     passing_test = TestCase("test_math.py::test_addition", succeeds)
 
-    (result,) = run_tests([passing_test], seed=12345)
+    execution = run_tests([passing_test], seed=12345)
 
+    (result,) = execution.tests
+    assert execution.discovery_errors == []
     assert result.id == "test_math.py::test_addition"
     assert result.failure is None
 
@@ -53,8 +59,8 @@ def test_same_seed_replays_order_with_reversed_input() -> None:
     division = TestCase("test_math.py::test_division", succeeds)
     subtraction = TestCase("test_math.py::test_subtraction", succeeds)
 
-    first_run = run_tests([addition, division, subtraction], seed=12345)
-    replay = run_tests([subtraction, division, addition], seed=12345)
+    first_run = run_tests([addition, division, subtraction], seed=12345).tests
+    replay = run_tests([subtraction, division, addition], seed=12345).tests
 
     first_order = [result.id for result in first_run]
     assert sorted(first_order) == [
@@ -76,8 +82,8 @@ def test_changing_the_seed_can_change_execution_order() -> None:
         TestCase("test_math.py::test_subtraction", succeeds),
     ]
 
-    first_run = run_tests(tests, seed=12345)
-    second_run = run_tests(tests, seed=10)
+    first_run = run_tests(tests, seed=12345).tests
+    second_run = run_tests(tests, seed=10).tests
 
     assert [result.id for result in first_run] != [result.id for result in second_run]
 
@@ -95,3 +101,20 @@ def test_running_tests_preserves_the_input_order() -> None:
     run_tests(tests, seed=12345)
 
     assert tests == [subtraction, division, addition]
+
+
+def test_parallel_execution_returns_worker_discovery_errors() -> None:
+    """
+    An unavailable test file produces a worker error and preserves the initial discovery.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        root = pathlib.Path(directory)
+        case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
+
+        discovery = Discovery(tests=[case])
+
+        execution = run_parallel(root, None, discovery, seed=None, workers=2)
+
+    assert discovery.errors == []
+    assert execution.tests == []
+    assert [error.path for error in execution.discovery_errors] == ["test_gone.py"]
