@@ -13,7 +13,7 @@ import warnings
 from collections.abc import Generator
 from typing import TYPE_CHECKING, TypedDict
 
-from coverage import Coverage
+from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException, CoverageWarning
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ class RunCoverage:
     partial_reason: str | None = None
 
 
-class SerialCollector:
+class LineCollector:
     def __init__(self, root: pathlib.Path, target: str | None):
         self.root = root
         self.roots = [str(root)]
@@ -57,7 +57,7 @@ class SerialCollector:
         self._trace = None
 
     @contextlib.contextmanager
-    def collect(self) -> Generator[None]:
+    def collect(self, initial_context: str = "discovery") -> Generator[None]:
         if sys.gettrace() or threading.gettrace() or Coverage.current() is not None:
             self.reason = "another tracer is active"
             yield
@@ -84,7 +84,7 @@ class SerialCollector:
             # Explicit context switches are process-wide. Only the CLI thread
             # can attribute synchronous work to the currently running case.
             threading.settrace(None)
-            self.switch("discovery")
+            self.switch(initial_context)
         except (CoverageException, CoverageWarning, OSError, UnicodeError) as exc:
             self.reason = str(exc)
         try:
@@ -115,37 +115,41 @@ class SerialCollector:
         finally:
             self.switch("runner")
 
-    def result(self, workers: int, tests: list["TestCase"]) -> RunCoverage:
+    def result(
+        self,
+        workers: int,
+        tests: list["TestCase"],
+        shard_id: str = "serial",
+        *,
+        drain: bool = False,
+    ) -> RunCoverage:
         result = RunCoverage(self.roots, workers)
-        if workers > 1:
-            result.unavailable = "parallel worker collection is not supported"
+        if shard_id == "serial" and workers > 1:
+            result.unavailable = "parallel worker coverage was not supplied"
             return result
         if self.reason is not None or self._coverage is None:
             result.unavailable = self.reason or "collector did not start"
             return result
         try:
-            files = self._files(self._coverage)
-            result.shards.append(CoverageShard(id="serial", files=files))
+            data = self._coverage.get_data()
+            try:
+                files = self._files(data, result, tolerate_missing=shard_id != "serial")
+            finally:
+                if drain:
+                    data.erase()
+            result.shards.append(CoverageShard(id=shard_id, files=files))
             for test in tests:
-                assert test.path is not None
-                file = files.get(self._label(test.path.resolve()))
-                if file is None or "case:" + test.id not in file["contexts"]:
-                    result.partial_reason = (
-                        f"Test Case source was not observed: {test.id}"
-                    )
+                if reason := missing_case_source(self.root, test, files):
+                    result.partial_reason = reason
                     break
         except (CoverageException, OSError, RuntimeError, UnicodeError) as exc:
             result.unavailable = str(exc)
         return result
 
-    def _label(self, path: pathlib.Path) -> str:
-        if path.is_relative_to(self.root):
-            return path.relative_to(self.root).as_posix()
-        return path.as_posix()
-
-    def _files(self, coverage: Coverage) -> dict[str, FileLines]:
+    def _files(
+        self, data: CoverageData, result: RunCoverage, *, tolerate_missing: bool
+    ) -> dict[str, FileLines]:
         files: dict[str, FileLines] = {}
-        data = coverage.get_data()
         for filename in sorted(data.measured_files()):
             contexts: dict[str, list[int]] = {}
             for line, owners in sorted(data.contexts_by_lineno(filename).items()):
@@ -153,8 +157,44 @@ class SerialCollector:
                     contexts.setdefault(owner or "runner", []).append(line)
             if contexts:
                 path = pathlib.Path(filename)
-                files[self._label(path)] = FileLines(
-                    sha256_at_export=hashlib.sha256(path.read_bytes()).hexdigest(),
+                try:
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                except OSError as exc:
+                    if not tolerate_missing:
+                        raise
+                    result.partial_reason = f"Could not read observed source: {exc}"
+                    continue
+                files[_label(self.root, path)] = FileLines(
+                    sha256_at_export=digest,
                     contexts=contexts,
                 )
         return files
+
+
+def _label(root: pathlib.Path, path: pathlib.Path) -> str:
+    return (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
+
+
+def missing_case_source(
+    root: pathlib.Path,
+    test: "TestCase",
+    files: dict[str, FileLines],
+    *,
+    prior_worker_files: dict[str, FileLines] | None = None,
+) -> str | None:
+    assert test.path is not None
+    name = _label(root, test.path.resolve())
+    file = files.get(name)
+    if file is None or "case:" + test.id not in file["contexts"]:
+        return f"Test Case source was not observed: {test.id}"
+    if (
+        prior_worker_files is not None
+        and name not in prior_worker_files
+        and "worker-discovery" not in file["contexts"]
+    ):
+        return f"Worker discovery was not observed: {name}"
+    return None
+
+
+# Keep the collector entry point introduced for serial runs.
+SerialCollector = LineCollector
