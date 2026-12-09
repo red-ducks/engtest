@@ -53,3 +53,9 @@ in more than one direction. The destination can be the end of a function.
 
 **Observed Arc**. A source line transition seen during execution, including
 entry to or exit from a code object.
+
+**Full Run Baseline**. Evidence from a successful run of every Test Case in
+the working directory, tied to the project files and execution environment.
+
+**Affected Test Case**. A Test Case with an observed dependency on a changed
+file or whose own Test File changed.
