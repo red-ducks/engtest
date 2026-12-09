@@ -1,0 +1,14 @@
+from threading import Thread
+
+
+def background():
+    return 42
+
+
+def test_thread():
+    """
+    Finish a background thread within the sole selected case.
+    """
+    thread = Thread(target=background)
+    thread.start()
+    thread.join()

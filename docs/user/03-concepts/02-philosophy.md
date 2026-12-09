@@ -4,7 +4,7 @@ title: Engtest philosophy
 
 **Write tests as Python.** A test is a function with ordinary `assert`
 statements. Use Python helpers to share setup and make inputs explicit with
-parameter rows or test data files. Engtest itself has no runtime dependencies.
+parameter rows or test data files.
 
 **Make failures inspectable.** The console report identifies the failed case
 and shows the assertion when available. When Engtest can recover values from

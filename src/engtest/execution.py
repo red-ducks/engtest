@@ -3,6 +3,7 @@ Run collected tests and record their outcomes.
 """
 
 import collections.abc
+import contextlib
 import dataclasses
 import pathlib
 import random
@@ -69,13 +70,20 @@ class RunResult:
         return args
 
 
+CaseContext = collections.abc.Callable[[str], contextlib.AbstractContextManager[None]]
+
+
 def run_tests(
-    tests: collections.abc.Iterable[TestCase], seed: int | None
+    tests: collections.abc.Iterable[TestCase],
+    seed: int | None,
+    case_context: CaseContext | None = None,
 ) -> ExecutionResult:
     """
     Run the tests serially and return results in execution order.
     """
-    return ExecutionResult([run_test(test) for test in order_tests(tests, seed)], [])
+    return ExecutionResult(
+        [run_test(test, case_context) for test in order_tests(tests, seed)], []
+    )
 
 
 def order_tests(
@@ -91,7 +99,7 @@ def order_tests(
     return ordered
 
 
-def run_test(test: TestCase) -> TestResult:
+def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestResult:
     """
     Time one test call and capture exceptions, including SystemExit, as
     failures. Let KeyboardInterrupt propagate.
@@ -104,7 +112,8 @@ def run_test(test: TestCase) -> TestResult:
             record_data_file(test.data_file)
         start = time.perf_counter()
         try:
-            test.function()
+            with case_context(test.id) if case_context else contextlib.nullcontext():
+                test.function()
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
             duration = time.perf_counter() - start
             trace = snapshot_exception(exc)

@@ -24,4 +24,4 @@ or [developer guide](https://red-ducks.github.io/engtest/dev/setup.html).
 Engtest discovers and runs ordinary Python test functions in `test_*.py` files.
 Write tests with plain `assert` statements, run them with several inputs using
 `@param`, and reuse a run's seed to investigate order-dependent failures.
-Engtest requires Python 3.11 or newer and has no runtime dependencies.
+Engtest requires Python 3.11 or newer and depends on Coverage.py.
