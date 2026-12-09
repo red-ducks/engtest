@@ -9,6 +9,14 @@ def test_parse(path):
     assert path.parent.name == "sub"
 
 
+@param(data.files("valid/**"))
+def test_parse_again(path):
+    """
+    Provide a second match so the wildcard Target can start parallel workers.
+    """
+    assert path.name == "a[1].json"
+
+
 @param(data.directories("cases/*"))
 def test_case(case):
     """
