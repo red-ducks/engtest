@@ -1,0 +1,8 @@
+import sys
+
+
+def test_replaces_trace():
+    """
+    Keep the test outcome when user code removes the collector.
+    """
+    sys.settrace(None)

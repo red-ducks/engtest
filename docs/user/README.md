@@ -11,6 +11,7 @@
 - [Read and replay failures](02-features/05-read-failures.md)
 - [Inspect run diagnostics](02-features/06-run-diagnostics.md)
 - [Configure test order](02-features/07-configure-test-order.md)
+- [Inspect per-test line coverage](02-features/08-line-coverage.md)
 
 ## Concepts & Philosophy
 

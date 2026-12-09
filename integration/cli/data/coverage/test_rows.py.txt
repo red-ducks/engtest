@@ -1,0 +1,14 @@
+from engtest import param
+from subject import Local, choose, resource
+
+
+@param(True)
+@param(False)
+def test_choice(first):
+    """
+    Exercise a resource and retain a local for failure diagnostics.
+    """
+    local = Local()
+    with resource():
+        assert local
+        assert choose(first) == "first"

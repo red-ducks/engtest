@@ -1,0 +1,148 @@
+"""
+Inspect line attribution from the installed engtest command.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+from integration.cli_support import read_run, run_engtest, temporary_project
+
+FIXTURE = Path(__file__).parent / "data" / "coverage"
+
+
+def test_serial_row_ownership():
+    """
+    Attribute shared and distinct lines to exact rows across failure and cleanup.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_rows.py.txt", root / "test_rows.py")
+        shutil.copy(FIXTURE / "subject.py", root)
+        result = run_engtest(root, "-n", "0", "--seed", "1")
+        assert result.returncode == 1
+        run = read_run(root)
+        assert run["coverage"]["status"] == "partial"
+        manifest = next(root.glob(".engtest/runs/*/run.json"))
+        coverage = json.loads((manifest.parent / run["coverage"]["path"]).read_text())
+        file = coverage["shards"][0]["files"]["subject.py"]
+        contexts = file["contexts"]
+        first = "case:test_rows.py::test_choice[0]"
+        second = "case:test_rows.py::test_choice[1]"
+        assert contexts[first] == [13, 14, 15, 17, 21, 22]
+        assert contexts[second] == [13, 14, 15, 17, 21, 23]
+        assert {owner for owner, lines in contexts.items() if 17 in lines} == {
+            first,
+            second,
+        }
+        assert 3 in contexts["discovery"]
+        assert 8 in contexts["runner"]
+
+
+def test_automatic_single_case_collects_on_the_runner_thread():
+    """
+    Resolve automatic workers to serial and omit background thread execution.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_thread.py.txt", root / "test_thread.py")
+        result = run_engtest(root)
+        assert result.returncode == 0
+        run = read_run(root)
+        assert run["workers"] == "auto"
+        assert run["coverage"] == {
+            "workers": 1,
+            "status": "complete",
+            "path": "coverage.json",
+        }
+        artifact = json.loads(
+            next(root.glob(".engtest/runs/*/coverage.json")).read_text()
+        )
+        file = artifact["shards"][0]["files"]["test_thread.py"]
+        assert 12 in file["contexts"]["case:test_thread.py::test_thread"]
+        assert all(5 not in lines for lines in file["contexts"].values())
+
+
+def test_worker_execution_reports_uncollected():
+    """
+    Use actual worker processes and publish the reason coverage is unavailable.
+    """
+    with temporary_project() as root:
+        fixture = FIXTURE.parent / "worker-discovery"
+        shutil.copy(fixture / "test_worker.py.txt", root / "test_worker.py")
+        result = run_engtest(root, "-n", "2")
+        assert result.returncode == 2
+        assert "worker cannot load this file" in result.stderr
+        info = read_run(root)["coverage"]
+        assert info["workers"] == 2 and info["status"] == "uncollected"
+        assert "parallel" in info["reason"] and "path" not in info
+        assert not list(root.glob(".engtest/runs/*/coverage.json"))
+
+
+def test_lost_tracer_reports_uncollected():
+    """
+    Preserve a passing result while explicitly rejecting untrustworthy data.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_trace.py.txt", root / "test_trace.py")
+        result = run_engtest(root)
+        assert result.returncode == 0
+        info = read_run(root)["coverage"]
+        assert info["status"] == "uncollected" and "path" not in info
+        assert info["reason"] in result.stderr
+
+
+def test_discovery_error_retains_partial_coverage():
+    """
+    Keep discovery observations and a completed case when import fails.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_thread.py.txt", root / "test_thread.py")
+        shutil.copy(FIXTURE / "test_bad.py.txt", root / "test_bad.py")
+        result = run_engtest(root)
+        assert result.returncode == 2
+        info = read_run(root)["coverage"]
+        assert info["status"] == "partial"
+        artifact = json.loads(
+            next(root.glob(".engtest/runs/*/coverage.json")).read_text()
+        )
+        assert artifact["shards"][0]["files"]["test_bad.py"]["contexts"] == {
+            "discovery": [1]
+        }
+
+
+def test_displaced_collector_keeps_failed_result():
+    """
+    Report a test failure when the test leaves another collector active.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_nested.py.txt", root / "test_nested.py")
+        result = run_engtest(root)
+        assert result.returncode == 1
+        run = read_run(root)
+        assert run["tests"][0]["status"] == "failed"
+        assert run["coverage"]["status"] == "uncollected"
+        assert run["coverage"]["reason"] in result.stderr
+
+
+def test_symlinked_test_records_its_source_scope():
+    """
+    Include the resolved file target and flag missing externally linked source.
+    """
+    with temporary_project() as root, temporary_project() as external:
+        source = external / "suite.py"
+        shutil.copy(FIXTURE / "test_thread.py.txt", source)
+        link = root / "test_link.py"
+        try:
+            link.symlink_to(source)
+        except (NotImplementedError, OSError):
+            return  # Some platforms require privileges to create symbolic links.
+        assert run_engtest(root, link.name).returncode == 0
+        run = read_run(root)
+        assert run["coverage"]["status"] == "complete"
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        files = json.loads(artifact.read_text())["shards"][0]["files"]
+        assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
+        with temporary_project() as other:
+            (other / link.name).symlink_to(source)
+            assert run_engtest(other).returncode == 0
+            info = read_run(other)["coverage"]
+            assert info["status"] == "partial" and "test_link.py" in info["reason"]
