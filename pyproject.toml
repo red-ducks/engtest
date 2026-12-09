@@ -33,7 +33,6 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "ruff>=0.17.6",
-    "sh>=2.2.2 ; os_name == 'posix'",
     "ty>=1.2.0",
 ]
 docs = [
