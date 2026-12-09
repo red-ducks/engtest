@@ -1,9 +1,9 @@
 ---
-title: Inspect per-test line coverage
+title: Inspect per-test coverage
 ---
 
-Engtest automatically records which Python lines each Test Case executes in the
-main thread of the process running it. This includes default and explicit worker
+Engtest automatically records the Python lines and paths each Test Case executes
+in the main thread of the process running it. This includes default and explicit worker
 runs. Parallel runs store parent Discovery and each participating worker in
 separate shards. Workers return observations with each completed assignment.
 
@@ -41,8 +41,29 @@ jq --arg file 'maths.py' --argjson line 12 '
 covers each worker’s first collection of an assigned file. `case:<Test ID>`
 includes synchronous helpers and cleanup. `runner` includes failure inspection.
 The roots are the working directory and, for an external target, its directory.
-The artifact records a SHA-256 of each observed file at
-export. A file rewritten during a run can have lines from its earlier contents.
-Changing and restoring the trace hook inside a call can also hide execution. Paths are relative to the working directory where possible. It omits
-site-packages, dist-packages, background threads and subprocesses started by tests. Cached
-imports may execute only once. Missing hits cannot establish independence.
+Paths are relative to the working directory where possible. Engtest omits
+`site-packages`, `dist-packages`, background threads, and subprocesses started by tests.
+
+## Branch fields
+
+Schema version 1 used `mode: lines` and stored per-context line lists. Schema
+version 2 uses `mode: branches`, keeps the same `contexts` lists and source
+digests, and adds these fields to each file record.
+
+- `possible_branches` lists the exits Coverage.py found in the exported source.
+  An empty list means zero exits. A null value means analysis was unavailable.
+- `observed_branches` lists the possible exits taken by each context. An empty
+  list means no exits were taken. A context in the raw arcs with no entry in
+  `observed_branches` has unavailable branch attribution.
+- `observed_arcs` records physical line transitions by context. Raw arcs may
+  use a different line for a multiline condition than the two branch fields.
+
+Each pair gives a source and destination. A negative endpoint marks entry to
+or exit from the code object that starts at that line. An exit can be untaken
+even when tests ran both adjacent lines. A partial run may be missing observations.
+
+The SHA-256 identifies the source at export. Engtest analyzes those exact bytes
+and rejects worker observations with a different digest for an already observed
+path. A file rewritten before export can still have observations from its earlier
+contents. Changing and restoring the trace hook inside a call can hide execution.
+Cached imports may execute only once.

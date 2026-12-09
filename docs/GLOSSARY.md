@@ -47,3 +47,9 @@ key, list index, or set member in a collection equality assertion.
 
 **Run Diagnostics**. A structured record of the Target, optional Seed,
 worker setting, Test Case order, captured output, and failure traces.
+
+**Branch Exit**. A possible transition from a source line that can continue
+in more than one direction. The destination can be the end of a function.
+
+**Observed Arc**. A source line transition seen during execution, including
+entry to or exit from a code object.

@@ -7,9 +7,10 @@ import shutil
 import unittest
 from pathlib import Path
 
+from engtest.coverage_artifact import RunCoverage
 from engtest.discovery import discover
 from engtest.execution import run_tests
-from engtest.line_coverage import LineCollector, RunCoverage
+from engtest.line_coverage import LineCollector
 from engtest.worker_coverage import WorkerShards
 from integration.cli_support import temporary_project
 
@@ -56,6 +57,9 @@ class WorkerCheckpointTests(unittest.TestCase):
                             "helper.py": {
                                 "sha256_at_export": "a" * 64,
                                 "contexts": {"case:" + test.id: [1]},
+                                "observed_arcs": {"case:" + test.id: [(-1, 1)]},
+                                "possible_branches": [],
+                                "observed_branches": {"case:" + test.id: []},
                             }
                         },
                     }
@@ -66,3 +70,39 @@ class WorkerCheckpointTests(unittest.TestCase):
                 run = RunCoverage([str(root)], 2)
                 WorkerShards(run).accept(1, test, checkpoint)
                 self.assertTrue(run.partial_reason)
+
+    def test_line_only_checkpoint_retains_hits_and_marks_coverage_partial(self):
+        """
+        Preserve valid line hits when a worker supplies no usable branch data.
+        """
+        with temporary_project() as root:
+            source = root / "test_thread.py"
+            shutil.copy(FIXTURE / "test_thread.py.txt", source)
+            (test,) = discover(root).tests
+            owner = "case:" + test.id
+            part = RunCoverage(
+                [str(root)],
+                1,
+                [
+                    {
+                        "id": "worker-1",
+                        "files": {
+                            source.name: {
+                                "sha256_at_export": "a" * 64,
+                                "contexts": {"worker-discovery": [1], owner: [12]},
+                                "observed_arcs": {},
+                                "possible_branches": None,
+                                "observed_branches": {},
+                            }
+                        },
+                    }
+                ],
+            )
+            run = RunCoverage([str(root)], 2)
+            WorkerShards(run).accept(1, test, part)
+            self.assertEqual(
+                run.partial_reason, f"incomplete branches for {source.name}"
+            )
+            file = run.shards[0]["files"][source.name]
+            self.assertIsNone(file["possible_branches"])
+            self.assertEqual(file["contexts"][owner], [12])

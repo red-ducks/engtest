@@ -14,17 +14,18 @@ from concurrent.futures.process import BrokenProcessPool
 
 from engtest.capture import capture_output
 from engtest.configuration import WorkerCount
+from engtest.coverage_artifact import RunCoverage
 from engtest.discovery import Discovery, DiscoveryError, Target, TestCase, collect_file
 from engtest.execution import ExecutionResult, TestResult, order_tests, run_test
-from engtest.line_coverage import LineCollector, RunCoverage
+from engtest.line_coverage import CoverageCollector
 from engtest.worker_coverage import WorkerShards
 
-_collector: LineCollector | None = None
+_collector: CoverageCollector | None = None
 
 
 def _start_worker_coverage(root: pathlib.Path, target: str | None) -> None:
     global _collector
-    _collector = LineCollector(root, target)
+    _collector = CoverageCollector(root, target)
     stack = contextlib.ExitStack()
     stack.enter_context(_collector.collect("runner"))
     atexit.register(stack.close)

@@ -10,9 +10,9 @@ import platform
 import sys
 import tempfile
 
+from engtest.coverage_artifact import RunCoverage, branch_artifact
 from engtest.execution import RunResult, TestResult
 from engtest.failures import AssertionDetails, Failure
-from engtest.line_coverage import RunCoverage
 
 
 @dataclasses.dataclass(frozen=True)
@@ -81,17 +81,7 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
         coverage_info.update(
             status="partial" if partial else "complete", path="coverage.json"
         )
-        _write_json(
-            directory / "coverage.json",
-            {
-                "schema_version": 1,
-                "mode": "lines",
-                "run": "run.json",
-                "scope": "process-main-thread",
-                "roots": coverage.roots,
-                "shards": coverage.shards,
-            },
-        )
+        _write_json(directory / "coverage.json", branch_artifact(coverage))
     _write_json(
         directory / "run.json.tmp",
         {

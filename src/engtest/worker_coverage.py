@@ -5,8 +5,14 @@ Checkpoint worker observations with each returned result, before pool shutdown.
 import pathlib
 import re
 
+from engtest.coverage_artifact import (
+    Arc,
+    CoverageShard,
+    FileCoverage,
+    RunCoverage,
+    missing_case_source,
+)
 from engtest.discovery import TestCase
-from engtest.line_coverage import CoverageShard, RunCoverage, missing_case_source
 
 
 class WorkerShards:
@@ -17,6 +23,12 @@ class WorkerShards:
             name: file["sha256_at_export"]
             for shard in run.shards
             for name, file in shard["files"].items()
+        }
+        self.possible_branches: dict[str, list[Arc]] = {
+            name: branches
+            for shard in run.shards
+            for name, file in shard["files"].items()
+            if (branches := file["possible_branches"]) is not None
         }
 
     def accept(self, pid: int, test: TestCase | None, part: RunCoverage | None) -> None:
@@ -31,7 +43,7 @@ class WorkerShards:
             TypeError,
             ValueError,
         ) as exc:
-            self.run.partial_reason = f"{worker}: {exc}"
+            self.run.partial_reason = self.run.partial_reason or f"{worker}: {exc}"
             return
         assert part is not None
         if worker not in self.by_id:
@@ -40,16 +52,26 @@ class WorkerShards:
         if self.run.unavailable:
             self.run.partial_reason, self.run.unavailable = self.run.unavailable, None
         if part.partial_reason:
-            self.run.partial_reason = part.partial_reason
+            self.run.partial_reason = self.run.partial_reason or part.partial_reason
         files = self.by_id[worker]["files"]
         for name, file in shard["files"].items():
             self.digests[name] = file["sha256_at_export"]
+            if (branches := file["possible_branches"]) is not None:
+                self.possible_branches[name] = branches
             if name not in files:
                 files[name] = file
                 continue
-            contexts = files[name]["contexts"]
+            stored = files[name]
+            if stored["possible_branches"] is None:
+                stored["possible_branches"] = branches
+            contexts = stored["contexts"]
             for owner, lines in file["contexts"].items():
                 contexts[owner] = sorted(set(contexts.get(owner, ())).union(lines))
+            for field in ("observed_arcs", "observed_branches"):
+                for owner, arcs in file[field].items():
+                    stored[field][owner] = sorted(
+                        set(stored[field].get(owner, ())).union(arcs)
+                    )
 
     def _validate(
         self, worker: str, test: TestCase | None, part: RunCoverage | None
@@ -84,6 +106,36 @@ class WorkerShards:
                     or any(type(n) is not int or n <= 0 for n in lines)
                 ):
                     raise ValueError(f"invalid observations for {name}")
+            for field in ("observed_arcs", "observed_branches"):
+                for owner, arcs in file[field].items():
+                    if owner not in allowed or not _valid_arcs(arcs):
+                        raise ValueError(f"invalid {field} for {name}")
+            branches = file["possible_branches"]
+            if branches is not None and not _valid_arcs(branches):
+                raise ValueError(f"invalid possible branches for {name}")
+            raw = file["observed_arcs"]
+            normalized = file["observed_branches"]
+            if (
+                branches is None
+                or not file["contexts"].keys() <= raw.keys()
+                or raw.keys() != normalized.keys()
+                or any(not arcs for arcs in raw.values())
+            ):
+                part.partial_reason = (
+                    part.partial_reason or f"incomplete branches for {name}"
+                )
+            if any(
+                not set(arcs).issubset(branches or ()) for arcs in normalized.values()
+            ):
+                raise ValueError(f"invalid observed branches for {name}")
+            if (
+                branches is not None
+                and self.possible_branches.get(name, branches) != branches
+            ):
+                part.partial_reason = f"incompatible possible branches for {name}"
+                file = FileCoverage(**file)
+                file["possible_branches"] = None
+                file["observed_branches"] = {}
             compatible["files"][name] = file
         if test is not None and not part.partial_reason:
             prior = self.by_id.get(worker)
@@ -94,3 +146,12 @@ class WorkerShards:
                 prior_worker_files=prior["files"] if prior else {},
             )
         return compatible
+
+
+def _valid_arcs(arcs: object) -> bool:
+    return isinstance(arcs, list) and all(
+        isinstance(arc, tuple)
+        and len(arc) == 2
+        and all(type(line) is int and line != 0 for line in arc)
+        for arc in arcs
+    )
