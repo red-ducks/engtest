@@ -10,8 +10,8 @@ import platform
 import sys
 import tempfile
 
-from engtest.execution import RunResult
-from engtest.failures import AssertionDetails
+from engtest.execution import RunResult, TestResult
+from engtest.failures import AssertionDetails, Failure
 
 
 @dataclasses.dataclass(frozen=True)
@@ -31,7 +31,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
     paths = TracePaths()
     tests = []
     for index, result in enumerate(run.tests):
-        record = {
+        record: dict[str, object] = {
             "id": result.id,
             "duration": result.duration,
             "status": "passed" if result.failure is None else "failed",
@@ -40,19 +40,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
             record.update(dataclasses.asdict(result.output))
         else:
             trace = directory / f"f{len(paths.tests) + 1:03}.json"
-            _write_json(
-                trace,
-                {
-                    **record,
-                    **dataclasses.asdict(result.output),
-                    "run": "run.json",
-                    "call_site": result.call_site,
-                    "data_files": result.data_files,
-                    "assertion": _assertion_data(result.assertion),
-                    "exceptions": result.failure.exceptions,
-                    "traceback": result.failure.traceback,
-                },
-            )
+            _write_failed_test_trace(trace, record, result, result.failure)
             record["trace"] = trace.name
             paths.tests[index] = trace.relative_to(run.root).as_posix()
         tests.append(record)
@@ -96,6 +84,24 @@ def write_diagnostics(run: RunResult) -> TracePaths:
         },
     )
     return paths
+
+
+def _write_failed_test_trace(
+    path: pathlib.Path, record: dict[str, object], result: TestResult, failure: Failure
+) -> None:
+    _write_json(
+        path,
+        {
+            **record,
+            **dataclasses.asdict(result.output),
+            "run": "run.json",
+            "call_site": result.call_site,
+            "data_files": result.data_files,
+            "assertion": _assertion_data(result.assertion),
+            "exceptions": failure.exceptions,
+            "traceback": failure.traceback,
+        },
+    )
 
 
 def _write_json(path: pathlib.Path, data: dict[str, object]) -> None:
