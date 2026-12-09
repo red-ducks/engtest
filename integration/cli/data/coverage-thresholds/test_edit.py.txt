@@ -1,0 +1,8 @@
+from pathlib import Path
+
+
+def test_edit_sources():
+    """
+    Modify production source without importing it.
+    """
+    Path("app/unimported.py").write_text("UNUSED = 2\n", encoding="utf-8")

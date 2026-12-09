@@ -47,6 +47,8 @@ def _analyze(
     # built-in structurally partial branches and default exclusions.
     analysis.set_option("report:partial_branches", [])
     data = analysis.get_data()
+    # A static report can contain only files that were never executed.
+    data.add_arcs({})
     paths: dict[str, str] = {}
     paths_by_owner: dict[str, list[str]] = defaultdict(list)
     for index, (name, source) in enumerate(sources.items()):

@@ -11,9 +11,12 @@ import secrets
 import sys
 import time
 
+from coverage.exceptions import CoverageException
+
 from engtest.capture import capture_output
-from engtest.configuration import WorkerCount, load_configuration
+from engtest.configuration import CoverageThresholds, WorkerCount, load_configuration
 from engtest.coverage_artifact import RunCoverage
+from engtest.coverage_thresholds import source_digests, unmet_thresholds
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import Discovery, discover
 from engtest.execution import RunResult, run_tests
@@ -82,6 +85,13 @@ def main() -> ExitCode:
     except (OSError, TypeError, ValueError) as exc:
         parser.error(f"{config_path}: {exc}")
 
+    sources: dict[str, str] | str = "run without a Target to check project coverage"
+    if config.coverage is not None and args.target is None:
+        try:
+            sources = source_digests(root, config.coverage.source)
+        except (OSError, ValueError, RuntimeError) as exc:
+            sources = str(exc)
+
     seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
@@ -92,6 +102,8 @@ def main() -> ExitCode:
         selection = Selection("target", "explicit Target")
     elif args.all:
         selection = Selection("full", "--all")
+    elif config.coverage is not None:
+        selection = Selection("full", "coverage minimums require a full run")
     elif snapshot is None:
         selection = Selection("full", snapshot_error)
     collector = CoverageCollector(root, args.target)
@@ -150,6 +162,10 @@ def main() -> ExitCode:
     if selection.mode == "full" and snapshot is not None:
         _refresh_baseline(run, discovery, coverage, snapshot, environment, exit_code)
     report(run, paths)
+    if config.coverage is not None:
+        return _threshold_exit_code(
+            run.root, config.coverage, sources, coverage, exit_code
+        )
     return exit_code
 
 
@@ -226,3 +242,30 @@ def _exit_code(run: RunResult) -> ExitCode:
     if not run.tests and (run.selection is None or run.selection.mode != "selected"):
         return ExitCode.NO_TESTS
     return ExitCode.SUCCESS
+
+
+def _threshold_exit_code(
+    root: pathlib.Path,
+    settings: CoverageThresholds,
+    sources: dict[str, str] | str,
+    coverage: RunCoverage,
+    exit_code: ExitCode,
+) -> ExitCode:
+    reason = coverage.unavailable or coverage.partial_reason
+    if exit_code != ExitCode.SUCCESS:
+        reason = reason or "a successful run with Test Cases is required"
+    if isinstance(sources, str):
+        reason = reason or sources
+    elif not reason:
+        try:
+            missed = unmet_thresholds(root, settings, sources, coverage)
+        except (CoverageException, OSError, RuntimeError, ValueError) as exc:
+            reason = str(exc)
+        else:
+            for message in missed:
+                print(f"ERROR {message}", file=sys.stderr)
+            return ExitCode.TEST_FAILURE if missed else exit_code
+    print(
+        f"ERROR Coverage thresholds could not be evaluated: {reason}", file=sys.stderr
+    )
+    return ExitCode.DISCOVERY_ERROR if exit_code == ExitCode.SUCCESS else exit_code
