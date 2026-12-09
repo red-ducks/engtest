@@ -14,7 +14,7 @@ from engtest.configuration import WorkerCount, load_configuration
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import discover
 from engtest.execution import RunResult, run_tests
-from engtest.line_coverage import LineCollector
+from engtest.line_coverage import CoverageCollector
 from engtest.module_loading import prepend_import_path
 from engtest.parallel import run_parallel, worker_count
 from engtest.reporting import report
@@ -72,7 +72,7 @@ def main() -> ExitCode:
     seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
-    collector = LineCollector(root, args.target)
+    collector = CoverageCollector(root, args.target)
     with prepend_import_path(root):
         with collector.collect():
             with capture_output() as discovery_output:

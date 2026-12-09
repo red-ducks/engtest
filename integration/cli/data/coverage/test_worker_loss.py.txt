@@ -1,10 +1,10 @@
 import os
 import time
 from pathlib import Path
-
+from subject import choose
 
 def test_a_return():
-    assert 2 + 2 == 4
+    assert choose(True) == "first"
 
 
 def test_b_crash():

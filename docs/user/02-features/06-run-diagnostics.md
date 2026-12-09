@@ -10,8 +10,8 @@ directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
 - `run.json` records the Target, Seed, worker setting, Python version, Test
   Case order, replay arguments, and captured discovery output. The Seed is
   `null` when shuffling is disabled.
-- `coverage.json` records lines by file and Test ID in serial and parallel runs. See
-  [Inspect per-test line coverage](08-line-coverage.md) for the status and queries.
+- `coverage.json` records lines and branch exits by file and Test ID in serial and parallel runs. See
+  [Inspect per-test coverage](08-line-coverage.md) for the status and queries.
 - `f*.json` files contain failed Test Case details, captured output, the
   traceback, structured exception frames, and `data_files`. This field lists
   the absolute paths resolved by the test data API during the Test Case,

@@ -1,0 +1,14 @@
+def values():
+    yield 1
+    yield 2
+
+
+shared = values()
+
+
+def test_first():
+    assert next(shared) == 1
+
+
+def test_second():
+    assert next(shared) == 2

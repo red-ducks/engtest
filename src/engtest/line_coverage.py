@@ -1,9 +1,8 @@
 """
-Collect synchronous line observations for engtest's run-local coverage artifact.
+Collect synchronous line and arc observations for engtest's run-local coverage artifact.
 """
 
 import contextlib
-import dataclasses
 import hashlib
 import inspect
 import pathlib
@@ -11,35 +10,26 @@ import sys
 import threading
 import warnings
 from collections.abc import Generator
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING
 
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException, CoverageWarning
+
+from engtest.coverage_artifact import (
+    Arc,
+    CoverageShard,
+    FileCoverage,
+    RunCoverage,
+    missing_case_source,
+    source_label,
+)
+from engtest.coverage_branches import analyze_branches
 
 if TYPE_CHECKING:
     from engtest.discovery import TestCase
 
 
-class FileLines(TypedDict):
-    sha256_at_export: str
-    contexts: dict[str, list[int]]
-
-
-class CoverageShard(TypedDict):
-    id: str
-    files: dict[str, FileLines]
-
-
-@dataclasses.dataclass
-class RunCoverage:
-    roots: list[str]
-    workers: int
-    shards: list[CoverageShard] = dataclasses.field(default_factory=list)
-    unavailable: str | None = None
-    partial_reason: str | None = None
-
-
-class LineCollector:
+class CoverageCollector:
     def __init__(self, root: pathlib.Path, target: str | None):
         self.root = root
         self.roots = [str(root)]
@@ -70,7 +60,7 @@ class LineCollector:
                     config_file=False,
                     source_dirs=self.roots,
                     omit=["*/site-packages/*", "*/dist-packages/*"],
-                    branch=False,
+                    branch=True,
                 )
                 cov.set_option("run:core", "ctrace")
                 cov.set_option("run:disable_warnings", ["no-data-collected"])
@@ -133,68 +123,94 @@ class LineCollector:
         try:
             data = self._coverage.get_data()
             try:
-                files = self._files(data, result, tolerate_missing=shard_id != "serial")
+                files = self._files(data, result)
             finally:
+                data.set_query_contexts(None)
                 if drain:
                     data.erase()
             result.shards.append(CoverageShard(id=shard_id, files=files))
             for test in tests:
                 if reason := missing_case_source(self.root, test, files):
-                    result.partial_reason = reason
+                    result.partial_reason = result.partial_reason or reason
                     break
         except (CoverageException, OSError, RuntimeError, UnicodeError) as exc:
             result.unavailable = str(exc)
         return result
 
     def _files(
-        self, data: CoverageData, result: RunCoverage, *, tolerate_missing: bool
-    ) -> dict[str, FileLines]:
-        files: dict[str, FileLines] = {}
+        self, data: CoverageData, result: RunCoverage
+    ) -> dict[str, FileCoverage]:
+        files: dict[str, FileCoverage] = {}
+        sources: dict[str, bytes] = {}
+        has_arcs = data.has_arcs()
         for filename in sorted(data.measured_files()):
-            contexts: dict[str, list[int]] = {}
-            for line, owners in sorted(data.contexts_by_lineno(filename).items()):
-                for owner in owners:
-                    contexts.setdefault(owner or "runner", []).append(line)
-            if contexts:
-                path = pathlib.Path(filename)
-                try:
-                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                except OSError as exc:
-                    if not tolerate_missing:
-                        raise
-                    result.partial_reason = f"Could not read observed source: {exc}"
+            owners_by_line = data.contexts_by_lineno(filename)
+            if has_arcs:
+                arcs = _observed_arcs(data, filename, owners_by_line)
+                if not arcs:
                     continue
-                files[_label(self.root, path)] = FileLines(
-                    sha256_at_export=digest,
-                    contexts=contexts,
-                )
+                contexts = _lines_from_arcs(arcs)
+            else:
+                if not owners_by_line:
+                    continue
+                arcs = {}
+                contexts = {}
+                for line, owners in sorted(owners_by_line.items()):
+                    for owner in owners:
+                        contexts.setdefault(owner or "runner", []).append(line)
+                result.partial_reason = "Coverage.py did not collect arcs"
+            path = pathlib.Path(filename)
+            try:
+                source = path.read_bytes()
+            except OSError as exc:
+                result.partial_reason = f"Could not read observed source: {exc}"
+                continue
+            name = source_label(self.root, path)
+            sources[name] = source
+            files[name] = FileCoverage(
+                sha256_at_export=hashlib.sha256(source).hexdigest(),
+                contexts=contexts,
+                observed_arcs=arcs,
+                possible_branches=None,
+                observed_branches={},
+            )
+        if not files or not has_arcs:
+            return files
+        if reason := analyze_branches(sources, files):
+            result.partial_reason = result.partial_reason or reason
         return files
 
 
-def _label(root: pathlib.Path, path: pathlib.Path) -> str:
-    return (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
+def _observed_arcs(
+    data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]
+) -> dict[str, list[Arc]]:
+    owners = {owner for names in owners_by_line.values() for owner in names}
+    # A frame can exit without a line event. Those arcs have no positive
+    # endpoint to associate with an owner through contexts_by_lineno.
+    if any(start <= 0 and end <= 0 for start, end in data.arcs(filename) or ()):
+        owners.update(data.measured_contexts())
+    arcs: dict[str, list[Arc]] = {}
+    try:
+        for owner in sorted(owners):
+            data.set_query_context(owner)
+            if observed := data.arcs(filename):
+                label = owner or "runner"
+                arcs[label] = sorted(set(arcs.get(label, ())).union(observed))
+    finally:
+        data.set_query_contexts(None)
+    return arcs
 
 
-def missing_case_source(
-    root: pathlib.Path,
-    test: "TestCase",
-    files: dict[str, FileLines],
-    *,
-    prior_worker_files: dict[str, FileLines] | None = None,
-) -> str | None:
-    assert test.path is not None
-    name = _label(root, test.path.resolve())
-    file = files.get(name)
-    if file is None or "case:" + test.id not in file["contexts"]:
-        return f"Test Case source was not observed: {test.id}"
-    if (
-        prior_worker_files is not None
-        and name not in prior_worker_files
-        and "worker-discovery" not in file["contexts"]
-    ):
-        return f"Worker discovery was not observed: {name}"
-    return None
+def _lines_from_arcs(arcs: dict[str, list[Arc]]) -> dict[str, list[int]]:
+    # CTrace adds a transition to each line event. Its source can belong to
+    # another Test Case, for example when resuming a shared generator.
+    contexts = {}
+    for owner, observed in arcs.items():
+        if lines := sorted({end for _, end in observed if end > 0}):
+            contexts[owner] = lines
+    return contexts
 
 
-# Keep the collector entry point introduced for serial runs.
-SerialCollector = LineCollector
+# Preserve the names used by the line collection stack.
+LineCollector = CoverageCollector
+SerialCollector = CoverageCollector

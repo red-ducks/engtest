@@ -36,6 +36,9 @@ def test_serial_row_ownership():
         }
         assert 3 in contexts["discovery"]
         assert 8 in contexts["runner"]
+        assert file["observed_branches"][first] == [[21, 22]]
+        assert file["observed_branches"][second] == [[21, 23]]
+        assert [8, -7] in file["observed_arcs"]["runner"]
 
 
 def test_automatic_single_case_collects_on_the_runner_thread():
@@ -173,12 +176,18 @@ def test_parallel_row_ownership():
             "worker-" + (root / "False").read_text(): ("test_choice[1]", 23),
         }
         for worker in workers:
-            contexts = worker["files"]["subject.py"]["contexts"]
+            file = worker["files"]["subject.py"]
+            contexts = file["contexts"]
             assert 3 in contexts["worker-discovery"]
             case, branch = expected.pop(worker["id"])
             assert {k: v for k, v in contexts.items() if k.startswith("case:")} == {
                 "case:test_workers.py::" + case: [13, 14, 15, 17, 21, branch]
             }
+            owner = "case:test_workers.py::" + case
+            assert file["possible_branches"] == [[21, 22], [21, 23]]
+            assert file["observed_branches"][owner] == [[21, branch]]
+            assert file["observed_branches"]["worker-discovery"] == []
+            assert [21, branch] in file["observed_arcs"][owner]
         assert not expected
 
 
@@ -188,6 +197,7 @@ def test_worker_loss_preserves_returned_case():
     """
     with temporary_project() as root:
         shutil.copy(FIXTURE / "test_worker_loss.py.txt", root / "test_loss.py")
+        shutil.copy(FIXTURE / "subject.py", root)
         result = run_engtest(root, "-n", "2", "--seed", "5")
         assert result.returncode == 2
         assert "Parallel workers failed" in result.stderr
@@ -196,9 +206,22 @@ def test_worker_loss_preserves_returned_case():
         case = "test_loss.py::test_a_return"
         assert run["tests"][0]["id"] == case
         artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-        assert any(
-            shard["files"]["test_loss.py"]["contexts"].get("case:" + case) == [7]
+        owner = "case:" + case
+        shard = next(
+            shard
             for shard in json.loads(artifact.read_text())["shards"]
+            if owner in shard["files"]["test_loss.py"]["contexts"]
+        )
+        assert shard["files"]["test_loss.py"]["contexts"][owner] == [7]
+        file = shard["files"]["subject.py"]
+        assert file["possible_branches"] == [[21, 22], [21, 23]]
+        assert file["observed_branches"][owner] == [[21, 22]]
+        assert [21, 22] in file["observed_arcs"][owner]
+        dead = "case:test_loss.py::test_b_crash"
+        assert all(
+            dead not in file["observed_arcs"]
+            for shard in json.loads(artifact.read_text())["shards"]
+            for file in shard["files"].values()
         )
 
 
@@ -216,10 +239,49 @@ def test_worker_incompatible_source():
         assert info["status"] == "partial"
         assert "subject.py" in info["reason"]
         artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-        _, *workers = json.loads(artifact.read_text())["shards"]
+        parent, *workers = json.loads(artifact.read_text())["shards"]
+        assert parent["files"]["subject.py"]["possible_branches"] == [
+            [21, 22],
+            [21, 23],
+        ]
         case = "case:test_changed.py::test_change_source"
         assert any(case in w["files"]["test_changed.py"]["contexts"] for w in workers)
         assert all(
-            case not in w["files"].get("subject.py", {}).get("contexts", {})
+            case not in w["files"].get("subject.py", {}).get(field, {})
             for w in workers
+            for field in ("contexts", "observed_arcs", "observed_branches")
         )
+
+
+def test_serial_distinguishes_a_covered_line_from_a_missed_exit():
+    """
+    Keep existing line ownership and mark an untaken function exit separately.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_branch.py.txt", root / "test_λ[1].py")
+        assert run_engtest(root, "-n", "0").returncode == 0
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        coverage = json.loads(artifact.read_text())
+        assert coverage["schema_version"] == 2
+        file = coverage["shards"][0]["files"]["test_λ[1].py"]
+        owner = "case:test_λ[1].py::test_choice[0]"
+        assert file["contexts"][owner] == [6, 8, 9, 14]
+        assert file["possible_branches"] == [[5, -4], [5, 8], [8, -4], [8, 9]]
+        assert file["observed_branches"][owner] == [[5, 8], [8, 9]]
+        assert [6, 8] in file["observed_arcs"][owner]
+
+
+def test_resuming_a_generator_preserves_line_attribution():
+    """
+    Attribute a resume arc without crediting the previous row's yield line.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_generator_resume.py.txt", root / "test_resume.py")
+        assert run_engtest(root, "-n", "0", "--seed", "0").returncode == 0
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        file = json.loads(artifact.read_text())["shards"][0]["files"]["test_resume.py"]
+        first = "case:test_resume.py::test_first"
+        second = "case:test_resume.py::test_second"
+        assert file["contexts"][first] == [2, 10]
+        assert file["contexts"][second] == [3, 14]
+        assert [2, 3] in file["observed_arcs"][second]
