@@ -1,0 +1,96 @@
+"""
+Checkpoint worker observations with each returned result, before pool shutdown.
+"""
+
+import pathlib
+import re
+
+from engtest.discovery import TestCase
+from engtest.line_coverage import CoverageShard, RunCoverage, missing_case_source
+
+
+class WorkerShards:
+    def __init__(self, run: RunCoverage):
+        self.run = run
+        self.by_id: dict[str, CoverageShard] = {}
+        self.digests = {
+            name: file["sha256_at_export"]
+            for shard in run.shards
+            for name, file in shard["files"].items()
+        }
+
+    def accept(self, pid: int, test: TestCase | None, part: RunCoverage | None) -> None:
+        worker = f"worker-{pid}"
+        try:
+            shard = self._validate(worker, test, part)
+        except (
+            AttributeError,
+            LookupError,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+        ) as exc:
+            self.run.partial_reason = f"{worker}: {exc}"
+            return
+        assert part is not None
+        if worker not in self.by_id:
+            self.by_id[worker] = CoverageShard(id=worker, files={})
+            self.run.shards.append(self.by_id[worker])
+        if self.run.unavailable:
+            self.run.partial_reason, self.run.unavailable = self.run.unavailable, None
+        if part.partial_reason:
+            self.run.partial_reason = part.partial_reason
+        files = self.by_id[worker]["files"]
+        for name, file in shard["files"].items():
+            self.digests[name] = file["sha256_at_export"]
+            if name not in files:
+                files[name] = file
+                continue
+            contexts = files[name]["contexts"]
+            for owner, lines in file["contexts"].items():
+                contexts[owner] = sorted(set(contexts.get(owner, ())).union(lines))
+
+    def _validate(
+        self, worker: str, test: TestCase | None, part: RunCoverage | None
+    ) -> CoverageShard:
+        if part is None or len(part.shards) != 1 or part.unavailable:
+            raise ValueError((part and part.unavailable) or "missing coverage shard")
+        shard = part.shards[0]
+        if worker not in self.by_id and len(self.by_id) >= self.run.workers:
+            raise ValueError("unexpected worker shard")
+        if part.workers != 1 or part.roots != self.run.roots or shard["id"] != worker:
+            raise ValueError("incompatible coverage metadata")
+        if part.partial_reason is not None and not isinstance(part.partial_reason, str):
+            raise ValueError("invalid partial coverage reason")
+        allowed = {"worker-discovery", "runner"}
+        if test is not None:
+            allowed.add("case:" + test.id)
+        compatible = CoverageShard(id=worker, files={})
+        for name, file in shard["files"].items():
+            if not isinstance(name, str) or not name:
+                raise ValueError("invalid source path")
+            digest = file["sha256_at_export"]
+            if not re.fullmatch("[a-f0-9]{64}", digest):
+                raise ValueError(f"invalid source digest for {name}")
+            if self.digests.get(name, digest) != digest:
+                part.partial_reason = f"incompatible source digest for {name}"
+                continue
+            for owner, lines in file["contexts"].items():
+                if (
+                    owner not in allowed
+                    or not isinstance(lines, list)
+                    or not lines
+                    or any(type(n) is not int or n <= 0 for n in lines)
+                ):
+                    raise ValueError(f"invalid observations for {name}")
+            compatible["files"][name] = file
+        if test is not None and not part.partial_reason:
+            prior = self.by_id.get(worker)
+            part.partial_reason = missing_case_source(
+                pathlib.Path(self.run.roots[0]),
+                test,
+                compatible["files"],
+                prior_worker_files=prior["files"] if prior else {},
+            )
+        return compatible
