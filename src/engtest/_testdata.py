@@ -9,7 +9,10 @@ import datetime
 import json
 import os
 import pathlib
+import shutil
 import stat
+import tempfile
+import threading
 import tomllib
 from abc import ABC, abstractmethod
 from collections.abc import Generator
@@ -47,16 +50,43 @@ _accessed_files: ContextVar[dict[str, None] | None] = ContextVar(
 )
 
 
+@dataclasses.dataclass
+class _TemporaryDirectories:
+    cleanup: contextlib.ExitStack
+    lock: threading.Lock = dataclasses.field(default_factory=threading.Lock)
+    active: bool = True
+
+
+_temporary_directories: ContextVar[_TemporaryDirectories | None] = ContextVar(
+    "engtest_temporary_directories", default=None
+)
+
+
 @contextlib.contextmanager
 def test_data_context(module: pathlib.Path | None) -> Generator[dict[str, None]]:
     files: dict[str, None] = {}
     module_token = _active_module.set(module)
     files_token = _accessed_files.set(files)
+    directories_token = _temporary_directories.set(None)
     try:
         yield files
     finally:
+        _temporary_directories.reset(directories_token)
         _accessed_files.reset(files_token)
         _active_module.reset(module_token)
+
+
+@contextlib.contextmanager
+def temporary_data_context() -> Generator[None]:
+    with contextlib.ExitStack() as cleanup:
+        directories = _TemporaryDirectories(cleanup)
+        token = _temporary_directories.set(directories)
+        try:
+            yield
+        finally:
+            with directories.lock:
+                directories.active = False
+            _temporary_directories.reset(token)
 
 
 def record_data_file(path: pathlib.Path) -> None:
@@ -117,6 +147,30 @@ def _within_root(
     return path
 
 
+def _copy_data(
+    requested: _DataPath, source: pathlib.Path, destination: pathlib.Path
+) -> None:
+    entry = source.lstat()
+    mode = entry.st_mode
+    junction_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
+    if (
+        junction_tag is not None
+        and getattr(entry, "st_reparse_tag", None) == junction_tag
+    ):
+        raise _data_error(requested, source, "directory junctions cannot be copied")
+    if stat.S_ISDIR(mode):
+        destination.mkdir(exist_ok=True)
+        destination.chmod(0o700)
+        for child in sorted(source.iterdir()):
+            _copy_data(requested, child, destination / child.name)
+    elif stat.S_ISREG(mode):
+        record_data_file(source)
+        shutil.copyfile(source, destination)
+        destination.chmod((mode & 0o777) | stat.S_IRUSR | stat.S_IWUSR)
+    else:
+        raise _data_error(requested, source, "expected a regular file or directory")
+
+
 class _DataDirectory(ABC):
     @abstractmethod
     def _root(self, requested: _DataPath) -> pathlib.Path:
@@ -124,14 +178,17 @@ class _DataDirectory(ABC):
         Return the directory for a data request.
         """
 
+    def _resolve_path(self, name: _DataPath) -> pathlib.Path:
+        directory = self._root(name)
+        relative = _relative_path(name, directory)
+        root = _checked_root(name, directory)
+        return _within_root(name, root / relative, root)
+
     def path(self, name: _DataPath) -> pathlib.Path:
         """
         Return the absolute path of an existing test data file.
         """
-        directory = self._root(name)
-        relative = _relative_path(name, directory)
-        root = _checked_root(name, directory)
-        path = _within_root(name, root / relative, root)
+        path = self._resolve_path(name)
         try:
             mode = path.stat().st_mode
         except FileNotFoundError as exc:
@@ -316,6 +373,41 @@ class _LocalData(_DataDirectory):
     def _root(self, requested: _DataPath) -> pathlib.Path:
         return _test_file(requested).parent / "testdata"
 
+    def tempdir(self, source: _DataPath | None = None) -> pathlib.Path:
+        """
+        Create a writable directory for this Test Case, optionally copying local data.
+        """
+        directories = _temporary_directories.get()
+        if directories is None:
+            raise _no_temporary_directory_context()
+
+        with directories.lock, contextlib.ExitStack() as setup:
+            if not directories.active:
+                raise _no_temporary_directory_context()
+            base = pathlib.Path(tempfile.gettempdir()).resolve()
+            directory = pathlib.Path(
+                setup.enter_context(tempfile.TemporaryDirectory(dir=base))
+            )
+            directory.chmod(0o700)
+            if source is not None:
+                self._copy_into_tempdir(source, directory)
+            directories.cleanup.enter_context(setup.pop_all())
+            return directory
+
+    def _copy_into_tempdir(self, source: _DataPath, directory: pathlib.Path) -> None:
+        path = self._resolve_path(source)
+        if directory.is_relative_to(path):
+            raise _data_error(source, path, "temporary directory is inside the source")
+        try:
+            destination = (
+                directory if path.is_dir() else directory / pathlib.Path(source).name
+            )
+            _copy_data(source, path, destination)
+        except OSError as exc:
+            raise _data_error(
+                source, path, f"could not copy test data ({exc})"
+            ) from exc
+
     def files(self, pattern: str) -> _DataGlob:
         """
         Supply one Path argument per matching file to a param decorator.
@@ -327,6 +419,10 @@ class _LocalData(_DataDirectory):
         Supply one Case argument per matching directory to a param decorator.
         """
         return _DataGlob(pattern, "directory")
+
+
+def _no_temporary_directory_context() -> TestDataError:
+    return TestDataError("data.tempdir() requires an executing Engtest Test Case")
 
 
 data = _LocalData()

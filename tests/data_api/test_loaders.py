@@ -4,7 +4,7 @@ Exercise the public test data API using the suite's own Test Data.
 
 from pathlib import Path
 
-from engtest import Case, data, param
+from engtest import Case, TestDataError, data, param
 
 
 def test_loads_local_json_and_explicit_shared_data() -> None:
@@ -32,3 +32,18 @@ def test_loads_text_bytes_csv_and_toml() -> None:
         {"merchant": "Cafe\nAnnex", "amount": "5"},
     ]
     assert data.toml("parser.toml") == {"parser": {"strict": True, "version": 2}}
+
+
+@param("../test_loaders.py", "use a relative path")
+@param("missing.txt", "could not copy test data")
+def test_tempdir_rejects_invalid_sources(source: str, reason: str) -> None:
+    """
+    Missing and escaping paths report the requested source.
+    """
+    try:
+        data.tempdir(source)
+    except TestDataError as exc:
+        assert repr(source) in str(exc)
+        assert reason in str(exc)
+    else:
+        raise AssertionError(f"copied invalid temporary directory source {source!r}")

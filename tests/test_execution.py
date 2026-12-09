@@ -1,6 +1,8 @@
 import pathlib
 import tempfile
+from contextvars import Context, copy_context
 
+from engtest import TestDataError, data
 from engtest.discovery import Discovery, TestCase
 from engtest.execution import run_tests
 from engtest.parallel import run_parallel
@@ -48,6 +50,31 @@ def test_passing_function_has_no_failure() -> None:
     assert execution.discovery_errors == []
     assert result.id == "test_math.py::test_addition"
     assert result.failure is None
+
+
+def test_temporary_data_context_ends_with_the_case() -> None:
+    """
+    A saved context cannot reuse a case's temporary directory scope after it ends.
+    """
+    paths: list[pathlib.Path] = []
+    contexts: list[Context] = []
+
+    def create_directory() -> None:
+        paths.append(data.tempdir())
+        contexts.append(copy_context())
+
+    case = TestCase("test_project.py::test_project", create_directory)
+    (result,) = run_tests([case], seed=None).tests
+    assert result.failure is None
+    (root,) = paths
+    assert not root.exists()
+    (context,) = contexts
+    try:
+        context.run(data.tempdir)
+    except TestDataError as exc:
+        assert "requires an executing Engtest Test Case" in str(exc)
+    else:
+        raise AssertionError("the completed case still owns temporary directories")
 
 
 def test_same_seed_replays_order_with_reversed_input() -> None:

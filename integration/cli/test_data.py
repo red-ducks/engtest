@@ -4,6 +4,7 @@ Exercise test data through the installed CLI.
 
 import json
 import shutil
+from pathlib import Path
 
 from engtest import data, param
 from integration.cli_support import (
@@ -17,62 +18,84 @@ from integration.cli_support import (
 
 @param("0")
 @param("2")
+def test_tempdirs_are_removed_after_each_case(workers: str) -> None:
+    """
+    Successful and failed rows leave their original inputs and no temporary roots.
+    """
+    root = data.tempdir()
+    fixture = Path(__file__).parent / "data" / "tempdir_lifecycle.py"
+    shutil.copyfile(fixture, root / "test_project.py")
+    write(root, "testdata/nested/input.txt", "original")
+
+    result = run_engtest(root, "-n", workers)
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert "1 passed" in result.stdout and "1 failed" in result.stdout
+    assert "deliberate failure after creating temporary directories" in result.stdout
+    roots = [
+        Path(path)
+        for marker in ("roots-False.txt", "roots-True.txt")
+        for path in (root / marker).read_text(encoding="utf-8").splitlines()
+    ]
+    assert len(set(roots)) == 4
+    assert all(not path.exists() for path in roots)
+    original = root / "testdata/nested/input.txt"
+    assert original.read_text(encoding="utf-8") == "original"
+    trace_path = next(root.glob(".engtest/runs/*/f*.json"))
+    trace = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert trace["data_files"] == [str(original.resolve())]
+    assert 'assert False, "deliberate failure' in trace["traceback"]
+
+
+@param("0")
+@param("2")
 def test_only_the_failed_rows_data_paths_appear_in_its_trace(workers: str) -> None:
     """
     Serial and parallel failure traces list only the relevant inputs.
     """
-    with temporary_project() as root:
-        sample = data.path("projects/trace-isolation/tests/parser/test_parser.py")
-        shutil.copytree(sample.parents[2], root, dirs_exist_ok=True)
-        # Give invalid source a discoverable name only in the copied project.
-        raw_input = root / "tests/parser/testdata/test_raw_input.py.txt"
-        raw_input.rename(raw_input.with_suffix(""))
+    root = data.tempdir("projects/trace-isolation")
+    # Give invalid source a discoverable name only in the copied project.
+    raw_input = root / "tests/parser/testdata/test_raw_input.py.txt"
+    raw_input.rename(raw_input.with_suffix(""))
 
-        result = run_engtest(root, "-n", workers, "--seed", "9")
+    result = run_engtest(root, "-n", workers, "--seed", "9")
 
-        assert result.returncode == 1, result.stderr + result.stdout
-        assert result.stderr == ""
-        assert "data_files" not in result.stdout
-        assert "3 failed" in result.stdout
-        traces = {}
-        for path in root.glob(".engtest/runs/*/f*.json"):
-            trace = json.loads(path.read_text(encoding="utf-8"))
-            traces[trace["id"]] = trace["data_files"]
-        assert traces == {
-            "tests/parser/test_parser.py::test_parse[bad.txt]": [
-                str((root / "tests/parser/testdata/inputs/bad.txt").resolve()),
-                str((root / "tests/testdata/format.txt").resolve()),
-            ],
-            "tests/parser/test_parser.py::test_case[basic]": [
-                str(
-                    (root / "tests/parser/testdata/cases/basic/expected.txt").resolve()
-                ),
-            ],
-            "tests/parser/test_parser.py::test_other": [
-                str((root / "tests/parser/testdata/other.txt").resolve()),
-            ],
-        }
-        assert (root / "tests/parser/testdata/inputs/bad.txt").read_text() == "bad"
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert result.stderr == ""
+    assert "data_files" not in result.stdout
+    assert "3 failed" in result.stdout
+    traces = {}
+    for path in root.glob(".engtest/runs/*/f*.json"):
+        trace = json.loads(path.read_text(encoding="utf-8"))
+        traces[trace["id"]] = trace["data_files"]
+    assert traces == {
+        "tests/parser/test_parser.py::test_parse[bad.txt]": [
+            str((root / "tests/parser/testdata/inputs/bad.txt").resolve()),
+            str((root / "tests/testdata/format.txt").resolve()),
+        ],
+        "tests/parser/test_parser.py::test_case[basic]": [
+            str((root / "tests/parser/testdata/cases/basic/expected.txt").resolve()),
+        ],
+        "tests/parser/test_parser.py::test_other": [
+            str((root / "tests/parser/testdata/other.txt").resolve()),
+        ],
+    }
+    assert (root / "tests/parser/testdata/inputs/bad.txt").read_text() == "bad"
 
 
 def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
     """
     Resolve local and shared files independently of the working directory.
     """
-    with temporary_project() as root:
-        shutil.copytree(
-            data.path("projects/outside-cwd/pyproject.toml").parent,
-            root,
-            dirs_exist_ok=True,
-        )
+    root = data.tempdir("projects/outside-cwd")
 
-        result = run_engtest(root, "-n", "2", "project/tests/parser")
+    result = run_engtest(root, "-n", "2", "project/tests/parser")
 
-        assert result.returncode == 0, result.stderr + result.stdout
-        assert executed_ids(root) == [
-            "project/tests/parser/test_parser.py::test_parse[alpha.txt]",
-            "project/tests/parser/test_parser.py::test_parse[βeta.txt]",
-        ]
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert executed_ids(root) == [
+        "project/tests/parser/test_parser.py::test_parse[alpha.txt]",
+        "project/tests/parser/test_parser.py::test_parse[βeta.txt]",
+    ]
 
 
 @param("test_parse[sub/a[1].json]", "0", ["test_parse[sub/a[1].json]"])
@@ -94,21 +117,16 @@ def test_selects_exact_row_of_each_matching_function(
     """
     Exact row labels select one row per matching function in either execution mode.
     """
-    with temporary_project() as root:
-        shutil.copytree(
-            data.path("projects/row-selection/test_parser.py").parent,
-            root,
-            dirs_exist_ok=True,
-        )
-        target = f"./test_parser.py::{suffix}"
+    root = data.tempdir("projects/row-selection")
+    target = f"./test_parser.py::{suffix}"
 
-        result = run_engtest(root, "-n", workers, target)
+    result = run_engtest(root, "-n", workers, target)
 
-        assert result.returncode == 0, result.stderr + result.stdout
-        assert sorted(executed_ids(root)) == [
-            f"test_parser.py::{name}" for name in expected
-        ]
-        assert read_run(root)["target"] == target
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert sorted(executed_ids(root)) == [
+        f"test_parser.py::{name}" for name in expected
+    ]
+    assert read_run(root)["target"] == target
 
 
 @param("files", "missing/*.json", "glob matched no file entries")
