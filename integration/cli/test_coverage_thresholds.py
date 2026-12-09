@@ -5,13 +5,12 @@ Enforce project coverage thresholds through the installed command.
 import shutil
 from pathlib import Path
 
-from engtest import param
+from engtest import data, param
 from integration.cli_support import (
     FAILING_TEST,
     PASSING_TEST,
     read_run,
     run_engtest,
-    temporary_project,
     write,
 )
 
@@ -41,21 +40,21 @@ def test_line_and_branch_minimums(
     """
     Count unimported statements and a missed exit independently and compare exactly.
     """
-    with temporary_project() as root:
-        prepare_project(root)
-        configure(root, f"min_line = {line}", f"min_branch = {branch}")
+    root = data.tempdir()
+    prepare_project(root)
+    configure(root, f"min_line = {line}", f"min_branch = {branch}")
 
-        result = run_engtest(root, "-n", workers)
+    result = run_engtest(root, "-n", workers)
 
-        assert result.returncode == code, result.stderr + result.stdout
-        if message:
-            assert result.stderr.startswith(f"ERROR {message}"), result.stderr
-        else:
-            assert not result.stderr
-        run = read_run(root)
-        assert run["coverage"]["status"] == "complete"
-        assert run["coverage"]["workers"] == int(workers)
-        assert [test["status"] for test in run["tests"]] == ["passed", "passed"]
+    assert result.returncode == code, result.stderr + result.stdout
+    if message:
+        assert result.stderr.startswith(f"ERROR {message}"), result.stderr
+    else:
+        assert not result.stderr
+    run = read_run(root)
+    assert run["coverage"]["status"] == "complete"
+    assert run["coverage"]["workers"] == int(workers)
+    assert [test["status"] for test in run["tests"]] == ["passed", "passed"]
 
 
 @param('min_line = "50"', "min_line")
@@ -69,14 +68,14 @@ def test_invalid_threshold_stops_before_discovery(entry: str, setting: str) -> N
     """
     Reject invalid or misspelled settings before creating run diagnostics.
     """
-    with temporary_project() as root:
-        configure(root, entry)
-        write(root, "test_example.py", PASSING_TEST)
+    root = data.tempdir()
+    configure(root, entry)
+    write(root, "test_example.py", PASSING_TEST)
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 2 and setting in result.stderr, result.stderr
-        assert not (root / ".engtest").exists()
+    assert result.returncode == 2 and setting in result.stderr, result.stderr
+    assert not (root / ".engtest").exists()
 
 
 @param("", "min_line = 0", 2, "coverage.source")
@@ -88,14 +87,14 @@ def test_scope_and_opt_in(source: str, minimum: str, code: int, message: str) ->
     """
     Require a usable scope only when a minimum is configured, including zero.
     """
-    with temporary_project() as root:
-        write(root, "app/commented.py", "# Only a comment.")
-        write(root, "test_example.py", PASSING_TEST)
-        configure(root, minimum, source=source)
+    root = data.tempdir()
+    write(root, "app/commented.py", "# Only a comment.")
+    write(root, "test_example.py", PASSING_TEST)
+    configure(root, minimum, source=source)
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == code and message in result.stderr, result.stderr
+    assert result.returncode == code and message in result.stderr, result.stderr
 
 
 @param("min_branch = 0", 0, "")
@@ -107,15 +106,15 @@ def test_minimums_count_wholly_unimported_source(
     """
     Count reportable opportunities when no production lines or arcs were observed.
     """
-    with temporary_project() as root:
-        (root / "app").mkdir()
-        shutil.copy(FIXTURE / "production.py", root / "app")
-        write(root, "test_example.py", PASSING_TEST)
-        configure(root, setting)
+    root = data.tempdir()
+    (root / "app").mkdir()
+    shutil.copy(FIXTURE / "production.py", root / "app")
+    write(root, "test_example.py", PASSING_TEST)
+    configure(root, setting)
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == code and message in result.stderr, result.stderr
+    assert result.returncode == code and message in result.stderr, result.stderr
 
 
 @param(["test_production.py::test_finish"], None, 2, "run without a Target")
@@ -127,17 +126,17 @@ def test_threshold_requires_a_successful_full_run(
     """
     Keep prior outcomes and reject coverage from a selected or unsuccessful run.
     """
-    with temporary_project() as root:
-        prepare_project(root)
-        if replacement is not None:
-            write(root, "test_production.py", replacement)
-        configure(root, "min_line = 0")
+    root = data.tempdir()
+    prepare_project(root)
+    if replacement is not None:
+        write(root, "test_production.py", replacement)
+    configure(root, "min_line = 0")
 
-        result = run_engtest(root, *args)
+    result = run_engtest(root, *args)
 
-        assert result.returncode == code, result.stderr + result.stdout
-        assert f"Coverage thresholds could not be evaluated: {reason}" in result.stderr
-        assert read_run(root)["target"] == (args[0] if args else None)
+    assert result.returncode == code, result.stderr + result.stdout
+    assert f"Coverage thresholds could not be evaluated: {reason}" in result.stderr
+    assert read_run(root)["target"] == (args[0] if args else None)
 
 
 @param("test_trace.py.txt", ["-n", "0"], "uncollected")
@@ -148,32 +147,32 @@ def test_gate_rejects_incomplete_observations(
     """
     Reject missing coverage from a lost serial tracer or an exited worker.
     """
-    with temporary_project() as root:
-        (root / "app").mkdir()
-        coverage_fixtures = FIXTURE.parent / "coverage"
-        shutil.copy(coverage_fixtures / fixture, root / "test_incomplete.py")
-        shutil.copy(coverage_fixtures / "subject.py", root)
-        shutil.copy(FIXTURE / "production.py", root / "app")
-        configure(root, "min_branch = 0")
+    root = data.tempdir()
+    (root / "app").mkdir()
+    coverage_fixtures = FIXTURE.parent / "coverage"
+    shutil.copy(coverage_fixtures / fixture, root / "test_incomplete.py")
+    shutil.copy(coverage_fixtures / "subject.py", root)
+    shutil.copy(FIXTURE / "production.py", root / "app")
+    configure(root, "min_branch = 0")
 
-        result = run_engtest(root, *args)
+    result = run_engtest(root, *args)
 
-        assert result.returncode == 2, result.stderr + result.stdout
-        assert "Coverage thresholds could not be evaluated" in result.stderr
-        assert read_run(root)["coverage"]["status"] == status
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert "Coverage thresholds could not be evaluated" in result.stderr
+    assert read_run(root)["coverage"]["status"] == status
 
 
 def test_changed_unimported_source_prevents_evaluation() -> None:
     """
     Reject a changed denominator even when coverage observations are complete.
     """
-    with temporary_project() as root:
-        prepare_project(root)
-        shutil.copy(FIXTURE / "test_edit.py.txt", root / "test_edit.py")
-        configure(root, "min_line = 0")
+    root = data.tempdir()
+    prepare_project(root)
+    shutil.copy(FIXTURE / "test_edit.py.txt", root / "test_edit.py")
+    configure(root, "min_line = 0")
 
-        result = run_engtest(root, "-n", "0")
+    result = run_engtest(root, "-n", "0")
 
-        assert result.returncode == 2, result.stderr + result.stdout
-        assert "production source scope changed during the run" in result.stderr
-        assert read_run(root)["coverage"]["status"] == "complete"
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert "production source scope changed during the run" in result.stderr
+    assert read_run(root)["coverage"]["status"] == "complete"
