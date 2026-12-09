@@ -1,0 +1,9 @@
+from coverage import Coverage
+
+
+def test_nested():
+    """
+    Leave another collector active during a failing test.
+    """
+    Coverage(data_file=None).start()
+    assert False, "nested test failed"

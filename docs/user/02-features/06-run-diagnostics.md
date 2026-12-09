@@ -10,6 +10,8 @@ directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
 - `run.json` records the Target, Seed, worker setting, Python version, Test
   Case order, replay arguments, and captured discovery output. The Seed is
   `null` when shuffling is disabled.
+- `coverage.json` records lines by file and Test ID on serial runs. See
+  [Inspect per-test line coverage](08-line-coverage.md) for the status and queries.
 - `f*.json` files contain failed Test Case details, captured output, the
   traceback, structured exception frames, and `data_files`. This field lists
   the absolute paths resolved by the test data API during the Test Case,
@@ -18,7 +20,8 @@ directory. Saved diagnostics live in a unique directory under `.engtest/runs/`.
   available.
 
 The manifest lists the Test Cases that ran. It stores captured stdout and
-stderr for passing tests and filenames for traces in the same directory.
+stderr and Test Data paths for passing tests, and filenames for traces in
+the same directory.
 
 Traces can contain local variable representations and captured text. Add
 `.engtest/` to your project's Git ignore rules and review traces before

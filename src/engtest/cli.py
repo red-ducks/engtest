@@ -14,6 +14,7 @@ from engtest.configuration import WorkerCount, load_configuration
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import discover
 from engtest.execution import RunResult, run_tests
+from engtest.line_coverage import SerialCollector
 from engtest.module_loading import prepend_import_path
 from engtest.parallel import run_parallel, worker_count
 from engtest.reporting import report
@@ -71,15 +72,21 @@ def main() -> ExitCode:
     seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
+    collector = SerialCollector(root, args.target)
     with prepend_import_path(root):
-        with capture_output() as discovery_output:
-            discovery = discover(root, args.target)
-        count = worker_count(config.workers, len(discovery.tests))
+        with collector.collect():
+            with capture_output() as discovery_output:
+                discovery = discover(root, args.target)
+            count = worker_count(config.workers, len(discovery.tests))
+            collector.switch("runner")
+            if count <= 1:
+                execution = run_tests(discovery.tests, seed, collector.case)
         if count > 1:
             execution = run_parallel(root, args.target, discovery, seed, count)
-        else:
-            execution = run_tests(discovery.tests, seed)
 
+    coverage = collector.result(count, discovery.tests)
+    if count <= 1 and coverage.unavailable:
+        print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
     run = RunResult(
         root,
         args.target,
@@ -92,7 +99,7 @@ def main() -> ExitCode:
     )
     exit_code = _exit_code(run)
     try:
-        paths = write_diagnostics(run)
+        paths = write_diagnostics(run, coverage)
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:

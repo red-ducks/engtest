@@ -12,6 +12,7 @@ import tempfile
 
 from engtest.execution import RunResult, TestResult
 from engtest.failures import AssertionDetails, Failure
+from engtest.line_coverage import RunCoverage
 
 
 @dataclasses.dataclass(frozen=True)
@@ -20,7 +21,7 @@ class TracePaths:
     discovery_errors: dict[int, str] = dataclasses.field(default_factory=dict)
 
 
-def write_diagnostics(run: RunResult) -> TracePaths:
+def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
     """
     Write a run manifest and individual traces. Use a unique directory so each
     reported path continues to identify the same failure.
@@ -38,6 +39,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
         }
         if result.failure is None:
             record.update(dataclasses.asdict(result.output))
+            record["data_files"] = result.data_files
         else:
             trace = directory / f"f{len(paths.tests) + 1:03}.json"
             _write_failed_test_trace(trace, record, result, result.failure)
@@ -64,10 +66,37 @@ def write_diagnostics(run: RunResult) -> TracePaths:
         paths.discovery_errors[index] = trace.relative_to(run.root).as_posix()
         errors.append(record)
 
+    coverage_info: dict[str, object] = {"workers": coverage.workers}
+    if coverage.unavailable is not None:
+        coverage_info.update(status="uncollected", reason=coverage.unavailable)
+    else:
+        if coverage.partial_reason:
+            coverage_info["reason"] = coverage.partial_reason
+        partial = (
+            bool(coverage.partial_reason)
+            or not run.tests
+            or bool(errors)
+            or any(result.failure for result in run.tests)
+        )
+        coverage_info.update(
+            status="partial" if partial else "complete", path="coverage.json"
+        )
+        _write_json(
+            directory / "coverage.json",
+            {
+                "schema_version": 1,
+                "mode": "lines",
+                "run": "run.json",
+                "scope": "process-main-thread",
+                "roots": coverage.roots,
+                "shards": coverage.shards,
+            },
+        )
     _write_json(
-        directory / "run.json",
+        directory / "run.json.tmp",
         {
             "schema_version": 1,
+            "coverage": coverage_info,
             "cwd": str(run.root),
             "target": run.target,
             "seed": run.seed,
@@ -83,6 +112,7 @@ def write_diagnostics(run: RunResult) -> TracePaths:
             "discovery_output": dataclasses.asdict(run.discovery_output),
         },
     )
+    (directory / "run.json.tmp").replace(directory / "run.json")
     return paths
 
 
