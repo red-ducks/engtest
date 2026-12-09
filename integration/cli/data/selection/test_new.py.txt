@@ -1,0 +1,2 @@
+def test_new():
+    assert 3 * 3 == 9

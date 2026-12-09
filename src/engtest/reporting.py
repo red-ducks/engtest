@@ -22,7 +22,11 @@ def report(run: RunResult, paths: TracePaths) -> None:
     """
     Print the run summary and actionable failure details.
     """
+    _report_selection(run)
     if not run.tests and not run.discovery_errors:
+        if run.selection is not None and run.selection.mode == "selected":
+            print(f"No affected Test Cases ({run.selection.skipped} skipped)")
+            return
         selection = f" for {_one_line(run.target)}" if run.target else ""
         print(f"No tests found{selection}")
         return
@@ -46,6 +50,18 @@ def report(run: RunResult, paths: TracePaths) -> None:
     for index, error in enumerate(run.discovery_errors):
         trace = paths.discovery_errors.get(index)
         print("\n".join(_discovery_error(run.root, error, trace)), file=sys.stderr)
+
+
+def _report_selection(run: RunResult) -> None:
+    selection = run.selection
+    if selection is None:
+        return
+    if selection.mode == "full" and (run.replay_all or (run.root / ".git").exists()):
+        print(f"Running full suite ({_one_line(selection.reason)})")
+    elif selection.mode == "selected" and run.tests:
+        print(
+            f"Selected {len(selection.included)} Test Cases, skipped {selection.skipped}"
+        )
 
 
 def _failure_header(run: RunResult, failed: int) -> list[str]:

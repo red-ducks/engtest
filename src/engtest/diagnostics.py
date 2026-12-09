@@ -67,13 +67,17 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
         errors.append(record)
 
     coverage_info: dict[str, object] = {"workers": coverage.workers}
+    selected = run.selection is not None and run.selection.mode == "selected"
     if coverage.unavailable is not None:
         coverage_info.update(status="uncollected", reason=coverage.unavailable)
     else:
         if coverage.partial_reason:
             coverage_info["reason"] = coverage.partial_reason
+        elif selected:
+            coverage_info["reason"] = "affected Test Cases only"
         partial = (
             bool(coverage.partial_reason)
+            or selected
             or not run.tests
             or bool(errors)
             or any(result.failure for result in run.tests)
@@ -81,7 +85,10 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
         coverage_info.update(
             status="partial" if partial else "complete", path="coverage.json"
         )
-        _write_json(directory / "coverage.json", branch_artifact(coverage))
+        artifact = branch_artifact(coverage)
+        if run.selection is not None:
+            artifact["test_scope"] = run.selection.mode
+        _write_json(directory / "coverage.json", artifact)
     _write_json(
         directory / "run.json.tmp",
         {
@@ -89,6 +96,7 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
             "coverage": coverage_info,
             "cwd": str(run.root),
             "target": run.target,
+            "selection": dataclasses.asdict(run.selection) if run.selection else None,
             "seed": run.seed,
             "workers": run.workers if run.workers is not None else "auto",
             "duration": run.duration,
