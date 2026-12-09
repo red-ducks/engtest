@@ -1,0 +1,200 @@
+"""
+Build and store coverage evidence from a successful full run.
+"""
+
+import hashlib
+import importlib.metadata
+import json
+import os
+import pathlib
+import sys
+import tempfile
+from collections import defaultdict
+from typing import TYPE_CHECKING, TypedDict, cast
+
+from engtest.coverage_artifact import RunCoverage, source_label
+from engtest.discovery_signature import DiscoverySignature, discovery_signature
+from engtest.git_snapshot import GitSnapshot
+
+if TYPE_CHECKING:
+    from engtest.configuration import WorkerCount
+    from engtest.discovery import TestCase
+    from engtest.execution import TestResult
+
+
+class Baseline(TypedDict):
+    version: int
+    environment: str
+    files: GitSnapshot
+    cases: dict[str, list[str]]
+    discovery: dict[str, DiscoverySignature]
+
+
+BASELINE_VERSION = 1
+
+
+def environment_signature(workers: "WorkerCount | None") -> str:
+    """
+    Fingerprint the interpreter, imports, and process settings without storing secrets.
+    """
+    packages = sorted(
+        (dist.name or "", dist.version) for dist in importlib.metadata.distributions()
+    )
+    settings = {
+        "python": [sys.version, sys.executable, sys.platform, sys.path],
+        "packages": packages,
+        "workers": workers if workers is not None else "auto",
+        "environment": dict(os.environ),
+    }
+    return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
+
+
+def build_baseline(
+    root: pathlib.Path,
+    files: GitSnapshot,
+    environment: str,
+    cases: list["TestCase"],
+    results: list["TestResult"],
+    coverage: RunCoverage,
+) -> Baseline | None:
+    """
+    Keep only usable observations from a complete result and stable source bytes.
+    """
+    expected = {case.id for case in cases}
+    if (
+        coverage.unavailable
+        or coverage.partial_reason
+        or not coverage.shards
+        or not expected
+        or len(cases) != len(results)
+        or expected != {result.id for result in results}
+        or any(result.failure for result in results)
+    ):
+        return None
+
+    hits: dict[str, set[str]] = defaultdict(set)
+    discovery: dict[str, set[int]] = defaultdict(set)
+    for shard in coverage.shards:
+        for path, file in shard["files"].items():
+            if path in files and files[path]["digest"] != file["sha256_at_export"]:
+                return None
+            for owner in file["observed_arcs"].keys() | file["contexts"].keys():
+                if owner.startswith("case:"):
+                    hits[owner.removeprefix("case:")].add(path)
+                elif owner in {"discovery", "worker-discovery"}:
+                    discovery[path].update(file["contexts"].get(owner, ()))
+
+    case_paths: dict[str, list[str]] = {}
+    test_paths = set()
+    results_by_id = {result.id: result for result in results}
+    for case in cases:
+        assert case.path is not None
+        own = source_label(root, case.path.resolve())
+        test_paths.add(own)
+        paths = hits[case.id] | {
+            source_label(root, pathlib.Path(path))
+            for path in results_by_id[case.id].data_files
+        }
+        # An ignored or external dependency makes its case uncertain.
+        if own in hits[case.id] and all(
+            path in files and files[path]["digest"] for path in paths
+        ):
+            case_paths[case.id] = sorted(paths)
+
+    signatures = {}
+    observed = set(discovery).union(*hits.values())
+    for path in observed:
+        if path not in files or not files[path]["digest"]:
+            continue
+        try:
+            source = (root / path).read_bytes()
+            if hashlib.sha256(source).hexdigest() != files[path]["digest"]:
+                return None
+            signatures[path] = discovery_signature(
+                source, discovery.get(path), test_file=path in test_paths
+            )
+        except (OSError, SyntaxError, ValueError, RecursionError):
+            return None
+
+    return {
+        "version": BASELINE_VERSION,
+        "environment": environment,
+        "files": files,
+        "cases": case_paths,
+        "discovery": signatures,
+    }
+
+
+def load_baseline(root: pathlib.Path) -> Baseline:
+    """
+    Read a compatible baseline or raise an error that explains a full fallback.
+    """
+    try:
+        payload = json.loads(_path(root).read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ValueError("no full-run baseline") from exc
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError("unreadable full-run baseline") from exc
+    if not _valid_baseline(payload):
+        raise ValueError("invalid or incompatible full-run baseline")
+    return cast(Baseline, payload)
+
+
+def save_baseline(root: pathlib.Path, baseline: Baseline | None) -> None:
+    """
+    Atomically publish full-run evidence, or discard it after an unusable full run.
+    """
+    path = _path(root)
+    if baseline is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as directory:
+        temporary = pathlib.Path(directory) / path.name
+        with temporary.open("w", encoding="utf-8") as file:
+            json.dump(baseline, file, sort_keys=True)
+        temporary.replace(path)
+
+
+def _path(root: pathlib.Path) -> pathlib.Path:
+    return root / ".engtest" / "selection-baseline.json"
+
+
+def _valid_baseline(data: object) -> bool:
+    if not isinstance(data, dict) or data.get("version") != BASELINE_VERSION:
+        return False
+    files, cases, discovery = (data.get(key) for key in ("files", "cases", "discovery"))
+    return (
+        isinstance(data.get("environment"), str)
+        and isinstance(files, dict)
+        and isinstance(cases, dict)
+        and isinstance(discovery, dict)
+        and all(
+            isinstance(state, dict)
+            and {"digest", "index", "executable"} <= state.keys()
+            and (state["digest"] is None or isinstance(state["digest"], str))
+            and (state["index"] is None or isinstance(state["index"], str))
+            and type(state["executable"]) is bool
+            for state in files.values()
+        )
+        and all(
+            _strings(paths) and all(path in files for path in paths)
+            for paths in cases.values()
+        )
+        and all(
+            path in files
+            and isinstance(signature, dict)
+            and isinstance(signature.get("digest"), str)
+            and _strings(signature.get("cold_functions"))
+            and "observed_tests" in signature
+            and (
+                signature["observed_tests"] is None
+                or _strings(signature["observed_tests"])
+            )
+            for path, signature in discovery.items()
+        )
+    )
+
+
+def _strings(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
