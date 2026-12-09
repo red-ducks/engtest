@@ -246,6 +246,17 @@ class _SharedData(_DataDirectory):
         )
 
 
+def _row_label_root(root: pathlib.Path, pattern: pathlib.Path) -> pathlib.Path:
+    """
+    Return the data root extended by the pattern's leading literal directories.
+    """
+    for part in pattern.parent.parts:
+        if any(char in part for char in "*?["):
+            break
+        root /= part
+    return root
+
+
 @dataclasses.dataclass(frozen=True)
 class _DataGlob:
     pattern: str
@@ -261,12 +272,6 @@ class _DataGlob:
                 self.pattern, location, "expected a nonempty glob pattern"
             )
 
-        prefix = root
-        for part in pattern.parts[:-1]:
-            if any(char in part for char in "*?["):
-                break
-            prefix /= part
-
         glob_pattern = self.pattern
         if pattern.name == "**":
             # Make terminal ** match descendants on every supported Python version.
@@ -280,6 +285,7 @@ class _DataGlob:
                 self.pattern, location, f"could not expand glob ({exc})"
             ) from exc
 
+        label_root = _row_label_root(root, pattern)
         entries = []
         wrong_type = None
         is_expected_type = stat.S_ISDIR if self.kind == "directory" else stat.S_ISREG
@@ -290,7 +296,7 @@ class _DataGlob:
             except OSError as exc:
                 raise _data_error(self.pattern, path, str(exc)) from exc
             if is_expected_type(mode):
-                entries.append((match.relative_to(prefix).as_posix(), path))
+                entries.append((match.relative_to(label_root).as_posix(), path))
             elif wrong_type is None:
                 wrong_type = path
         if entries:
