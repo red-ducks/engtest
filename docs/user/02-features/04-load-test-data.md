@@ -108,4 +108,26 @@ The loaders open files for reading. On failure, the saved trace under
 `data_files`. This includes a file supplied by `data.files()` and
 files resolved through a loader during the test.
 
+## Work in a temporary directory
+
+```python
+from engtest import data
+
+
+def test_project():
+    root = data.tempdir("projects/sample")
+    config = root / "config.toml"
+    config.write_text("enabled = true\n", encoding="utf-8")
+    assert config.is_file()
+```
+
+Each call returns a fresh, writable `Path`. Use `data.tempdir()` for an
+empty directory. A source is relative to the local `testdata/` directory.
+A file keeps its name. A directory's contents go directly into the new
+root. Entries inside a copied tree must be regular files or directories.
+Failure traces list the original files.
+
+Call `data.tempdir()` while a Test Case is running. Engtest removes every
+directory it created for that case when the case ends, even on failure.
+
 [Inspect run diagnostics](06-run-diagnostics.md)

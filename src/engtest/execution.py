@@ -9,7 +9,11 @@ import pathlib
 import random
 import time
 
-from engtest._testdata import record_data_file, test_data_context
+from engtest._testdata import (
+    record_data_file,
+    temporary_data_context,
+    test_data_context,
+)
 from engtest.capture import CapturedOutput, capture_output
 from engtest.configuration import WorkerCount
 from engtest.discovery import DiscoveryError, TestCase
@@ -112,16 +116,26 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
             record_data_file(test.data_file)
         start = time.perf_counter()
         try:
-            with case_context(test.id) if case_context else contextlib.nullcontext():
-                test.function()
-        except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
+            with temporary_data_context():
+                try:
+                    with (
+                        case_context(test.id)
+                        if case_context
+                        else contextlib.nullcontext()
+                    ):
+                        test.function()
+                except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
+                    duration = time.perf_counter() - start
+                    trace = snapshot_exception(exc)
+                    assertion = describe_assertion(exc, trace)
+                    call_site = find_call_site(exc, test.function)
+                    failure = Failure.from_traceback(trace)
+                else:
+                    duration = time.perf_counter() - start
+        except OSError as exc:
             duration = time.perf_counter() - start
-            trace = snapshot_exception(exc)
-            assertion = describe_assertion(exc, trace)
-            call_site = find_call_site(exc, test.function)
-            failure = Failure.from_traceback(trace)
-        else:
-            duration = time.perf_counter() - start
+            if failure is None:
+                failure = Failure.from_traceback(snapshot_exception(exc))
     return TestResult(
         test.id, duration, failure, output, assertion, call_site, tuple(data_files)
     )
