@@ -5,11 +5,13 @@ Discover CLI tests from the working directory or a selected directory.
 import json
 import pathlib
 import re
+import shutil
 
 from engtest import param
 from integration.cli_support import (
     PASSING_TEST,
     executed_ids,
+    read_run,
     run_engtest,
     temporary_project,
     write,
@@ -150,4 +152,29 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
             "ImportError",
             "SyntaxError",
             "SystemExit",
+        }
+
+
+def test_parallel_run_combines_initial_and_worker_discovery_errors() -> None:
+    """
+    Report one worker import error for two assigned cases alongside completed tests.
+    """
+    fixture = pathlib.Path(__file__).parent / "data" / "worker-discovery"
+    with temporary_project() as root:
+        for source in fixture.glob("*.py.txt"):
+            shutil.copyfile(source, root / source.stem)
+
+        result = run_engtest(root, "-n", "2", "--seed", "9")
+
+        assert result.returncode == 2, result.stderr + result.stdout
+        assert "1 passed, 1 failed, 2 discovery errors" in result.stdout
+        assert "ImportError: worker cannot load this file" in result.stderr
+        manifest = read_run(root)
+        assert [error["path"] for error in manifest["discovery_errors"]] == [
+            "test_completed.py::test_unsupported",
+            "test_worker.py",
+        ]
+        assert {test["id"]: test["status"] for test in manifest["tests"]} == {
+            "test_completed.py::test_passes": "passed",
+            "test_completed.py::test_fails": "failed",
         }

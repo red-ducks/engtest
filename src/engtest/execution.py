@@ -37,6 +37,16 @@ class TestResult:
 
 
 @dataclasses.dataclass(frozen=True)
+class ExecutionResult:
+    """
+    Completed test results and discovery errors encountered during execution.
+    """
+
+    tests: list[TestResult]
+    discovery_errors: list[DiscoveryError]
+
+
+@dataclasses.dataclass(frozen=True)
 class RunResult:
     root: pathlib.Path
     target: str | None
@@ -61,11 +71,11 @@ class RunResult:
 
 def run_tests(
     tests: collections.abc.Iterable[TestCase], seed: int | None
-) -> list[TestResult]:
+) -> ExecutionResult:
     """
     Run the tests serially and return results in execution order.
     """
-    return [run_test(test) for test in order_tests(tests, seed)]
+    return ExecutionResult([run_test(test) for test in order_tests(tests, seed)], [])
 
 
 def order_tests(
