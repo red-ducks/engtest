@@ -9,6 +9,7 @@ import importlib.util
 import os
 import pathlib
 import sys
+import tempfile
 import types
 
 
@@ -26,6 +27,20 @@ def prepend_import_path(
         yield
     finally:
         sys.path[:] = original_path
+
+
+@contextlib.contextmanager
+def fresh_import_cache() -> collections.abc.Generator[None]:
+    """
+    Isolate imports from timestamp bytecode left by earlier runs.
+    """
+    original = sys.pycache_prefix
+    with tempfile.TemporaryDirectory() as directory:
+        sys.pycache_prefix = directory
+        try:
+            yield
+        finally:
+            sys.pycache_prefix = original
 
 
 def load_test_module(path: pathlib.Path) -> types.ModuleType:

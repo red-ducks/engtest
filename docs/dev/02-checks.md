@@ -5,7 +5,7 @@ title: Run the checks
 Run these commands from the repository root.
 
 ```sh
-uv run --locked engtest
+uv run --locked engtest --all
 uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked ty check

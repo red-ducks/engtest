@@ -1,0 +1,5 @@
+VALUE = 12
+
+
+def current_value():
+    return VALUE

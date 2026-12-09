@@ -1,0 +1,7 @@
+import subject
+
+subject.VALUE = 0
+
+
+def test_new():
+    assert True

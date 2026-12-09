@@ -26,6 +26,10 @@ but worker timing can vary. To replay with a fixed execution order, use the
 same Seed with `-n 0`. In `Replay argv`, the first item is the command. Pass
 each remaining item as a separate argument.
 
+To replay an automatic selection, keep the same checkout contents and
+Full Run Baseline. To replay an individual failure, pass its Test ID as a
+Target.
+
 For simple equality assertions, engtest shows operands when it can recover
 them from source literals or bound names. When both values are dictionaries,
 lists, or sets of the same built-in type, the report can also show a Structural

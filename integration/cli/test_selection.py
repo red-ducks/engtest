@@ -5,6 +5,7 @@ Select affected Test Cases through the installed command.
 import json
 import os
 import pathlib
+import py_compile
 import shutil
 import subprocess
 from typing import Any
@@ -77,6 +78,159 @@ def test_explicit_target_and_all_bypass_affected_selection() -> None:
     assert "no affected" in unchanged.stdout.lower()
     assert _ids(unchanged_run) == set()
     assert unchanged_run["selection"]["mode"] == "selected"
+
+
+def test_empty_discovery_retains_the_no_tests_exit() -> None:
+    """
+    A Git checkout with no collected Test Cases still returns exit code 5.
+    """
+    root = _git_project()
+    (root / "test_rows.py").unlink()
+    (root / "test_other.py").unlink()
+
+    result, run = _run(root)
+
+    assert result.returncode == 5, result.stderr + result.stdout
+    assert "No tests found" in result.stdout
+    assert _ids(run) == set()
+
+
+def test_a_new_case_in_an_edited_test_file_keeps_selection_local() -> None:
+    """
+    An ordinary declaration runs with its file's cases and skips other files.
+    """
+    root = _git_project()
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+    declaration = (DATA / "test_new.py.txt").read_text(encoding="utf-8")
+    with (root / "test_other.py").open("a", encoding="utf-8") as file:
+        file.write("\n\n" + declaration)
+
+    result, run = _run(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(run) == {UNRELATED_TEST, "test_other.py::test_new"}
+    assert run["selection"]["mode"] == "selected"
+
+
+@param("missing")
+@param("malformed")
+def test_unusable_baseline_runs_the_full_suite(problem: str) -> None:
+    """
+    A missing or malformed baseline triggers a full run after a source edit.
+    """
+    root = _git_project()
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+    _copy(root, "changed_subject.py.txt", "subject.py")
+    baseline = root / BASELINE
+    if problem == "missing":
+        baseline.unlink()
+    else:
+        baseline.write_text("{", encoding="utf-8")
+
+    result, run = _run(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(run) == INITIAL_TESTS
+    assert run["selection"]["mode"] == "full"
+    assert "baseline" in result.stdout.lower()
+
+
+def test_an_incomplete_full_run_leaves_no_trustworthy_baseline() -> None:
+    """
+    A successful full run with lost coverage cannot supply selection history.
+    """
+    root = _git_project()
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+    _copy(root, "test_trace.py.txt", "test_trace.py")
+
+    refresh, incomplete = _run(root, "--all")
+
+    assert refresh.returncode == 0, refresh.stderr + refresh.stdout
+    assert incomplete["coverage"]["status"] in {"partial", "uncollected"}
+
+    (root / "test_trace.py").unlink()
+    select, next_run = _run(root)
+
+    assert select.returncode == 0, select.stderr + select.stdout
+    assert _ids(next_run) == INITIAL_TESTS
+    assert next_run["selection"]["mode"] == "full"
+
+
+def test_a_changed_execution_environment_makes_the_baseline_stale() -> None:
+    """
+    Switching worker settings reruns all cases even in the same checkout.
+    """
+    root = _git_project()
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+
+    result, run = _run(root, workers="2")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(run) == INITIAL_TESTS
+    assert run["selection"]["mode"] == "full"
+    assert "execution environment changed" in result.stdout.lower()
+
+
+@param("changed_constant.py.txt", "subject.py")
+@param("pyproject.toml.txt", "pyproject.toml")
+def test_discovery_or_configuration_changes_widen_selection(
+    fixture: str, path: str
+) -> None:
+    """
+    Import-time Python changes and Runner configuration can affect the whole suite.
+    """
+    root = _git_project()
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+    _copy(root, fixture, path)
+
+    result, run = _run(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(run) == INITIAL_TESTS
+    assert run["selection"]["mode"] == "full"
+
+
+def test_a_new_test_file_cannot_hide_discovery_side_effects() -> None:
+    """
+    Widen when a new Test File mutates a module used by an existing case.
+    """
+    root = _git_project()
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+    _copy(root, "test_discovery_effect.py.txt", "test_discovery_effect.py")
+
+    result, run = _run(root)
+
+    assert result.returncode == 1, result.stdout
+    assert _ids(run) == INITIAL_TESTS | {"test_discovery_effect.py::test_new"}
+    assert run["selection"]["mode"] == "full"
+
+
+@param("0")
+@param("2")
+def test_a_full_run_uses_current_source_despite_stale_bytecode(workers: str) -> None:
+    """
+    A same-size source edit must reach the tests before a baseline is published.
+    """
+    root = _git_project()
+    subject = root / "subject.py"
+    timestamps = subject.stat()
+    py_compile.compile(str(subject), doraise=True)
+    first, _ = _run(root, workers=workers)
+    assert first.returncode == 0, first.stderr + first.stdout
+    _copy(root, "same_size_subject.py.txt", "subject.py")
+    os.utime(subject, ns=(timestamps.st_atime_ns, timestamps.st_mtime_ns))
+
+    result, run = _run(root, "--all", workers=workers)
+
+    assert result.returncode == 1, result.stdout
+    assert _ids(run) == INITIAL_TESTS
+    assert not (root / BASELINE).exists()
 
 
 def _git_project() -> pathlib.Path:
