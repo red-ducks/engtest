@@ -10,6 +10,7 @@ and optional row label.
 
 ```sh
 uv run engtest
+uv run engtest --all
 uv run engtest tests/unit
 uv run engtest test_math.py
 uv run engtest test_math.py::test_addition
@@ -17,10 +18,25 @@ uv run engtest 'test_math.py::test_add*'
 uv run engtest 'test_math.py::test_addition[0]'
 ```
 
-With no Target, engtest searches the working directory. Directory searches
-find `test_*.py` files recursively and skip nested hidden directories, virtual
-environments, `__pycache__`, `testdata` directories, and directory symlinks. You can select a skipped
-directory explicitly.
+With no Target, engtest discovers tests in the working directory. At the Git
+worktree root, it compares tracked and non-ignored untracked files with the
+last successful full run. This includes committed, staged, and unstaged edits,
+deleted files, and both sides of a rename. A full run can record local edits.
+
+Engtest runs Test Cases that reached changed source files, cases from edited
+Test Files, and new cases or cases with uncertain evidence. The report gives
+the selection count, and the run manifest records the reason for each included
+Test ID. Zero affected cases is a successful result.
+
+Engtest runs the full suite when history is unavailable or the change could
+affect the suite broadly. Examples include configuration and data edits, new
+modules with import-time setup, and changes to code executed during Discovery.
+Use `--all` to run the whole suite deliberately. A Target always runs the cases
+it matches.
+
+Directory searches find `test_*.py` files recursively and skip nested hidden
+directories, virtual environments, `__pycache__`, `testdata` directories,
+and directory symlinks. You can select a skipped directory explicitly.
 
 In a function pattern, `*` matches zero or more characters. Matching is
 case-sensitive. Quote Targets containing `*` so your shell passes them through.

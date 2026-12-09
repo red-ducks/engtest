@@ -8,6 +8,7 @@ import functools
 import multiprocessing
 import os
 import pathlib
+import sys
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -23,8 +24,11 @@ from engtest.worker_coverage import WorkerShards
 _collector: CoverageCollector | None = None
 
 
-def _start_worker_coverage(root: pathlib.Path, target: str | None) -> None:
+def _start_worker_coverage(
+    root: pathlib.Path, target: str | None, cache_prefix: str | None
+) -> None:
     global _collector
+    sys.pycache_prefix = cache_prefix
     _collector = CoverageCollector(root, target)
     stack = contextlib.ExitStack()
     stack.enter_context(_collector.collect("runner"))
@@ -65,7 +69,9 @@ def run_parallel(
     pool = ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
-        initializer=functools.partial(_start_worker_coverage, root, target)
+        initializer=functools.partial(
+            _start_worker_coverage, root, target, sys.pycache_prefix
+        )
         if coverage is not None
         else None,
     )

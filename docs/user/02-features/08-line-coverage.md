@@ -10,12 +10,16 @@ separate shards. Workers return observations with each completed assignment.
 Open the desired run's `run.json` under `.engtest/runs/`. Its `coverage` entry
 gives the resolved worker count and one of three statuses.
 
-- **complete** covers the observed execution of a successful selection.
+- **complete** covers the observed execution of a successful full run or
+  explicit Target.
 - **partial** retains observations from a failed, empty, or discovery-error run,
-  or when a result, source observation, or compatible worker shard is missing.
+  an automatic selection, or a run with missing observations or worker shards.
 - **uncollected** gives the reason no usable shard was available. An interrupted process may leave no published manifest.
 
 For a collected run, open the sibling file named by `coverage.path`.
+Its `test_scope` identifies a full suite, automatic selection, or explicit Target.
+Only a complete and successful full run can refresh the selection baseline at
+`.engtest/selection-baseline.json`.
 These examples use `jq` on that file, from the run directory.
 
 **Lines for one Test ID, grouped by file**

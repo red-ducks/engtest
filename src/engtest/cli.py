@@ -3,6 +3,7 @@ Command-line entry point for engtest.
 """
 
 import argparse
+import contextlib
 import dataclasses
 import enum
 import pathlib
@@ -18,7 +19,7 @@ from engtest.discovery import Discovery, discover
 from engtest.execution import RunResult, run_tests
 from engtest.git_snapshot import GitSnapshot, SnapshotError, read_git_snapshot
 from engtest.line_coverage import CoverageCollector
-from engtest.module_loading import prepend_import_path
+from engtest.module_loading import fresh_import_cache, prepend_import_path
 from engtest.parallel import run_parallel, worker_count
 from engtest.reporting import report
 from engtest.selection import Selection, select
@@ -94,7 +95,8 @@ def main() -> ExitCode:
     elif snapshot is None:
         selection = Selection("full", snapshot_error)
     collector = CoverageCollector(root, args.target)
-    with prepend_import_path(root):
+    cache = fresh_import_cache() if snapshot is not None else contextlib.nullcontext()
+    with prepend_import_path(root), cache:
         with collector.collect():
             with capture_output() as discovery_output:
                 discovery = discover(root, args.target)
@@ -175,7 +177,10 @@ def _automatic_selection(
         baseline = load_baseline(root)
     except ValueError as exc:
         return Selection("full", str(exc))
-    return select(root, snapshot, baseline, environment, discovery.tests)
+    selection = select(root, snapshot, baseline, environment, discovery.tests)
+    if selection.mode == "selected" and snapshot != _snapshot(root, None)[0]:
+        return Selection("full", "Git-visible files changed during Discovery")
+    return selection
 
 
 def _refresh_baseline(
