@@ -8,6 +8,7 @@ import dataclasses
 import pathlib
 import random
 import time
+from typing import TYPE_CHECKING
 
 from engtest._testdata import (
     record_data_file,
@@ -24,6 +25,9 @@ from engtest.failures import (
     find_call_site,
     snapshot_exception,
 )
+
+if TYPE_CHECKING:
+    from engtest.selection import Selection
 
 
 @dataclasses.dataclass(frozen=True)
@@ -61,6 +65,8 @@ class RunResult:
     discovery_errors: list[DiscoveryError]
     discovery_output: CapturedOutput
     workers: WorkerCount | None = None
+    selection: "Selection | None" = None
+    replay_all: bool = False
 
     @property
     def replay_args(self) -> list[str]:
@@ -69,6 +75,8 @@ class RunResult:
         )
         if self.workers is not None:
             args.extend(["-n", str(self.workers)])
+        if self.replay_all:
+            args.append("--all")
         if self.target is not None:
             args.extend(["--", self.target])
         return args

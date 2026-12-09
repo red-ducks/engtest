@@ -1,0 +1,11 @@
+from engtest import param
+from subject import current_value
+
+
+@param(True)
+@param(False)
+def test_value(read_subject):
+    if read_subject:
+        assert current_value() > 0
+    else:
+        assert 1 + 1 == 2

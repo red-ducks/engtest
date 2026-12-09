@@ -3,6 +3,7 @@ Command-line entry point for engtest.
 """
 
 import argparse
+import dataclasses
 import enum
 import pathlib
 import secrets
@@ -11,13 +12,22 @@ import time
 
 from engtest.capture import capture_output
 from engtest.configuration import WorkerCount, load_configuration
+from engtest.coverage_artifact import RunCoverage
 from engtest.diagnostics import TracePaths, write_diagnostics
-from engtest.discovery import discover
+from engtest.discovery import Discovery, discover
 from engtest.execution import RunResult, run_tests
+from engtest.git_snapshot import GitSnapshot, SnapshotError, read_git_snapshot
 from engtest.line_coverage import CoverageCollector
 from engtest.module_loading import prepend_import_path
 from engtest.parallel import run_parallel, worker_count
 from engtest.reporting import report
+from engtest.selection import Selection, select
+from engtest.selection_baseline import (
+    build_baseline,
+    environment_signature,
+    load_baseline,
+    save_baseline,
+)
 
 
 class ExitCode(enum.IntEnum):
@@ -41,13 +51,15 @@ def main() -> ExitCode:
     Discovery errors take precedence over test failures in the exit code.
     """
     parser = argparse.ArgumentParser(description="Run ordinary Python test functions.")
-    parser.add_argument(
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument(
         "target",
         metavar="DIR | FILE[::FUNCTION_PATTERN[ROW]]",
         nargs="?",
         help="directory to search recursively or test file with an optional "
         "function pattern using '*' and exact parameter row label",
     )
+    scope.add_argument("--all", action="store_true", help="run the full test suite")
     parser.add_argument("--seed", type=int, help="shuffle tests with this seed")
     parser.add_argument(
         "-n",
@@ -72,22 +84,44 @@ def main() -> ExitCode:
     seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
+    snapshot, snapshot_error = _snapshot(root, args.target)
+    environment = environment_signature(config.workers) if snapshot is not None else ""
+    selection = None
+    if args.target is not None:
+        selection = Selection("target", "explicit Target")
+    elif args.all:
+        selection = Selection("full", "--all")
+    elif snapshot is None:
+        selection = Selection("full", snapshot_error)
     collector = CoverageCollector(root, args.target)
     with prepend_import_path(root):
         with collector.collect():
             with capture_output() as discovery_output:
                 discovery = discover(root, args.target)
-            count = worker_count(config.workers, len(discovery.tests))
             collector.switch("runner")
+            if selection is None:
+                assert snapshot is not None
+                selection = _automatic_selection(
+                    root, discovery, snapshot, environment, collector.reason
+                )
+            assigned = discovery
+            if selection.mode == "selected":
+                assigned = dataclasses.replace(
+                    discovery,
+                    tests=[
+                        test
+                        for test in discovery.tests
+                        if test.id in selection.included
+                    ],
+                )
+            count = worker_count(config.workers, len(assigned.tests))
             if count <= 1:
-                execution = run_tests(discovery.tests, seed, collector.case)
+                execution = run_tests(assigned.tests, seed, collector.case)
         if count > 1:
             coverage = collector.result(count, [], "parent")
-            execution = run_parallel(
-                root, args.target, discovery, seed, count, coverage
-            )
+            execution = run_parallel(root, args.target, assigned, seed, count, coverage)
         else:
-            coverage = collector.result(count, discovery.tests)
+            coverage = collector.result(count, assigned.tests)
 
     if coverage.unavailable:
         print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
@@ -100,6 +134,8 @@ def main() -> ExitCode:
         discovery.errors + execution.discovery_errors,
         discovery_output,
         config.workers,
+        selection,
+        args.all or (snapshot is not None and selection.mode == "full"),
     )
     exit_code = _exit_code(run)
     try:
@@ -109,8 +145,60 @@ def main() -> ExitCode:
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
         paths = TracePaths()
+    if selection.mode == "full" and snapshot is not None:
+        _refresh_baseline(run, discovery, coverage, snapshot, environment, exit_code)
     report(run, paths)
     return exit_code
+
+
+def _snapshot(root: pathlib.Path, target: str | None) -> tuple[GitSnapshot | None, str]:
+    if target is not None:
+        return None, ""
+    try:
+        return read_git_snapshot(root), ""
+    except SnapshotError as exc:
+        return None, str(exc)
+
+
+def _automatic_selection(
+    root: pathlib.Path,
+    discovery: Discovery,
+    snapshot: GitSnapshot,
+    environment: str,
+    coverage_error: str | None,
+) -> Selection:
+    if discovery.errors or not discovery.tests:
+        return Selection("full", "Discovery did not collect a complete suite")
+    if coverage_error:
+        return Selection("full", "coverage is unavailable in the current run")
+    try:
+        baseline = load_baseline(root)
+    except ValueError as exc:
+        return Selection("full", str(exc))
+    return select(root, snapshot, baseline, environment, discovery.tests)
+
+
+def _refresh_baseline(
+    run: RunResult,
+    discovery: Discovery,
+    coverage: RunCoverage,
+    snapshot: GitSnapshot,
+    environment: str,
+    exit_code: ExitCode,
+) -> None:
+    baseline = None
+    if (
+        exit_code == ExitCode.SUCCESS
+        and snapshot == _snapshot(run.root, None)[0]
+        and environment == environment_signature(run.workers)
+    ):
+        baseline = build_baseline(
+            run.root, snapshot, environment, discovery.tests, run.tests, coverage
+        )
+    try:
+        save_baseline(run.root, baseline)
+    except OSError as exc:
+        print(f"WARNING Could not update the full-run baseline: {exc}", file=sys.stderr)
 
 
 def _parse_workers(value: str) -> WorkerCount:
@@ -130,6 +218,6 @@ def _exit_code(run: RunResult) -> ExitCode:
         return ExitCode.DISCOVERY_ERROR
     if any(result.failure is not None for result in run.tests):
         return ExitCode.TEST_FAILURE
-    if not run.tests:
+    if not run.tests and (run.selection is None or run.selection.mode != "selected"):
         return ExitCode.NO_TESTS
     return ExitCode.SUCCESS
