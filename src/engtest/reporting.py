@@ -12,7 +12,7 @@ from engtest.diagnostics import TracePaths
 from engtest.differences import Difference, SetDifference
 from engtest.discovery import DiscoveryError
 from engtest.execution import RunResult, TestResult
-from engtest.failures import Failure
+from engtest.failures import AssertionDetails, Failure
 
 _MAX_DIFF_LINES = 10
 _DIFF_PART_LENGTH = 70
@@ -93,25 +93,10 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
         location = _source_location(root, *failure.location)
         lines.append(f"  Location: {location}")
 
-    assertion = test.assertion
-    if assertion is None:
+    if test.assertion is None:
         lines.append(f"  Exception: {_exception_summary(failure)}")
     else:
-        source = " ".join(line.strip() for line in assertion.source.splitlines())
-        lines.append(f"  Assertion: {_excerpt(source)}")
-        if assertion.expected is not None and assertion.actual is not None:
-            lines.append(f"  Expected: {_excerpt(assertion.expected)}")
-            lines.append(f"  Actual: {_excerpt(assertion.actual)}")
-        if assertion.diff:
-            lines.append("  Diff:")
-            lines.extend(
-                _difference_line(diff) for diff in assertion.diff[:_MAX_DIFF_LINES]
-            )
-            omitted = len(assertion.diff) - _MAX_DIFF_LINES
-            if omitted > 0:
-                lines.append(f"    ... {omitted} more")
-        if failure.message:
-            lines.append(f"  Message: {_excerpt(failure.message)}")
+        lines.extend(_assertion_lines(test.assertion, failure.message))
 
     if test.call_site is not None:
         call_site = _source_location(root, *test.call_site)
@@ -119,6 +104,25 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
             lines.append(f"  Called from: {call_site}")
     if trace is not None:
         lines.append(f"  Trace: {trace}")
+    return lines
+
+
+def _assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
+    source = " ".join(line.strip() for line in assertion.source.splitlines())
+    lines = [f"  Assertion: {_excerpt(source)}"]
+    if assertion.expected is not None and assertion.actual is not None:
+        lines.append(f"  Expected: {_excerpt(assertion.expected)}")
+        lines.append(f"  Actual: {_excerpt(assertion.actual)}")
+    if assertion.diff:
+        lines.append("  Diff:")
+        lines.extend(
+            _difference_line(diff) for diff in assertion.diff[:_MAX_DIFF_LINES]
+        )
+        omitted = len(assertion.diff) - _MAX_DIFF_LINES
+        if omitted > 0:
+            lines.append(f"    ... {omitted} more")
+    if message:
+        lines.append(f"  Message: {_excerpt(message)}")
     return lines
 
 

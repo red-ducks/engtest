@@ -2,10 +2,16 @@
 Discover, select, and run parameter rows through the installed CLI.
 """
 
+import pathlib
+import shutil
+from typing import Any
+
+from engtest import param
 from integration.cli_support import (
     FAILING_TEST,
     PASSING_TEST,
     executed_ids,
+    read_run,
     run_engtest,
     temporary_project,
     write,
@@ -130,3 +136,58 @@ def test_cwd(mock_getcwd):
 
         assert result.returncode == 0, result.stderr + result.stdout
         assert executed_ids(root) == ["test_math.py::test_cwd[0]"]
+
+
+def _run_mixed_rows(workers: str, target: str) -> dict[str, Any]:
+    with temporary_project() as root:
+        fixture = pathlib.Path(__file__).parent / "data" / "mixed_rows.py"
+        shutil.copyfile(fixture, root / "test_rows.py")
+
+        result = run_engtest(root, "-n", workers, target)
+
+        assert result.returncode == 2, result.stderr + result.stdout
+        return read_run(root)
+
+
+@param("0")
+@param("2")
+def test_mixed_rows_report_expansion_errors_before_binding_errors(workers: str) -> None:
+    """
+    Valid siblings retain their decorator IDs when other rows fail to expand or bind.
+    """
+    function_id = "test_rows.py::test_value"
+    run = _run_mixed_rows(workers, function_id)
+
+    expansion, binding = run["discovery_errors"]
+    assert expansion["path"] == function_id
+    assert expansion["message"] == "a test data glob must be the sole argument to param"
+    assert binding["path"] == function_id + "[0]"
+    assert binding["message"].startswith("Invalid parameter row:")
+    assert sorted((test["id"], test["status"]) for test in run["tests"]) == [
+        (function_id + "[2]", "passed"),
+        (function_id + "[3]", "passed"),
+    ]
+
+
+@param("0")
+@param("2")
+def test_selecting_a_valid_row_still_reports_glob_errors(workers: str) -> None:
+    """
+    Selecting one row filters sibling binding errors while preserving declaration errors.
+    """
+    run = _run_mixed_rows(workers, "test_rows.py::test_value*[3]")
+
+    assert [(error["path"], error["message"]) for error in run["discovery_errors"]] == [
+        (
+            "test_rows.py::test_value",
+            "a test data glob must be the sole argument to param",
+        ),
+        (
+            "test_rows.py::test_value_again",
+            "a test data glob must be the sole argument to param",
+        ),
+    ]
+    assert sorted((test["id"], test["status"]) for test in run["tests"]) == [
+        ("test_rows.py::test_value[3]", "passed"),
+        ("test_rows.py::test_value_again[3]", "passed"),
+    ]

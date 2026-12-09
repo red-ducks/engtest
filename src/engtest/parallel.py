@@ -11,7 +11,7 @@ from concurrent.futures.process import BrokenProcessPool
 
 from engtest.capture import capture_output
 from engtest.configuration import WorkerCount
-from engtest.discovery import Discovery, DiscoveryError, TestCase, collect_file
+from engtest.discovery import Discovery, DiscoveryError, Target, TestCase, collect_file
 from engtest.execution import ExecutionResult, TestResult, order_tests, run_test
 
 
@@ -43,7 +43,6 @@ def run_parallel(
     Return completed test results and any discovery errors reported by workers.
     """
     ordered = order_tests(discovery.tests, seed)
-    function_target = (target or "").partition("::")[2]
     results = []
     pool = ProcessPoolExecutor(
         max_workers=workers, mp_context=multiprocessing.get_context("spawn")
@@ -56,7 +55,7 @@ def run_parallel(
                 assert test.path is not None
                 pending.append(
                     pool.submit(
-                        _run_worker_test, root, test.path, test.id, function_target
+                        _run_worker_test, root, test.path, test.id, discovery.target
                     )
                 )
         except (BrokenProcessPool, OSError) as exc:
@@ -87,9 +86,9 @@ def run_parallel(
 
 
 def _run_worker_test(
-    root: pathlib.Path, path: pathlib.Path, test_id: str, function_target: str
+    root: pathlib.Path, path: pathlib.Path, test_id: str, target: Target
 ) -> TestResult | DiscoveryError:
-    tests, errors = _collect_worker_file(root, path, function_target)
+    tests, errors = _collect_worker_file(root, path, target)
     if test_id in tests:
         return run_test(tests[test_id])
     return errors.get(test_id) or next(
@@ -100,13 +99,13 @@ def _run_worker_test(
 
 @functools.cache
 def _collect_worker_file(
-    root: pathlib.Path, path: pathlib.Path, function_target: str
+    root: pathlib.Path, path: pathlib.Path, target: Target
 ) -> tuple[dict[str, TestCase], dict[str, DiscoveryError]]:
     # Recreate functions and parameter values locally. A worker only imports
     # files containing cases it is assigned, and only once per file.
-    discovery = Discovery()
+    discovery = Discovery(target=target)
     with capture_output():
-        collect_file(root, path, discovery, function_target)
+        collect_file(root, path, discovery)
     return (
         {test.id: test for test in discovery.tests},
         {error.path: error for error in discovery.errors},

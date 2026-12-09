@@ -75,12 +75,24 @@ def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
         ]
 
 
-@param("test_parse[sub/a[1].json]")
-@param("test_case[second]")
-@param("test_explicit[1]")
-def test_selects_exactly_one_parameter_row(suffix: str) -> None:
+@param("test_parse[sub/a[1].json]", "0", ["test_parse[sub/a[1].json]"])
+@param("test_case[second]", "0", ["test_case[second]"])
+@param("test_explicit[1]", "0", ["test_explicit[1]"])
+@param(
+    "test_parse*[sub/a[1].json]",
+    "0",
+    ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
+)
+@param(
+    "test_parse*[sub/a[1].json]",
+    "2",
+    ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
+)
+def test_selects_exact_row_of_each_matching_function(
+    suffix: str, workers: str, expected: list[str]
+) -> None:
     """
-    Replay a single file, directory, or numeric parameter row.
+    Exact row labels select one row per matching function in either execution mode.
     """
     with temporary_project() as root:
         shutil.copytree(
@@ -88,12 +100,15 @@ def test_selects_exactly_one_parameter_row(suffix: str) -> None:
             root,
             dirs_exist_ok=True,
         )
-        target = f"test_parser.py::{suffix}"
+        target = f"./test_parser.py::{suffix}"
 
-        result = run_engtest(root, target)
+        result = run_engtest(root, "-n", workers, target)
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert executed_ids(root) == [target]
+        assert sorted(executed_ids(root)) == [
+            f"test_parser.py::{name}" for name in expected
+        ]
+        assert read_run(root)["target"] == target
 
 
 @param("files", "missing/*.json", "glob matched no file entries")

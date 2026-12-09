@@ -49,6 +49,33 @@ class DiscoveryError:
     location: tuple[str, int] | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class Target:
+    """
+    The parsed path, function pattern and exact row label used during collection.
+    """
+
+    path: str | None = None
+    function_pattern: str | None = None
+    row_label: str | None = None
+
+    @classmethod
+    def parse(cls, text: str | None) -> "Target | DiscoveryError":
+        if text is None:
+            return cls()
+        path, separator, function = text.partition("::")
+        pattern, row_separator, suffix = function.partition("[")
+        if (
+            not path
+            or (separator and not pattern.replace("*", "_").isidentifier())
+            or (row_separator and (len(suffix) < 2 or not suffix.endswith("]")))
+        ):
+            return DiscoveryError(
+                text, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]"
+            )
+        return cls(path, pattern or None, suffix[:-1] if row_separator else None)
+
+
 @dataclasses.dataclass
 class Discovery:
     """
@@ -59,6 +86,7 @@ class Discovery:
 
     tests: list[TestCase] = dataclasses.field(default_factory=list)
     errors: list[DiscoveryError] = dataclasses.field(default_factory=list)
+    target: Target = Target()
 
 
 def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
@@ -70,27 +98,16 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     any tests that could be collected.
     """
     root = root.absolute()
-    if target is None:
-        return _discover_directory(root, root)
-
-    path_text, separator, function_target = target.partition("::")
-    function_pattern, row_separator, row_suffix = function_target.partition("[")
-    if (
-        not path_text
-        or (separator and not function_pattern.replace("*", "_").isidentifier())
-        or (row_separator and (len(row_suffix) < 2 or not row_suffix.endswith("]")))
-    ):
-        return Discovery(
-            errors=[
-                DiscoveryError(
-                    target, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]"
-                )
-            ]
-        )
+    selection = Target.parse(target)
+    if isinstance(selection, DiscoveryError):
+        return Discovery(errors=[selection])
+    discovery = Discovery(target=selection)
+    if selection.path is None:
+        return _discover_directory(root, root, discovery)
 
     try:
-        path = root / path_text
-        is_directory = not separator and path.is_dir()
+        path = root / selection.path
+        is_directory = selection.function_pattern is None and path.is_dir()
         if is_directory and ".." in path.parts:
             # A symlink before ".." can lead to a different parent.
             path = path.resolve(strict=True)
@@ -102,27 +119,29 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
             and path.is_file()
         )
     except (OSError, RuntimeError, ValueError) as exc:
-        return Discovery(errors=[DiscoveryError(path_text, str(exc))])
+        discovery.errors.append(DiscoveryError(selection.path, str(exc)))
+        return discovery
 
     if is_directory:
-        return _discover_directory(root, path)
+        return _discover_directory(root, path, discovery)
 
     if not is_test_file:
         message = f"Expected an existing {TEST_FILE_PATTERN} file"
-        if not separator:
+        if selection.function_pattern is None:
             message += " or directory"
-        return Discovery(errors=[DiscoveryError(path_text, message)])
+        discovery.errors.append(DiscoveryError(selection.path, message))
+        return discovery
 
-    discovery = Discovery()
-    collect_file(root, path, discovery, function_target)
+    collect_file(root, path, discovery)
     return discovery
 
 
-def _discover_directory(root: pathlib.Path, directory: pathlib.Path) -> Discovery:
+def _discover_directory(
+    root: pathlib.Path, directory: pathlib.Path, discovery: Discovery
+) -> Discovery:
     """
     Collect tests under directory, using root as the base for path labels.
     """
-    discovery = Discovery()
     for path in _test_files(root, directory, discovery.errors):
         collect_file(root, path, discovery)
     return discovery
@@ -132,7 +151,6 @@ def collect_file(
     root: pathlib.Path,
     path: pathlib.Path,
     discovery: Discovery,
-    function_target: str = "",
 ) -> None:
     """
     Import one file and collect its synchronous, non-generator test functions.
@@ -151,8 +169,8 @@ def collect_file(
         )
         return
 
-    function_pattern, row_separator, row_suffix = function_target.partition("[")
-    row_label = row_suffix[:-1] if row_separator else None
+    function_pattern = discovery.target.function_pattern
+    row_label = discovery.target.row_label
     for name, function in vars(module).items():
         if not (
             isinstance(name, str)
@@ -220,43 +238,25 @@ def _collect_parameter_rows(
         )
         return
 
-    parameter_rows = []
-    for index, args in enumerate(rows):
-        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
-        if source is None:
-            parameter_rows.append((str(index), args, None))
-            continue
-        try:
-            if len(args) != 1:
-                raise TestDataError(
-                    "a test data glob must be the sole argument to param"
-                )
-            entries = source.entries(path)
-        except TestDataError as exc:
-            discovery.errors.append(
-                DiscoveryError(test_id, str(exc), location=location)
-            )
-            continue
-        for label, entry in entries:
-            if source.kind == "file":
-                parameter_rows.append((label, (entry,), entry))
-            else:
-                parameter_rows.append((label, (Case(entry),), None))
-
+    parameter_rows, expansion_errors = _expand_parameter_rows(rows, path)
+    discovery.errors.extend(
+        DiscoveryError(test_id, message, location=location)
+        for message in expansion_errors
+    )
     duplicates = {
         label
         for label, count in collections.Counter(
-            label for label, _, _ in parameter_rows
+            row.label for row in parameter_rows
         ).items()
         if count > 1
     }
     reported_duplicates: set[str] = set()
-    for label, args, data_file in parameter_rows:
-        if row_label is not None and label != row_label:
+    for row in parameter_rows:
+        if row_label is not None and row.label != row_label:
             continue
-        row_id = f"{test_id}[{label}]"
-        if label in duplicates:
-            if label not in reported_duplicates:
+        row_id = f"{test_id}[{row.label}]"
+        if row.label in duplicates:
+            if row.label not in reported_duplicates:
                 discovery.errors.append(
                     DiscoveryError(
                         row_id,
@@ -264,10 +264,10 @@ def _collect_parameter_rows(
                         location=location,
                     )
                 )
-                reported_duplicates.add(label)
+                reported_duplicates.add(row.label)
             continue
         try:
-            signature.bind(*args)
+            signature.bind(*row.args)
         except TypeError as exc:
             discovery.errors.append(
                 DiscoveryError(
@@ -276,8 +276,48 @@ def _collect_parameter_rows(
             )
         else:
             discovery.tests.append(
-                TestCase(row_id, functools.partial(function, *args), path, data_file)
+                TestCase(
+                    row_id, functools.partial(function, *row.args), path, row.data_file
+                )
             )
+
+
+@dataclasses.dataclass(frozen=True)
+class _ParameterRow:
+    label: str
+    args: tuple[object, ...]
+    data_file: pathlib.Path | None = None
+
+
+def _expand_parameter_rows(
+    rows: tuple[tuple[object, ...], ...], path: pathlib.Path
+) -> tuple[list[_ParameterRow], list[str]]:
+    """
+    Expand declarations in decorator order, retaining errors from invalid globs.
+    """
+    parameter_rows: list[_ParameterRow] = []
+    errors: list[str] = []
+    for index, args in enumerate(rows):
+        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
+        if source is None:
+            parameter_rows.append(_ParameterRow(str(index), args))
+            continue
+        try:
+            if len(args) != 1:
+                raise TestDataError(
+                    "a test data glob must be the sole argument to param"
+                )
+            entries = source.entries(path)
+        except TestDataError as exc:
+            errors.append(str(exc))
+            continue
+        for label, entry in entries:
+            if source.kind == "file":
+                parameter_rows.append(_ParameterRow(label, (entry,), entry))
+            else:
+                parameter_rows.append(_ParameterRow(label, (Case(entry),)))
+
+    return parameter_rows, errors
 
 
 def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:
