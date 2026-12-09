@@ -5,9 +5,7 @@ Create isolated projects and launch the installed command.
 import contextlib
 import dataclasses
 import json
-import os
 import pathlib
-import signal
 import subprocess
 import sys
 import tempfile
@@ -40,23 +38,6 @@ class CliResult:
 
 def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
     executable = pathlib.Path(sys.executable).with_name("engtest")
-    if os.name == "posix":
-        import sh
-
-        with open(os.devnull, "rb") as stdin:
-            command = sh.Command(str(executable))(
-                *args,
-                _cwd=str(root),
-                _in=stdin,
-                _ok_code=list(range(-signal.NSIG, 256)),
-                _return_cmd=True,
-                _timeout=10,
-                _tty_out=False,
-            )
-        return CliResult(
-            command.exit_code, command.stdout.decode(), command.stderr.decode()
-        )
-
     result = subprocess.run(
         [str(executable), *args],
         cwd=root,
