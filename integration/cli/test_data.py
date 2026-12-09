@@ -11,7 +11,6 @@ from integration.cli_support import (
     executed_ids,
     read_run,
     run_engtest,
-    temporary_project,
     write,
 )
 
@@ -135,11 +134,11 @@ def test_selects_exact_row_of_each_matching_function(
 def test_invalid_data_glob_is_a_discovery_error(
     method: str, pattern: str, reason: str
 ) -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "test_data.py",
-            f"""from engtest import data, param
+    root = data.tempdir()
+    write(
+        root,
+        "test_data.py",
+        f"""from engtest import data, param
 
 @param(data.{method}({pattern!r}))
 def test_invalid(value):
@@ -148,45 +147,43 @@ def test_invalid(value):
 def test_valid():
     pass
 """,
-        )
-        write(root, "testdata/folder/entry.json", "42")
-        write(root, "testdata/fixture.txt", "fixture")
+    )
+    write(root, "testdata/folder/entry.json", "42")
+    write(root, "testdata/fixture.txt", "fixture")
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 2, result.stderr + result.stdout
-        assert executed_ids(root) == ["test_data.py::test_valid"]
-        message = read_run(root)["discovery_errors"][0]["message"]
-        assert repr(pattern) in message
-        location = root.resolve() / "testdata" / pattern
-        assert repr(str(location)) in message
-        assert reason in message
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert executed_ids(root) == ["test_data.py::test_valid"]
+    message = read_run(root)["discovery_errors"][0]["message"]
+    assert repr(pattern) in message
+    location = root.resolve() / "testdata" / pattern
+    assert repr(str(location)) in message
+    assert reason in message
 
 
 def test_duplicate_labels_are_reported_without_running_ambiguous_cases() -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "test_data.py",
-            """from engtest import data, param
+    root = data.tempdir()
+    write(
+        root,
+        "test_data.py",
+        """from engtest import data, param
 
 @param(data.files("left/*.json"))
 @param(data.files("right/*.json"))
 def test_parse(path):
     assert path.name == "unique.json"
 """,
-        )
-        write(root, "testdata/left/repeated.json", "1")
-        write(root, "testdata/right/repeated.json", "2")
-        write(root, "testdata/right/unique.json", "3")
+    )
+    write(root, "testdata/left/repeated.json", "1")
+    write(root, "testdata/right/repeated.json", "2")
+    write(root, "testdata/right/unique.json", "3")
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 2, result.stderr + result.stdout
-        assert executed_ids(root) == ["test_data.py::test_parse[unique.json]"]
-        assert (
-            "test_parse[repeated.json]: Duplicate parameter row label" in result.stderr
-        )
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert executed_ids(root) == ["test_data.py::test_parse[unique.json]"]
+    assert "test_parse[repeated.json]: Duplicate parameter row label" in result.stderr
 
 
 @param("json", '{"broken": }')
@@ -195,28 +192,26 @@ def test_parse(path):
 def test_invalid_contents_include_data_path_and_parser_error(
     method: str, contents: str
 ) -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "test_data.py",
-            f"""from engtest import data
+    root = data.tempdir()
+    write(
+        root,
+        "test_data.py",
+        f"""from engtest import data
 
 def test_invalid():
     data.{method}("invalid.payload")
 """,
-        )
-        write(root, "testdata/invalid.payload", contents)
+    )
+    write(root, "testdata/invalid.payload", contents)
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 1, result.stderr + result.stdout
-        trace_path = next(root.glob(".engtest/runs/*/f*.json"))
-        trace = json.loads(trace_path.read_text(encoding="utf-8"))
-        assert "'invalid.payload'" in trace["traceback"]
-        assert "invalid contents" in trace["traceback"]
-        assert trace["data_files"] == [
-            str((root / "testdata/invalid.payload").resolve())
-        ]
+    assert result.returncode == 1, result.stderr + result.stdout
+    trace_path = next(root.glob(".engtest/runs/*/f*.json"))
+    trace = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert "'invalid.payload'" in trace["traceback"]
+    assert "invalid contents" in trace["traceback"]
+    assert trace["data_files"] == [str((root / "testdata/invalid.payload").resolve())]
 
 
 @param("missing-directory", "test data directory does not exist")
@@ -226,102 +221,102 @@ def test_invalid():
 def test_path_errors_include_the_requested_name_and_resolved_location(
     layout: str, reason: str
 ) -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "tests/local/test_data.py",
-            """from engtest import data
+    root = data.tempdir()
+    write(
+        root,
+        "tests/local/test_data.py",
+        """from engtest import data
 
 def test_load():
     data.path("fixture.txt")
 """,
-        )
-        directory = root / "tests/local/testdata"
-        location = directory
-        if layout == "wrong-directory":
-            write(root, "tests/local/testdata", "not a directory")
-        elif layout == "directory-as-file":
-            location = directory / "fixture.txt"
-            location.mkdir(parents=True)
-        elif layout == "shared-only":
-            directory.mkdir(parents=True)
-            write(root, "tests/testdata/fixture.txt", "shared")
-            location = directory / "fixture.txt"
+    )
+    directory = root / "tests/local/testdata"
+    location = directory
+    if layout == "wrong-directory":
+        write(root, "tests/local/testdata", "not a directory")
+    elif layout == "directory-as-file":
+        location = directory / "fixture.txt"
+        location.mkdir(parents=True)
+    elif layout == "shared-only":
+        directory.mkdir(parents=True)
+        write(root, "tests/testdata/fixture.txt", "shared")
+        location = directory / "fixture.txt"
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 1, result.stderr + result.stdout
-        trace_path = next(root.glob(".engtest/runs/*/f*.json"))
-        trace = json.loads(trace_path.read_text(encoding="utf-8"))
-        assert reason in trace["traceback"]
-        assert "'fixture.txt'" in trace["traceback"]
-        assert repr(str(location.resolve())) in trace["traceback"]
+    assert result.returncode == 1, result.stderr + result.stdout
+    trace_path = next(root.glob(".engtest/runs/*/f*.json"))
+    trace = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert reason in trace["traceback"]
+    assert "'fixture.txt'" in trace["traceback"]
+    assert repr(str(location.resolve())) in trace["traceback"]
 
 
 def test_glob_requires_the_local_data_directory() -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "tests/unit/test_data.py",
-            """from engtest import data, param
+    root = data.tempdir()
+    write(
+        root,
+        "tests/unit/test_data.py",
+        """from engtest import data, param
 
 @param(data.files("*.json"))
 def test_parse(path):
     raise AssertionError("unexpected file")
 """,
-        )
-        write(root, "tests/testdata/input.json", "{}")
+    )
+    write(root, "tests/testdata/input.json", "{}")
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 2, result.stderr + result.stdout
-        assert executed_ids(root) == []
-        message = read_run(root)["discovery_errors"][0]["message"]
-        assert "'*.json'" in message
-        assert repr(str(root.resolve() / "tests/unit/testdata")) in message
-        assert "test data directory does not exist" in message
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert executed_ids(root) == []
+    message = read_run(root)["discovery_errors"][0]["message"]
+    assert "'*.json'" in message
+    assert repr(str(root.resolve() / "tests/unit/testdata")) in message
+    assert "test data directory does not exist" in message
 
 
 def test_invalid_encoding_reports_the_data_path() -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "test_data.py",
-            """from engtest import data
+    root = data.tempdir()
+    write(
+        root,
+        "test_data.py",
+        """from engtest import data
 
 def test_load():
     data.text("fixture.txt", encoding="unknown-codec")
 """,
-        )
-        write(root, "testdata/fixture.txt", "fixture")
+    )
+    write(root, "testdata/fixture.txt", "fixture")
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 1, result.stderr + result.stdout
-        trace_path = next(root.glob(".engtest/runs/*/f*.json"))
-        trace = json.loads(trace_path.read_text(encoding="utf-8"))
-        assert "TestDataError" in trace["traceback"]
-        assert repr(str(root.resolve() / "testdata/fixture.txt")) in trace["traceback"]
-        assert "unknown encoding: unknown-codec" in trace["traceback"]
+    assert result.returncode == 1, result.stderr + result.stdout
+    trace_path = next(root.glob(".engtest/runs/*/f*.json"))
+    trace = json.loads(trace_path.read_text(encoding="utf-8"))
+    assert "TestDataError" in trace["traceback"]
+    assert repr(str(root.resolve() / "testdata/fixture.txt")) in trace["traceback"]
+    assert "unknown encoding: unknown-codec" in trace["traceback"]
 
 
 def test_relative_paths_cannot_escape_the_data_directory() -> None:
-    with temporary_project() as root:
-        write(
-            root,
-            "test_data.py",
-            """from engtest import data
+    root = data.tempdir()
+    write(
+        root,
+        "test_data.py",
+        """from engtest import data
 
 def test_load():
     data.json("../outside.json")
 """,
-        )
-        write(root, "outside.json", "{}")
-        (root / "testdata").mkdir()
+    )
+    write(root, "outside.json", "{}")
+    (root / "testdata").mkdir()
 
-        result = run_engtest(root)
+    result = run_engtest(root)
 
-        assert result.returncode == 1, result.stderr + result.stdout
-        assert "'../outside.json'" in result.stdout
-        assert repr(str(root.resolve() / "outside.json")) in result.stdout
-        assert "use a relative path within the test data directory" in result.stdout
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert "'../outside.json'" in result.stdout
+    assert repr(str(root.resolve() / "outside.json")) in result.stdout
+    assert "use a relative path within the test data directory" in result.stdout

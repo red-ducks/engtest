@@ -1,5 +1,4 @@
 import pathlib
-import tempfile
 from contextvars import Context, copy_context
 
 from engtest import TestDataError, data
@@ -134,13 +133,12 @@ def test_parallel_execution_returns_worker_discovery_errors() -> None:
     """
     An unavailable test file produces a worker error and preserves the initial discovery.
     """
-    with tempfile.TemporaryDirectory() as directory:
-        root = pathlib.Path(directory)
-        case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
+    root = data.tempdir()
+    case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
 
-        discovery = Discovery(tests=[case])
+    discovery = Discovery(tests=[case])
 
-        execution = run_parallel(root, None, discovery, seed=None, workers=2)
+    execution = run_parallel(root, None, discovery, seed=None, workers=2)
 
     assert discovery.errors == []
     assert execution.tests == []
