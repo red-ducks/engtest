@@ -1,0 +1,18 @@
+import os
+import time
+from pathlib import Path
+
+from engtest import param
+from subject import choose, resource
+
+
+@param(True)
+@param(False)
+def test_choice(first):
+    Path(str(first)).write_text(str(os.getpid()))
+    deadline = time.monotonic() + 5
+    while not Path(str(not first)).exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    with resource():
+        assert choose(first) == ("first" if first else "second")

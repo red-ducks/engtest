@@ -1,0 +1,15 @@
+from pathlib import Path
+
+from subject import choose
+
+
+def test_change_source():
+    path = Path("subject.py")
+    edited = path.with_suffix(".tmp")
+    edited.write_text(path.read_text() + "\n")
+    edited.replace(path)
+    assert choose(True)
+
+
+def test_other():
+    assert 4 == 2 + 2

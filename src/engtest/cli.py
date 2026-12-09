@@ -14,7 +14,7 @@ from engtest.configuration import WorkerCount, load_configuration
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import discover
 from engtest.execution import RunResult, run_tests
-from engtest.line_coverage import SerialCollector
+from engtest.line_coverage import LineCollector
 from engtest.module_loading import prepend_import_path
 from engtest.parallel import run_parallel, worker_count
 from engtest.reporting import report
@@ -72,7 +72,7 @@ def main() -> ExitCode:
     seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
-    collector = SerialCollector(root, args.target)
+    collector = LineCollector(root, args.target)
     with prepend_import_path(root):
         with collector.collect():
             with capture_output() as discovery_output:
@@ -82,10 +82,14 @@ def main() -> ExitCode:
             if count <= 1:
                 execution = run_tests(discovery.tests, seed, collector.case)
         if count > 1:
-            execution = run_parallel(root, args.target, discovery, seed, count)
+            coverage = collector.result(count, [], "parent")
+            execution = run_parallel(
+                root, args.target, discovery, seed, count, coverage
+            )
+        else:
+            coverage = collector.result(count, discovery.tests)
 
-    coverage = collector.result(count, discovery.tests)
-    if count <= 1 and coverage.unavailable:
+    if coverage.unavailable:
         print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
     run = RunResult(
         root,
