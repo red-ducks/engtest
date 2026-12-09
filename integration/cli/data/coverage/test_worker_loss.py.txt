@@ -1,0 +1,20 @@
+import os
+import time
+from pathlib import Path
+
+
+def test_a_return():
+    assert 2 + 2 == 4
+
+
+def test_b_crash():
+    deadline = time.monotonic() + 5
+    while not Path("release").exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    os._exit(7)
+
+
+def test_c_release():
+    # With two workers, this assignment starts after test_a_return is sent back.
+    Path("release").touch()

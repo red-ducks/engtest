@@ -13,8 +13,9 @@ The runner lives in `src/engtest`.
    present, and captures a Test Result for each invocation. For parallel runs,
    `parallel.py` dispatches Test Cases to worker processes, where each worker
    collects the files it needs and invokes the assigned cases.
-4. `line_coverage.py` measures discovery and serial Test Case calls with Coverage.py.
-   It exports engtest-owned line observations grouped by process shard.
+4. `line_coverage.py` measures Discovery and Test Case calls in the parent and workers with Coverage.py.
+   Each result carries a coverage checkpoint. `worker_coverage.py` validates
+   these checkpoints and groups the observations by worker.
 5. `diagnostics.py` writes the coverage artifact, run manifest, and JSON traces.
    `reporting.py` renders the console report from the collected results.
 

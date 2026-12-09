@@ -61,9 +61,9 @@ def test_automatic_single_case_collects_on_the_runner_thread():
         assert all(5 not in lines for lines in file["contexts"].values())
 
 
-def test_worker_execution_reports_uncollected():
+def test_worker_rediscovery_error_retains_discovery_hits():
     """
-    Use actual worker processes and publish the reason coverage is unavailable.
+    Keep worker rediscovery observations despite missing test results.
     """
     with temporary_project() as root:
         fixture = FIXTURE.parent / "worker-discovery"
@@ -72,9 +72,14 @@ def test_worker_execution_reports_uncollected():
         assert result.returncode == 2
         assert "worker cannot load this file" in result.stderr
         info = read_run(root)["coverage"]
-        assert info["workers"] == 2 and info["status"] == "uncollected"
-        assert "parallel" in info["reason"] and "path" not in info
-        assert not list(root.glob(".engtest/runs/*/coverage.json"))
+        assert info["workers"] == 2 and info["status"] == "partial"
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        parent, *workers = json.loads(artifact.read_text())["shards"]
+        assert "discovery" in parent["files"]["test_worker.py"]["contexts"]
+        assert any(
+            4 in w["files"]["test_worker.py"]["contexts"]["worker-discovery"]
+            for w in workers
+        )
 
 
 def test_lost_tracer_reports_uncollected():
@@ -146,3 +151,75 @@ def test_symlinked_test_records_its_source_scope():
             assert run_engtest(other).returncode == 0
             info = read_run(other)["coverage"]
             assert info["status"] == "partial" and "test_link.py" in info["reason"]
+
+
+def test_parallel_row_ownership():
+    """
+    Observe separate discovery and shared and distinct lines in two real workers.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_workers.py.txt", root / "test_workers.py")
+        shutil.copy(FIXTURE / "subject.py", root)
+        assert run_engtest(root, "-n", "2", "--seed", "1").returncode == 0
+        assert (root / "True").read_text() != (root / "False").read_text()
+        info = read_run(root)["coverage"]
+        assert info == {"status": "complete", "workers": 2, "path": "coverage.json"}
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        parent, *workers = json.loads(artifact.read_text())["shards"]
+        assert parent["files"]["subject.py"]["contexts"]["discovery"]
+        assert len(workers) == 2
+        expected = {
+            "worker-" + (root / "True").read_text(): ("test_choice[0]", 22),
+            "worker-" + (root / "False").read_text(): ("test_choice[1]", 23),
+        }
+        for worker in workers:
+            contexts = worker["files"]["subject.py"]["contexts"]
+            assert 3 in contexts["worker-discovery"]
+            case, branch = expected.pop(worker["id"])
+            assert {k: v for k, v in contexts.items() if k.startswith("case:")} == {
+                "case:test_workers.py::" + case: [13, 14, 15, 17, 21, branch]
+            }
+        assert not expected
+
+
+def test_worker_loss_preserves_returned_case():
+    """
+    Retain a completed sibling's result and hits after a worker exits abruptly.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_worker_loss.py.txt", root / "test_loss.py")
+        result = run_engtest(root, "-n", "2", "--seed", "5")
+        assert result.returncode == 2
+        assert "Parallel workers failed" in result.stderr
+        run = read_run(root)
+        assert run["coverage"]["status"] == "partial"
+        case = "test_loss.py::test_a_return"
+        assert run["tests"][0]["id"] == case
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        assert any(
+            shard["files"]["test_loss.py"]["contexts"].get("case:" + case) == [7]
+            for shard in json.loads(artifact.read_text())["shards"]
+        )
+
+
+def test_worker_incompatible_source():
+    """
+    Reject observations for a source whose digest differs from parent discovery.
+    """
+    with temporary_project() as root:
+        shutil.copy(FIXTURE / "test_changed.py.txt", root / "test_changed.py")
+        shutil.copy(FIXTURE / "subject.py", root)
+        assert run_engtest(root, "-n", "2").returncode == 0
+        run = read_run(root)
+        assert len(run["tests"]) == 2
+        info = run["coverage"]
+        assert info["status"] == "partial"
+        assert "subject.py" in info["reason"]
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        _, *workers = json.loads(artifact.read_text())["shards"]
+        case = "case:test_changed.py::test_change_source"
+        assert any(case in w["files"]["test_changed.py"]["contexts"] for w in workers)
+        assert all(
+            case not in w["files"].get("subject.py", {}).get("contexts", {})
+            for w in workers
+        )
