@@ -1,0 +1,14 @@
+from engtest import param
+
+
+def choose(value):
+    if (
+        value
+    ):
+        if value:
+            return True
+
+
+@param(True)
+def test_choice(value):
+    assert choose(value)
