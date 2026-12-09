@@ -220,43 +220,25 @@ def _collect_parameter_rows(
         )
         return
 
-    parameter_rows = []
-    for index, args in enumerate(rows):
-        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
-        if source is None:
-            parameter_rows.append((str(index), args, None))
-            continue
-        try:
-            if len(args) != 1:
-                raise TestDataError(
-                    "a test data glob must be the sole argument to param"
-                )
-            entries = source.entries(path)
-        except TestDataError as exc:
-            discovery.errors.append(
-                DiscoveryError(test_id, str(exc), location=location)
-            )
-            continue
-        for label, entry in entries:
-            if source.kind == "file":
-                parameter_rows.append((label, (entry,), entry))
-            else:
-                parameter_rows.append((label, (Case(entry),), None))
-
+    parameter_rows, expansion_errors = _expand_parameter_rows(rows, path)
+    discovery.errors.extend(
+        DiscoveryError(test_id, message, location=location)
+        for message in expansion_errors
+    )
     duplicates = {
         label
         for label, count in collections.Counter(
-            label for label, _, _ in parameter_rows
+            row.label for row in parameter_rows
         ).items()
         if count > 1
     }
     reported_duplicates: set[str] = set()
-    for label, args, data_file in parameter_rows:
-        if row_label is not None and label != row_label:
+    for row in parameter_rows:
+        if row_label is not None and row.label != row_label:
             continue
-        row_id = f"{test_id}[{label}]"
-        if label in duplicates:
-            if label not in reported_duplicates:
+        row_id = f"{test_id}[{row.label}]"
+        if row.label in duplicates:
+            if row.label not in reported_duplicates:
                 discovery.errors.append(
                     DiscoveryError(
                         row_id,
@@ -264,10 +246,10 @@ def _collect_parameter_rows(
                         location=location,
                     )
                 )
-                reported_duplicates.add(label)
+                reported_duplicates.add(row.label)
             continue
         try:
-            signature.bind(*args)
+            signature.bind(*row.args)
         except TypeError as exc:
             discovery.errors.append(
                 DiscoveryError(
@@ -276,8 +258,48 @@ def _collect_parameter_rows(
             )
         else:
             discovery.tests.append(
-                TestCase(row_id, functools.partial(function, *args), path, data_file)
+                TestCase(
+                    row_id, functools.partial(function, *row.args), path, row.data_file
+                )
             )
+
+
+@dataclasses.dataclass(frozen=True)
+class _ParameterRow:
+    label: str
+    args: tuple[object, ...]
+    data_file: pathlib.Path | None = None
+
+
+def _expand_parameter_rows(
+    rows: tuple[tuple[object, ...], ...], path: pathlib.Path
+) -> tuple[list[_ParameterRow], list[str]]:
+    """
+    Expand declarations in decorator order, retaining errors from invalid globs.
+    """
+    parameter_rows: list[_ParameterRow] = []
+    errors: list[str] = []
+    for index, args in enumerate(rows):
+        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
+        if source is None:
+            parameter_rows.append(_ParameterRow(str(index), args))
+            continue
+        try:
+            if len(args) != 1:
+                raise TestDataError(
+                    "a test data glob must be the sole argument to param"
+                )
+            entries = source.entries(path)
+        except TestDataError as exc:
+            errors.append(str(exc))
+            continue
+        for label, entry in entries:
+            if source.kind == "file":
+                parameter_rows.append(_ParameterRow(label, (entry,), entry))
+            else:
+                parameter_rows.append(_ParameterRow(label, (Case(entry),)))
+
+    return parameter_rows, errors
 
 
 def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:
