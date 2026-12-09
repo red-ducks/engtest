@@ -6,9 +6,9 @@ aliases:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Help was shown, all selected cases passed, or an automatic selection found zero affected cases. Test runs also require successful Discovery and saved diagnostics. |
-| 1 | At least one Test Case failed and Discovery reported no errors. |
-| 2 | A Discovery Error, invalid arguments or project configuration, Python optimization, or a diagnostics write error after an otherwise successful run. |
+| 0 | Help was shown, all selected cases passed, or an automatic selection found zero affected cases. Test runs also require successful Discovery, saved diagnostics, and any configured coverage minimums to be met. |
+| 1 | A Test Case failed without Discovery Errors, or complete coverage fell below a configured minimum. |
+| 2 | A Discovery Error, invalid arguments or project configuration, Python optimization, or a diagnostics write error or unevaluable coverage minimum after an otherwise successful run. |
 | 5 | No Test Cases were collected and Discovery reported no errors. |
 
-[Select tests](../02-features/01-select-tests.md) · [Read and replay failures](../02-features/05-read-failures.md)
+[Select tests](../02-features/01-select-tests.md) · [Read and replay failures](../02-features/05-read-failures.md) · [Enforce coverage minimums](../02-features/09-coverage-thresholds.md)

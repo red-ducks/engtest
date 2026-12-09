@@ -1,0 +1,9 @@
+from app.production import extra, finish
+
+
+def test_finish():
+    assert finish(True) == 1
+
+
+def test_extra():
+    assert extra() == 3

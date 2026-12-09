@@ -31,6 +31,7 @@ Test ID. Zero affected cases is a successful result.
 Engtest runs the full suite when history is unavailable or the change could
 affect the suite broadly. Examples include configuration and data edits, new
 modules with import-time setup, and changes to code executed during Discovery.
+Configured coverage minimums also require a full run.
 Use `--all` to run the whole suite deliberately. A Target always runs the cases
 it matches.
 

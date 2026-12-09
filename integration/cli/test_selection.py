@@ -80,6 +80,29 @@ def test_explicit_target_and_all_bypass_affected_selection() -> None:
     assert unchanged_run["selection"]["mode"] == "selected"
 
 
+def test_coverage_thresholds_run_all_cases_with_an_unchanged_baseline() -> None:
+    """
+    Configured minimums still measure full-suite coverage on a repeat run.
+    """
+    root = _git_project()
+    (root / "app").mkdir()
+    _copy(root, "subject.py.txt", "app/subject.py")
+    (root / "pyproject.toml").write_text(
+        '[tool.engtest.coverage]\nsource = "app"\nmin_line = 0\n',
+        encoding="utf-8",
+    )
+    first, _ = _run(root)
+    assert first.returncode == 0, first.stderr + first.stdout
+    assert (root / BASELINE).is_file()
+
+    result, run = _run(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert run["selection"]["mode"] == "full"
+    assert run["coverage"]["status"] == "complete"
+    assert _ids(run) == INITIAL_TESTS
+
+
 def test_empty_discovery_retains_the_no_tests_exit() -> None:
     """
     A Git checkout with no collected Test Cases still returns exit code 5.
