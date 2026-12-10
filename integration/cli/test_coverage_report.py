@@ -11,6 +11,12 @@ from integration.cli_support import FAILING_TEST, PASSING_TEST, run_engtest, wri
 FIXTURES = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
+def coverage_percentages(output: str, filename: str) -> tuple[str, str]:
+    row = next(line for line in output.splitlines() if filename in line)
+    _, _, _, lines, _, branches, _ = row.split()
+    return lines, branches
+
+
 def test_coverage_without_a_saved_run() -> None:
     """
     Explain that no coverage is available in a new project.
@@ -44,10 +50,10 @@ def test_coverage_reports_saved_line_and_branch_percentages(workers: str) -> Non
 
     assert result.returncode == 0, result.stderr
     assert "Line" in result.stdout and "Branch" in result.stdout
-    production = next(
-        line for line in result.stdout.splitlines() if "app/production.py" in line
+    assert coverage_percentages(result.stdout, "app/production.py") == (
+        "100.0%",
+        "50.0%",
     )
-    assert "100.0%" in production and "50.0%" in production, production
     assert "unimported.py" not in result.stdout
     assert set(root.glob(".engtest/runs/*/run.json")) == manifests
 
@@ -61,6 +67,7 @@ def test_coverage_uses_the_latest_run_even_when_partial() -> None:
     assert run_engtest(root, "--all").returncode == 0
     write(root, "coverage/test_newer.py", FAILING_TEST)
     assert run_engtest(root, "./coverage").returncode == 1
+    (root / ".engtest/runs/run-unpublished/run.json").mkdir(parents=True)
 
     result = run_engtest(root, "coverage")
 
@@ -85,11 +92,7 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     result = run_engtest(root, "coverage")
 
     assert result.returncode == 0, result.stderr
-    production = next(
-        line for line in result.stdout.splitlines() if "app/production.py" in line
-    )
-    assert "-" in production and "50.0%" in production, production
-    assert "100.0%" not in production
+    assert coverage_percentages(result.stdout, "app/production.py") == ("-", "50.0%")
 
 
 def test_coverage_reads_line_only_runs() -> None:
@@ -107,5 +110,4 @@ def test_coverage_reads_line_only_runs() -> None:
     result = run_engtest(root, "coverage")
 
     assert result.returncode == 0, result.stderr
-    source = next(line for line in result.stdout.splitlines() if "source.py" in line)
-    assert "50.0%" in source and "-" in source, source
+    assert coverage_percentages(result.stdout, "source.py") == ("50.0%", "-")

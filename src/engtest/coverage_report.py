@@ -5,6 +5,7 @@ Display the latest published run's coverage in the terminal.
 import hashlib
 import json
 import pathlib
+import stat
 import tempfile
 from collections import defaultdict
 from typing import NotRequired, TypedDict
@@ -33,18 +34,14 @@ def report_saved_coverage(root: pathlib.Path) -> None:
     """
     console = Console()
     try:
-        table = _coverage_table(root)
+        table = _coverage_table(root, console.encoding)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         table = None
     console.print(table if table is not None else "No coverage stats available")
 
 
-def _coverage_table(root: pathlib.Path) -> Table | None:
-    manifest = max(
-        (root / ".engtest" / "runs").glob("run-*/run.json"),
-        key=lambda path: (path.stat().st_mtime_ns, path.parent.name),
-        default=None,
-    )
+def _coverage_table(root: pathlib.Path, encoding: str) -> Table | None:
+    manifest = _latest_manifest(root / ".engtest" / "runs")
     if manifest is None:
         return None
     run = json.loads(manifest.read_bytes())
@@ -77,18 +74,33 @@ def _coverage_table(root: pathlib.Path) -> Table | None:
     table.add_column("Line", justify="right", no_wrap=True)
     table.add_column("Branch", justify="right", no_wrap=True)
     analysis = Coverage(data_file=None, config_file=False)
-    with tempfile.TemporaryDirectory(prefix="engtest-report-") as directory:
+    with tempfile.TemporaryDirectory(prefix="engtest-report-") as temporary:
+        directory = pathlib.Path(temporary).resolve()
         for index, (name, observations) in enumerate(sorted(files.items())):
             digest = observations[0]["sha256_at_export"]
             line = branch = _percentage(0, 0)
             if all(file["sha256_at_export"] == digest for file in observations):
-                snapshot = pathlib.Path(directory) / f"{index}.py"
+                snapshot = directory / f"{index}.py"
                 line = _line_percentage(
                     analysis, root / name, snapshot, digest, observations
                 )
                 branch = _branch_percentage(observations)
-            table.add_row(Text(name), line, branch)
+            label = name.encode(encoding, errors="backslashreplace").decode(encoding)
+            table.add_row(Text(label), line, branch)
     return table
+
+
+def _latest_manifest(runs: pathlib.Path) -> pathlib.Path | None:
+    candidates = []
+    for path in runs.glob("run-*/run.json"):
+        try:
+            info = path.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            candidates.append((info.st_mtime_ns, path))
+    latest = max(candidates, default=None)
+    return latest[1] if latest is not None else None
 
 
 def _line_percentage(
@@ -121,9 +133,7 @@ def _line_percentage(
 def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
     branches = files[0].get("possible_branches")
     if not branches or any(
-        file.get("possible_branches") != branches
-        or not file.get("observed_arcs", {}).keys()
-        <= file.get("observed_branches", {}).keys()
+        file.get("possible_branches") != branches or not _has_branch_attribution(file)
         for file in files
     ):
         return _percentage(0, 0)
@@ -135,6 +145,14 @@ def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
         for arc in arcs
     }
     return _percentage(len(possible & observed), len(possible))
+
+
+def _has_branch_attribution(file: SavedFileCoverage) -> bool:
+    raw = file.get("observed_arcs", {})
+    attributed = file.get("observed_branches", {})
+    return file["contexts"].keys() <= raw.keys() == attributed.keys() and all(
+        raw.values()
+    )
 
 
 def _percentage(covered: int, total: int) -> Text:
