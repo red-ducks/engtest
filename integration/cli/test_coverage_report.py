@@ -57,6 +57,10 @@ def test_coverage_reports_saved_line_and_branch_percentages(workers: str) -> Non
     assert "unimported.py" not in result.stdout
     assert set(root.glob(".engtest/runs/*/run.json")) == manifests
 
+    unobserved = run_engtest(root, "coverage", "app/unimported.py")
+    assert unobserved.returncode == 0, unobserved.stderr
+    assert unobserved.stdout.strip() == "No saved coverage for app/unimported.py"
+
 
 def test_coverage_uses_the_latest_run_even_when_partial() -> None:
     """
@@ -76,6 +80,39 @@ def test_coverage_uses_the_latest_run_even_when_partial() -> None:
     assert "coverage/test_newer.py" in result.stdout
     assert "test_older.py" not in result.stdout
 
+    source = run_engtest(root, "coverage", "coverage/test_newer.py")
+    assert source.returncode == 0, source.stderr
+    assert "Partial run" in source.stdout and "Targeted run" in source.stdout
+
+
+@param("0")
+@param("2")
+def test_coverage_shows_saved_source_and_branch_exits(workers: str) -> None:
+    """
+    Show the taken return and untaken function exit on a covered line.
+    """
+    root = data.tempdir()
+    app = root / "app"
+    app.mkdir()
+    source = app / "production.py"
+    shutil.copy(FIXTURES / "production.py", source)
+    shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
+    assert run_engtest(root, "-n", workers).returncode == 0
+    manifests = set(root.glob(".engtest/runs/*/run.json"))
+
+    result = run_engtest(root, "coverage", str(source))
+
+    assert result.returncode == 0, result.stderr
+    assert "Saved coverage / app/production.py" in result.stdout
+    lines = result.stdout.splitlines()
+    definition = next(line for line in lines if "def finish(early):" in line)
+    assert definition.split()[:2] == ["1", "hit"]
+    condition = next(line for line in lines if "if early:" in line)
+    assert condition.split()[:2] == ["2", "hit"]
+    assert "hit -> line 3" in condition
+    assert "missed -> exit (line 1)" in condition
+    assert set(root.glob(".engtest/runs/*/run.json")) == manifests
+
 
 def test_coverage_displays_saved_branches_after_source_changes() -> None:
     """
@@ -94,6 +131,12 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     assert result.returncode == 0, result.stderr
     assert coverage_percentages(result.stdout, "app/production.py") == ("-", "50.0%")
 
+    source = run_engtest(root, "coverage", "app/production.py")
+    assert source.returncode == 0, source.stderr
+    assert (
+        source.stdout.strip() == "Source differs from the saved run: app/production.py"
+    )
+
 
 def test_coverage_reads_line_only_runs() -> None:
     """
@@ -111,3 +154,11 @@ def test_coverage_reads_line_only_runs() -> None:
 
     assert result.returncode == 0, result.stderr
     assert coverage_percentages(result.stdout, "source.py") == ("50.0%", "-")
+
+    source = run_engtest(root, "coverage", "./source.py")
+    assert source.returncode == 0, source.stderr
+    assert "Branch coverage unavailable" in source.stdout
+    assert [line.split()[:2] for line in source.stdout.splitlines()[1:3]] == [
+        ["1", "hit"],
+        ["2", "missed"],
+    ]

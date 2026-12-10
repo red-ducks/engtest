@@ -14,6 +14,13 @@ or branches. Line percentages require source that matches the saved run.
 If the latest run has no usable coverage, or no run has been saved, the command
 prints `No coverage stats available`. It reads saved data without starting tests.
 
+Run `engtest coverage path/to/file.py` to see numbered source with `hit` and
+`missed` markers on executable lines. Each branch exit shows its own status
+and destination, including exits from a function. The listing uses the same
+saved observations as the table, including Discovery. A file must have saved
+observations and match the source from that run. Older line-only runs show
+line hits and report branch coverage as unavailable.
+
 ## Run artifacts
 
 Open the desired run's `run.json` under `.engtest/runs/`. Its `coverage` entry
