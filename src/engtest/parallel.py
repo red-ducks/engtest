@@ -65,7 +65,6 @@ def run_parallel(
     """
     ordered = order_tests(discovery.tests, seed)
     shards = WorkerShards(coverage) if coverage is not None else None
-    results = []
     pool = ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
@@ -76,49 +75,56 @@ def run_parallel(
         else None,
     )
     try:
-        pending = deque()
-        worker_error = None
-        try:
-            for test in ordered:
-                assert test.path is not None
-                future = pool.submit(
-                    _run_worker_test, root, test.path, test.id, discovery.target
-                )
-                pending.append((test, future))
-        except (BrokenProcessPool, OSError) as exc:
-            worker_error = str(exc)
-
-        collection_errors: dict[str, DiscoveryError] = {}
-        while pending:
-            test, future = pending.popleft()
-            try:
-                pid, outcome, part = future.result()
-            except BrokenProcessPool as exc:
-                worker_error = str(exc)
-                continue
-            if shards is not None:
-                shards.accept(
-                    pid, test if isinstance(outcome, TestResult) else None, part
-                )
-            if isinstance(outcome, DiscoveryError):
-                collection_errors.setdefault(outcome.path, outcome)
-            else:
-                results.append(outcome)
-
-        errors = list(collection_errors.values())
-        if worker_error is not None:
-            errors.append(
-                DiscoveryError(
-                    target or ".", f"Parallel workers failed: {worker_error}"
-                )
-            )
+        results, errors, worker_error = _collect_worker_results(
+            pool, root, discovery.target, ordered, shards
+        )
     finally:
         pool.shutdown(cancel_futures=True)
+
+    if worker_error is not None:
+        errors.append(
+            DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}")
+        )
     if coverage is not None and [r.id for r in results] != [t.id for t in ordered]:
         coverage.partial_reason = (
             coverage.partial_reason or "Missing or mismatched worker Test Results"
         )
     return ExecutionResult(results, errors)
+
+
+def _collect_worker_results(
+    pool: ProcessPoolExecutor,
+    root: pathlib.Path,
+    target: Target,
+    ordered: list[TestCase],
+    shards: WorkerShards | None,
+) -> tuple[list[TestResult], list[DiscoveryError], str | None]:
+    results: list[TestResult] = []
+    pending = deque()
+    worker_error = None
+    try:
+        for test in ordered:
+            assert test.path is not None
+            future = pool.submit(_run_worker_test, root, test.path, test.id, target)
+            pending.append((test, future))
+    except (BrokenProcessPool, OSError) as exc:
+        worker_error = str(exc)
+
+    collection_errors: dict[str, DiscoveryError] = {}
+    while pending:
+        test, future = pending.popleft()
+        try:
+            pid, outcome, part = future.result()
+        except BrokenProcessPool as exc:
+            worker_error = str(exc)
+            continue
+        if shards is not None:
+            shards.accept(pid, test if isinstance(outcome, TestResult) else None, part)
+        if isinstance(outcome, DiscoveryError):
+            collection_errors.setdefault(outcome.path, outcome)
+        else:
+            results.append(outcome)
+    return results, list(collection_errors.values()), worker_error
 
 
 def _run_worker_test(

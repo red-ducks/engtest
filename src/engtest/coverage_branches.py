@@ -61,6 +61,19 @@ def _analyze(
             paths_by_owner[owner].append(str(path))
 
     report_path = directory / "report.json"
+    reason = _record_possible_branches(analysis, report_path, paths, files)
+    attribution_error = _record_observed_branches(
+        analysis, report_path, paths, paths_by_owner, files
+    )
+    return reason or attribution_error
+
+
+def _record_possible_branches(
+    analysis: Coverage,
+    report_path: pathlib.Path,
+    paths: dict[str, str],
+    files: dict[str, FileCoverage],
+) -> str | None:
     static = _report(analysis, report_path, list(paths), r"(?!)")
     reason = None
     for path, name in paths.items():
@@ -75,7 +88,17 @@ def _analyze(
             files[name]["possible_branches"] = branches
         except (KeyError, TypeError, ValueError) as exc:
             reason = reason or f"Branch analysis unavailable for {name}: {exc}"
+    return reason
 
+
+def _record_observed_branches(
+    analysis: Coverage,
+    report_path: pathlib.Path,
+    paths: dict[str, str],
+    paths_by_owner: dict[str, list[str]],
+    files: dict[str, FileCoverage],
+) -> str | None:
+    reason = None
     for owner, observed_paths in paths_by_owner.items():
         branch_files = []
         for path in observed_paths:

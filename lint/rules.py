@@ -4,8 +4,19 @@ Lint rules for engtest's own suite.
 
 import io
 import tokenize
+from pathlib import Path
 
 from engtest.lint import Function, rule
+
+
+@rule
+def function_length(function: Function) -> None:
+    """
+    Limit a function to 50 physical source lines.
+    """
+    assert function.line_count <= 50, (
+        f"Function has {function.line_count} lines, limit is 50"
+    )
 
 
 @rule
@@ -13,6 +24,17 @@ def arrange_act_assert(function: Function) -> None:
     """
     Require separate test phases when the test uses them.
     """
+    parts = Path(function.path).parts
+    if (
+        function.path != "<string>"
+        and parts[:1] != ("tests",)
+        and parts[:2]
+        != (
+            "integration",
+            "cli",
+        )
+    ):
+        return
     if not function.name.startswith("test_"):
         return
 

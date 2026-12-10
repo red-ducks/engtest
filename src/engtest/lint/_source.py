@@ -5,7 +5,7 @@ Build immutable views of Python source using LibCST's statement boundaries.
 import io
 import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import libcst
 from libcst.metadata import (
@@ -32,6 +32,7 @@ class Function:
     line_count: int
     blocks: tuple[Block, ...]
     source: str
+    path: str = field(default="<string>", kw_only=True, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -61,10 +62,12 @@ class _Functions(libcst.CSTVisitor):
         lines: list[str],
         positions: Mapping[libcst.CSTNode, CodeRange],
         whitespace: Mapping[libcst.CSTNode, CodeRange],
+        path: str,
     ) -> None:
         self.lines = lines
         self.positions = positions
         self.whitespace = whitespace
+        self.path = path
         self.functions: list[tuple[Function, CodePosition]] = []
 
     def visit_FunctionDef(self, node: libcst.FunctionDef) -> None:
@@ -73,7 +76,7 @@ class _Functions(libcst.CSTVisitor):
         source = self._text(start, self.whitespace[node].end)
         blocks = self._blocks(node)
         name = unicodedata.normalize("NFKC", node.name.value)
-        function = Function(name, _line_count(source), blocks, source)
+        function = Function(name, _line_count(source), blocks, source, path=self.path)
         self.functions.append((function, position))
 
     def _start(self, node: libcst.CSTNode) -> CodePosition:
@@ -164,12 +167,15 @@ def _line_count(source: str) -> int:
     return len(io.StringIO(source, newline="").readlines())
 
 
-def functions(source: str) -> list[tuple[Function, CodePosition]]:
+def functions(
+    source: str, path: str = "<string>"
+) -> list[tuple[Function, CodePosition]]:
     wrapper = MetadataWrapper(libcst.parse_module(source), unsafe_skip_copy=True)
     visitor = _Functions(
         io.StringIO(source, newline="").readlines(),
         wrapper.resolve(PositionProvider),
         wrapper.resolve(WhitespaceInclusivePositionProvider),
+        path,
     )
     wrapper.visit(visitor)
     return visitor.functions

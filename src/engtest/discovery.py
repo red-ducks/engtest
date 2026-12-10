@@ -170,7 +170,6 @@ def collect_file(
         return
 
     function_pattern = discovery.target.function_pattern
-    row_label = discovery.target.row_label
     for name, function in vars(module).items():
         if not (
             isinstance(name, str)
@@ -181,29 +180,37 @@ def collect_file(
         ):
             continue
 
-        test_id = f"{label}::{name}"
-        if (
-            inspect.iscoroutinefunction(function)
-            or inspect.isasyncgenfunction(function)
-            or inspect.isgeneratorfunction(function)
-        ):
-            discovery.errors.append(
-                DiscoveryError(
-                    test_id,
-                    "Expected a synchronous, non-generator function",
-                    location=(
-                        function.__code__.co_filename,
-                        function.__code__.co_firstlineno,
-                    ),
-                )
-            )
-            continue
+        _collect_function(f"{label}::{name}", function, path, discovery)
 
-        rows = _param_rows(function)
-        if rows:
-            _collect_parameter_rows(test_id, function, rows, path, discovery, row_label)
-        elif row_label is None:
-            discovery.tests.append(TestCase(test_id, function, path))
+
+def _collect_function(
+    test_id: str,
+    function: types.FunctionType,
+    path: pathlib.Path,
+    discovery: Discovery,
+) -> None:
+    if (
+        inspect.iscoroutinefunction(function)
+        or inspect.isasyncgenfunction(function)
+        or inspect.isgeneratorfunction(function)
+    ):
+        discovery.errors.append(
+            DiscoveryError(
+                test_id,
+                "Expected a synchronous, non-generator function",
+                location=(
+                    function.__code__.co_filename,
+                    function.__code__.co_firstlineno,
+                ),
+            )
+        )
+        return
+
+    rows = _param_rows(function)
+    if rows:
+        _collect_parameter_rows(test_id, function, rows, path, discovery)
+    elif discovery.target.row_label is None:
+        discovery.tests.append(TestCase(test_id, function, path))
 
 
 def _collect_parameter_rows(
@@ -212,7 +219,6 @@ def _collect_parameter_rows(
     rows: tuple[tuple[object, ...], ...],
     path: pathlib.Path,
     discovery: Discovery,
-    row_label: str | None,
 ) -> None:
     """
     Collect each row that binds to the function and report invalid rows.
@@ -243,6 +249,19 @@ def _collect_parameter_rows(
         DiscoveryError(test_id, message, location=location)
         for message in expansion_errors
     )
+    _bind_parameter_rows(test_id, function, signature, parameter_rows, path, discovery)
+
+
+def _bind_parameter_rows(
+    test_id: str,
+    function: types.FunctionType,
+    signature: inspect.Signature,
+    parameter_rows: list["_ParameterRow"],
+    path: pathlib.Path,
+    discovery: Discovery,
+) -> None:
+    location = (function.__code__.co_filename, function.__code__.co_firstlineno)
+    row_label = discovery.target.row_label
     duplicates = {
         label
         for label, count in collections.Counter(
