@@ -98,6 +98,7 @@ def test_directory_target_outside_working_directory() -> None:
         "from suite_helper import value\ndef test_success():\n    assert value == 42\n",
         encoding="utf-8",
     )
+
     result = run_engtest(root, str(path.parent))
 
     assert result.returncode == 0, result.stderr + result.stdout

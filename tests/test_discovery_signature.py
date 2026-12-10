@@ -11,6 +11,7 @@ def test_discovery_signature_keeps_import_time_execution() -> None:
     """
     original = b"def value():\n    return 1\n"
     changed = b"def value():\n    return 42\n"
+
     cold = discovery_signature(original, {1}, test_file=False)
     warm = discovery_signature(original, {1, 2}, test_file=False)
     lazy = discovery_signature(original, None, test_file=False)

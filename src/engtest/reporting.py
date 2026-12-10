@@ -92,7 +92,7 @@ def _discovery_error(
     if location is None and error.failure is not None:
         location = error.failure.location
     if location is not None:
-        lines.append(f"  Location: {_source_location(root, *location)}")
+        lines.append(f"  Location: {source_location(root, *location)}")
     if error.failure is not None:
         lines.append(f"  Exception: {_exception_summary(error.failure)}")
     if trace is not None:
@@ -106,16 +106,16 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     lines = [f"FAIL {_one_line(test.id)}"]
     location = None
     if failure.location is not None:
-        location = _source_location(root, *failure.location)
+        location = source_location(root, *failure.location)
         lines.append(f"  Location: {location}")
 
     if test.assertion is None:
         lines.append(f"  Exception: {_exception_summary(failure)}")
     else:
-        lines.extend(_assertion_lines(test.assertion, failure.message))
+        lines.extend(assertion_lines(test.assertion, failure.message))
 
     if test.call_site is not None:
-        call_site = _source_location(root, *test.call_site)
+        call_site = source_location(root, *test.call_site)
         if call_site != location:
             lines.append(f"  Called from: {call_site}")
     if trace is not None:
@@ -123,7 +123,7 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     return lines
 
 
-def _assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
+def assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
     source = " ".join(line.strip() for line in assertion.source.splitlines())
     lines = [f"  Assertion: {_excerpt(source)}"]
     if assertion.expected is not None and assertion.actual is not None:
@@ -168,7 +168,7 @@ def _difference_line(diff: Difference) -> str:
     return f"    {path}: {detail}"
 
 
-def _source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:
+def source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:
     path = pathlib.Path(filename)
     if path.is_relative_to(root):
         path = path.relative_to(root)

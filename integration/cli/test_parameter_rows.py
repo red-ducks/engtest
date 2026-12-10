@@ -153,6 +153,7 @@ def test_mixed_rows_report_expansion_errors_before_binding_errors(workers: str) 
     Valid siblings retain their decorator IDs when other rows fail to expand or bind.
     """
     function_id = "test_rows.py::test_value"
+
     run = _run_mixed_rows(workers, function_id)
 
     expansion, binding = run["discovery_errors"]
@@ -172,7 +173,9 @@ def test_selecting_a_valid_row_still_reports_glob_errors(workers: str) -> None:
     """
     Selecting one row filters sibling binding errors while preserving declaration errors.
     """
-    run = _run_mixed_rows(workers, "test_rows.py::test_value*[3]")
+    target = "test_rows.py::test_value*[3]"
+
+    run = _run_mixed_rows(workers, target)
 
     assert [(error["path"], error["message"]) for error in run["discovery_errors"]] == [
         (

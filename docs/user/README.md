@@ -13,6 +13,7 @@
 - [Configure test order](02-features/07-configure-test-order.md)
 - [Inspect per-test coverage](02-features/08-line-coverage.md)
 - [Enforce coverage minimums](02-features/09-coverage-thresholds.md)
+- [Lint Python source](02-features/10-lint-python-source.md)
 
 ## Concepts & Philosophy
 

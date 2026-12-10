@@ -11,6 +11,7 @@ def test_discovers_sample_project(case: Case) -> None:
     """
     project = data.tempdir() / "project"
     shutil.copytree(case.directory / "project", project)
+
     discovery = discover(project)
 
     assert {

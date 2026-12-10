@@ -135,7 +135,6 @@ def test_parallel_execution_returns_worker_discovery_errors() -> None:
     """
     root = data.tempdir()
     case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
-
     discovery = Discovery(tests=[case])
 
     execution = run_parallel(root, None, discovery, seed=None, workers=2)

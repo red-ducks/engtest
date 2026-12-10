@@ -1,0 +1,154 @@
+"""
+Exercise lint rules through the source-string API.
+"""
+
+from engtest import param
+from engtest.lint import Function, check, rule
+from lint.rules import arrange_act_assert
+
+
+@rule
+def require_short_function(function: Function) -> None:
+    line_count = function.line_count
+    assert line_count == 1
+
+
+def test_rule_receives_functions() -> None:
+    """
+    Report a violation for each function whose line count fails the rule.
+    """
+    source = "def first():\n    pass\n\ndef second():\n    pass\n"
+
+    violations = check(require_short_function, source)
+
+    assert [violation.line for violation in violations] == [1, 4]
+    assertion = violations[0].assertion
+    assert assertion is not None
+    assert assertion.expected == "1"
+    assert assertion.actual == "2"
+
+
+VALID = """\
+def test_addition():
+    number = 10
+    increment = 5
+
+    result = add(number, increment)
+
+    assert result == 15
+"""
+
+
+@param(VALID, None)
+@param(VALID.replace("\n\n", "\n"), "assert block_count == 3")
+@param(VALID.replace("\n\n", "\n\n\n", 1), "assert before_act == 1")
+@param(VALID.replace(")\n\n", ")\n\n\n"), "assert before_assert == 1")
+@param(
+    VALID.replace("assert result == 15", "print(result)"),
+    "assert function.blocks[2].contains_assertion",
+)
+@param(VALID.replace("    increment", "\n    increment"), "assert block_count == 3")
+@param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), None)
+@param(
+    VALID.replace(
+        "    number = 10",
+        '    text = """first\n\nlast"""\n    number = (\n        10\n\n    )',
+    ),
+    None,
+)
+@param(
+    VALID.replace(
+        "    assert result == 15",
+        "    if result:\n        value = result\n\n        assert value == 15",
+    ),
+    None,
+)
+@param(
+    VALID.replace(
+        "    assert result == 15",
+        "    def inner():\n        assert result == 15\n    class Guard:\n        assert result == 15",
+    ),
+    "assert function.blocks[2].contains_assertion",
+)
+@param(
+    VALID.replace(
+        "    number = 10",
+        '    """Add two numbers."""\n\n    # Arrange\n    number = 10',
+    )
+    .replace("    increment", "    # Increment\n    increment")
+    .replace("    result", "    # Act\n    result")
+    .replace("    assert", "    # Assert\n    assert"),
+    None,
+)
+def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) -> None:
+    """
+    Distinguish phase separators from whitespace inside Python statements.
+    """
+    assert_rule = arrange_act_assert
+
+    violations = check(assert_rule, source)
+
+    assert [item.assertion.source for item in violations if item.assertion] == (
+        [failed_assertion] if failed_assertion is not None else []
+    )
+    assert len(violations) == (0 if failed_assertion is None else 1)
+
+
+def test_function_and_block_source() -> None:
+    """
+    Expose the original formatting and immediate statement fragments.
+    """
+    source = (
+        "@marker\r\n"
+        "async def decorated():\r\n"
+        '    """Keep me in the function source."""\r\n'
+        "    first = 1; second = 2  # inline\r\n"
+        "\r\n"
+        "    # Verify the values.\r\n"
+        "    assert first < second"
+    )
+
+    violations = check(inspect_source, source)
+
+    assert violations == []
+
+
+@rule
+def inspect_source(function: Function) -> None:
+    assert function.name == "decorated"
+    assert function.line_count == 7
+    assert function.source.startswith("@marker\r\nasync def decorated():")
+    assert '    """Keep me in the function source."""\r\n' in function.source
+    first, second = function.blocks
+    assert first.statements == ("first = 1", "second = 2")
+    assert first.line_count == 1
+    assert first.blank_lines_before == 0
+    assert first.source == "    first = 1; second = 2  # inline\r\n"
+    assert not first.contains_assertion
+    assert second.statements == ("assert first < second",)
+    assert second.line_count == 2
+    assert second.blank_lines_before == 1
+    assert second.source == "    # Verify the values.\r\n    assert first < second"
+    assert second.contains_assertion
+
+
+def test_functions_in_nested_scopes() -> None:
+    """
+    Visit methods and nested functions at their own source locations.
+    """
+    source = """\
+class Example:
+    def method(self):
+        async def nested():
+            return 1
+        return nested
+"""
+
+    violations = check(require_short_function, source, path="scopes.py")
+
+    assert [
+        (item.function, item.path, item.line, item.column) for item in violations
+    ] == [
+        ("method", "scopes.py", 2, 5),
+        ("nested", "scopes.py", 3, 9),
+    ]

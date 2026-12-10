@@ -19,9 +19,16 @@ def test_file_parameter(path: Path) -> None:
 
 @param(data.directories("cases/**"))
 def test_directory_parameter(case: Case) -> None:
+    """
+    Read the data case and compare its total with the expected value.
+    """
     numbers = case.json("input.json")
     assert isinstance(numbers, list)
-    assert sum(int(str(number)) for number in numbers) == case.json("expected.json")
+    expected = case.json("expected.json")
+
+    total = sum(int(str(number)) for number in numbers)
+
+    assert total == expected
 
 
 def test_loads_text_bytes_csv_and_toml() -> None:
