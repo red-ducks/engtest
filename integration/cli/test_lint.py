@@ -3,30 +3,16 @@ Exercise lint discovery and reporting through the installed CLI.
 """
 
 import json
-import shutil
-from pathlib import Path
 
 from engtest import data
 from integration.cli_support import run_engtest
-
-FIXTURES = Path(__file__).parent / "data" / "lint"
-
-
-def setup_project(root: Path) -> None:
-    (root / "src" / "ignored").mkdir(parents=True)
-    for name in ("pyproject.toml", "project_rules.py"):
-        shutil.copy(FIXTURES / name, root)
-    for name in ("subject.py", "second.py", "passing.py"):
-        shutil.copy(FIXTURES / name, root / "src")
-    shutil.copy(FIXTURES / "subject.py", root / "src" / "ignored")
 
 
 def test_lint_reports_all_source_violations() -> None:
     """
     Report both violating files without importing them or walking exclusions.
     """
-    root = data.tempdir()
-    setup_project(root)
+    root = data.tempdir("projects/lint")
 
     result = run_engtest(root, "lint")
 
@@ -44,8 +30,7 @@ def test_lint_accepts_explicit_target() -> None:
     """
     Restrict checking to the requested file and emit parseable JSON.
     """
-    root = data.tempdir()
-    setup_project(root)
+    root = data.tempdir("projects/lint")
 
     result = run_engtest(root, "lint", "--json", "src/passing.py")
 
@@ -57,10 +42,9 @@ def test_lint_reports_errors_alongside_violations() -> None:
     """
     Report source and rule errors while retaining all other findings.
     """
-    root = data.tempdir()
-    setup_project(root)
-    shutil.copy(FIXTURES / "invalid.py.txt", root / "src" / "invalid.py")
-    shutil.copy(FIXTURES / "rule_error.py.txt", root / "src" / "rule_error.py")
+    root = data.tempdir("projects/lint")
+    (root / "src/invalid.py.txt").rename(root / "src/invalid.py")
+    (root / "src/rule_error.py.txt").rename(root / "src/rule_error.py")
 
     result = run_engtest(root, "lint", "--json")
 
