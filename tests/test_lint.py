@@ -4,7 +4,7 @@ Exercise lint rules through the source-string API.
 
 from engtest import param
 from engtest.lint import Function, check, rule
-from lint.rules import arrange_act_assert
+from lint.rules import arrange_act_assert, function_length
 
 
 @rule
@@ -26,6 +26,24 @@ def test_rule_receives_functions() -> None:
     assert assertion is not None
     assert assertion.expected == "1"
     assert assertion.actual == "2"
+
+
+def test_function_length_limit() -> None:
+    """
+    Accept 50 physical lines and report a function with 51.
+    """
+    source = (
+        "@decorator\ndef at_limit():\n"
+        + "    pass\n" * 48
+        + "\nasync def over_limit():\n"
+        + "    # Keep this comment in the line count.\n\n"
+        + "    pass\n" * 48
+    )
+    violations = check(function_length, source)
+
+    assert [(item.function, item.message) for item in violations] == [
+        ("over_limit", "Function has 51 lines, limit is 50")
+    ]
 
 
 VALID = """\
@@ -115,6 +133,19 @@ def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) ->
         [failed_assertion] if failed_assertion is not None else []
     )
     assert len(violations) == (0 if failed_assertion is None else 1)
+
+
+def test_arrange_act_assert_stays_in_the_test_suite() -> None:
+    """
+    Apply the layout rule based on the suite's paths.
+    """
+    source = "def test_helper():\n    return 1\n"
+
+    production = check(arrange_act_assert, source, path="src/test_helpers.py")
+    tests = check(arrange_act_assert, source, path="tests/helpers.py")
+
+    assert production == []
+    assert len(tests) == 1
 
 
 def test_function_and_block_source() -> None:

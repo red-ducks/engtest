@@ -74,7 +74,7 @@ def _check_rules(
             raise TypeError("lint rules must be declared with @rule")
 
     violations = []
-    for function, position in functions(source):
+    for function, position in functions(source, path):
         for lint_rule in selected:
             try:
                 lint_rule(function)
