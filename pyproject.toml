@@ -8,6 +8,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "coverage>=7.18,<8",
+    "rich>=14,<16",
 ]
 classifiers = [
     "Programming Language :: Python :: 3 :: Only",

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "mode": "lines",
+  "scope": "process-main-thread",
+  "run": "run.json",
+  "shards": [
+    {
+      "id": "serial",
+      "files": {
+        "source.py": {
+          "sha256_at_export": "e3ae9422aeb2f4b2edcfb2bc949a2059363b7d8b83dbdaa8657b446b252f2e6e",
+          "contexts": {
+            "discovery": [
+              1
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
