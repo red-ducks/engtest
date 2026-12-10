@@ -59,10 +59,13 @@ def main() -> ExitCode:
             prog="engtest coverage",
             description="Show coverage from the latest test run.",
         )
-        parser.parse_args(sys.argv[2:])
+        parser.add_argument(
+            "file", nargs="?", type=pathlib.Path, help="show annotated source"
+        )
+        args = parser.parse_args(sys.argv[2:])
         from engtest.coverage_report import report_saved_coverage
 
-        report_saved_coverage(pathlib.Path.cwd())
+        report_saved_coverage(pathlib.Path.cwd(), args.file)
         return ExitCode.SUCCESS
 
     parser = argparse.ArgumentParser(
