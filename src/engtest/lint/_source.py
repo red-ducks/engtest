@@ -94,15 +94,12 @@ class _Functions(libcst.CSTVisitor):
                 groups.append([])
             groups[-1].append(statement)
         return tuple(
-            self._block(group, group[0].blank_lines_before if index else 0)
-            for index, group in enumerate(groups)
+            self._block(group, group[0].blank_lines_before if index else 0) for index, group in enumerate(groups)
         )
 
     def _statements(self, suite: libcst.BaseSuite) -> Iterator[_Statement]:
         if isinstance(suite, libcst.SimpleStatementSuite):
-            yield from self._small_statements(
-                suite.body, self.positions[suite].start, self.whitespace[suite].end, 0
-            )
+            yield from self._small_statements(suite.body, self.positions[suite].start, self.whitespace[suite].end, 0)
             return
 
         assert isinstance(suite, libcst.IndentedBlock)
@@ -112,18 +109,12 @@ class _Functions(libcst.CSTVisitor):
             leading = self.lines[whitespace.start.line - 1 : position.line - 1]
             blanks = sum(not line.strip() for line in leading)
             start_line = next(
-                (
-                    line_number
-                    for line_number, line in enumerate(leading, whitespace.start.line)
-                    if line.strip()
-                ),
+                (line_number for line_number, line in enumerate(leading, whitespace.start.line) if line.strip()),
                 position.line,
             )
             start = CodePosition(start_line, 0)
             if isinstance(statement, libcst.SimpleStatementLine):
-                yield from self._small_statements(
-                    statement.body, start, whitespace.end, blanks
-                )
+                yield from self._small_statements(statement.body, start, whitespace.end, blanks)
             else:
                 yield _Statement(statement, CodeRange(start, whitespace.end), blanks)
 
@@ -150,9 +141,7 @@ class _Functions(libcst.CSTVisitor):
             node = statement.node
             node.visit(assertions)
             texts.append(self._text(self._start(node), self.positions[node].end))
-        return Block(
-            tuple(texts), _line_count(source), blanks, assertions.found, source
-        )
+        return Block(tuple(texts), _line_count(source), blanks, assertions.found, source)
 
     def _text(self, start: CodePosition, end: CodePosition) -> str:
         if start.line == end.line:
@@ -167,9 +156,7 @@ def _line_count(source: str) -> int:
     return len(io.StringIO(source, newline="").readlines())
 
 
-def functions(
-    source: str, path: str = "<string>"
-) -> list[tuple[Function, CodePosition]]:
+def functions(source: str, path: str = "<string>") -> list[tuple[Function, CodePosition]]:
     wrapper = MetadataWrapper(libcst.parse_module(source), unsafe_skip_copy=True)
     visitor = _Functions(
         io.StringIO(source, newline="").readlines(),

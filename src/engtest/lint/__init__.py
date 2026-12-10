@@ -46,9 +46,7 @@ def rule(function: Rule) -> Rule:
         or inspect.isgeneratorfunction(function)
         or inspect.isasyncgenfunction(function)
     ):
-        raise TypeError(
-            "a lint rule must be a synchronous function with one positional parameter"
-        )
+        raise TypeError("a lint rule must be a synchronous function with one positional parameter")
     annotation = get_type_hints(function).get(parameters[0].name)
     if annotation is not Function:
         raise TypeError("the lint rule parameter must be annotated with Function")
@@ -63,9 +61,7 @@ def check(lint_rule: Rule, source: str, *, path: str = "<string>") -> list[Viola
     return _check_rules((lint_rule,), source, path)
 
 
-def _check_rules(
-    rules: Iterable[Rule], source: str, path: str, errors: list[str] | None = None
-) -> list[Violation]:
+def _check_rules(rules: Iterable[Rule], source: str, path: str, errors: list[str] | None = None) -> list[Violation]:
     if not __debug__:
         raise RuntimeError("Python optimization disables assert statements")
     selected = tuple(rules)
@@ -94,10 +90,7 @@ def _check_rules(
                 if errors is None:
                     raise
                 location = f"{path}:{position.line}:{position.column + 1}"
-                errors.append(
-                    f"{location}: {lint_rule.__name__} ({function.name}): "
-                    f"{type(exc).__name__}: {exc}"
-                )
+                errors.append(f"{location}: {lint_rule.__name__} ({function.name}): {type(exc).__name__}: {exc}")
     return violations
 
 

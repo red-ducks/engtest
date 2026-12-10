@@ -14,9 +14,7 @@ def function_length(function: Function) -> None:
     """
     Limit a function to 50 physical source lines.
     """
-    assert function.line_count <= 50, (
-        f"Function has {function.line_count} lines, limit is 50"
-    )
+    assert function.line_count <= 50, f"Function has {function.line_count} lines, limit is 50"
 
 
 @rule

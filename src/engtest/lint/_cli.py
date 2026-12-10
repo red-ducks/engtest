@@ -62,19 +62,13 @@ def run_lint(argv: list[str]) -> int:
             violations.extend(_check_file(root, file, rules, errors))
 
     if args.json:
-        print(
-            json.dumps(
-                {"violations": [asdict(item) for item in violations], "errors": errors}
-            )
-        )
+        print(json.dumps({"violations": [asdict(item) for item in violations], "errors": errors}))
     else:
         _report(violations, errors, len(files))
     return 2 if errors else int(bool(violations))
 
 
-def _check_file(
-    root: Path, file: Path, rules: list[Rule], errors: list[str]
-) -> list[Violation]:
+def _check_file(root: Path, file: Path, rules: list[Rule], errors: list[str]) -> list[Violation]:
     label = source_location(root, str(file), None)
     try:
         content = file.read_bytes()
@@ -89,9 +83,7 @@ def _check_file(
 
 
 def _strings(name: str, value: object) -> list[str]:
-    if isinstance(value, list) and all(
-        isinstance(item, str) and item for item in value
-    ):
+    if isinstance(value, list) and all(isinstance(item, str) and item for item in value):
         return value
     raise TypeError(f"tool.engtest.lint.{name} must be an array of non-empty strings")
 
@@ -112,9 +104,7 @@ def _load_rules(references: list[str], errors: list[str]) -> list[Rule]:
     return rules
 
 
-def _source_files(
-    target: Path, excluded: tuple[Path, ...], errors: list[str]
-) -> Iterator[Path]:
+def _source_files(target: Path, excluded: tuple[Path, ...], errors: list[str]) -> Iterator[Path]:
     target = Path(os.path.abspath(target))
     if _excluded(target, excluded):
         return
@@ -125,9 +115,7 @@ def _source_files(
         errors.append(f"{target}: expected a Python file or directory")
         return
 
-    for dirname, subdirs, files in os.walk(
-        target, onerror=lambda exc: errors.append(str(exc))
-    ):
+    for dirname, subdirs, files in os.walk(target, onerror=lambda exc: errors.append(str(exc))):
         directory = Path(dirname)
         if directory != target and "pyvenv.cfg" in files:
             subdirs.clear()
@@ -135,17 +123,11 @@ def _source_files(
         subdirs[:] = [
             name
             for name in subdirs
-            if not name.startswith(".")
-            and name != "__pycache__"
-            and not _excluded(directory / name, excluded)
+            if not name.startswith(".") and name != "__pycache__" and not _excluded(directory / name, excluded)
         ]
         for name in files:
             file = directory / name
-            if (
-                file.suffix == ".py"
-                and not _excluded(file, excluded)
-                and file.is_file()
-            ):
+            if file.suffix == ".py" and not _excluded(file, excluded) and file.is_file():
                 yield file
 
 
@@ -155,9 +137,7 @@ def _excluded(path: Path, excluded: tuple[Path, ...]) -> bool:
 
 def _report(violations: list[Violation], errors: list[str], file_count: int) -> None:
     for item in violations:
-        print(
-            f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column} ({item.function})"
-        )
+        print(f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column} ({item.function})")
         if item.assertion is not None:
             print("\n".join(assertion_lines(item.assertion, item.message)))
         elif item.message:

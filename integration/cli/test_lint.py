@@ -52,9 +52,7 @@ def test_lint_reports_errors_alongside_violations() -> None:
     report = json.loads(result.stdout)
     assert len(report["errors"]) == 2
     assert report["errors"][0].startswith("src/invalid.py:2:")
-    assert (
-        report["errors"][1] == "src/rule_error.py:5:1: one_line (abort): SystemExit: 0"
-    )
+    assert report["errors"][1] == "src/rule_error.py:5:1: one_line (abort): SystemExit: 0"
     assert [item["function"] for item in report["violations"]] == [
         "before",
         "after",

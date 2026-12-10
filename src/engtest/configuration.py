@@ -25,9 +25,7 @@ class Configuration:
     coverage: CoverageThresholds | None = None
 
 
-def load_configuration(
-    path: pathlib.Path, workers_override: WorkerCount | None = None
-) -> Configuration:
+def load_configuration(path: pathlib.Path, workers_override: WorkerCount | None = None) -> Configuration:
     """
     Read tool.engtest settings and apply any CLI worker override.
     """
@@ -35,17 +33,9 @@ def load_configuration(
     random_order = engtest.get("random_order", True)
     if not isinstance(random_order, bool):
         raise TypeError("tool.engtest.random_order must be a TOML boolean")
-    workers = (
-        workers_override if workers_override is not None else engtest.get("workers")
-    )
-    if (
-        workers is not None
-        and workers != "auto"
-        and (type(workers) is not int or workers < 0)
-    ):
-        raise ValueError(
-            'tool.engtest.workers must be "auto" or a non-negative integer'
-        )
+    workers = workers_override if workers_override is not None else engtest.get("workers")
+    if workers is not None and workers != "auto" and (type(workers) is not int or workers < 0):
+        raise ValueError('tool.engtest.workers must be "auto" or a non-negative integer')
     return Configuration(random_order, workers, _coverage_thresholds(engtest))
 
 
@@ -85,10 +75,7 @@ def _coverage_thresholds(engtest: dict[str, Any]) -> CoverageThresholds | None:
         path = pathlib.Path(source)
         if path.parts and ".." not in path.parts and not path.anchor:
             return CoverageThresholds(path, line, branch)
-    raise ValueError(
-        "tool.engtest.coverage.source must name a relative production directory "
-        "below the project root"
-    )
+    raise ValueError("tool.engtest.coverage.source must name a relative production directory below the project root")
 
 
 def _minimum(table: dict[str, Any], name: str) -> Decimal | None:
