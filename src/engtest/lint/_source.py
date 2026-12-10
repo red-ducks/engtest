@@ -3,6 +3,7 @@ Build immutable views of Python source using LibCST's statement boundaries.
 """
 
 import io
+import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -71,7 +72,8 @@ class _Functions(libcst.CSTVisitor):
         start = CodePosition(self._start(node).line, 0)
         source = self._text(start, self.whitespace[node].end)
         blocks = self._blocks(node)
-        function = Function(node.name.value, _line_count(source), blocks, source)
+        name = unicodedata.normalize("NFKC", node.name.value)
+        function = Function(name, _line_count(source), blocks, source)
         self.functions.append((function, position))
 
     def _start(self, node: libcst.CSTNode) -> CodePosition:

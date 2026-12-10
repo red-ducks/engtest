@@ -82,7 +82,8 @@ def test_missing_blank_lines() -> None:
 
 `check` returns a list of violations with their rule name, path, function
 name, one-based line and column, optional assertion details, and message.
-Pass `path="example.py"` to label an in-memory example.
+Pass `path="example.py"` to label an in-memory example. Parse errors and
+exceptions other than assertion failures propagate to the caller.
 
 ## Source objects
 

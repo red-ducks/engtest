@@ -41,6 +41,9 @@ def test_addition():
 
 @param(VALID, None)
 @param(VALID.replace("\n\n", "\n"), "assert block_count == 3")
+@param(
+    VALID.replace("test_", "ｔｅｓｔ_").replace("\n\n", "\n"), "assert block_count == 3"
+)
 @param(VALID.replace("\n\n", "\n\n\n", 1), "assert before_act == 1")
 @param(VALID.replace(")\n\n", ")\n\n\n"), "assert before_assert == 1")
 @param(
