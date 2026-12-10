@@ -153,15 +153,19 @@ def test_symlinked_test_records_its_source_scope():
         link.symlink_to(source)
     except (NotImplementedError, OSError):
         return  # Some platforms require privileges to create symbolic links.
-    assert run_engtest(root, link.name).returncode == 0
+    other = data.tempdir()
+    (other / link.name).symlink_to(source)
+
+    targeted = run_engtest(root, link.name)
+    full = run_engtest(other)
+
+    assert targeted.returncode == 0, targeted.stderr
+    assert full.returncode == 0, full.stderr
     run = read_run(root)
     assert run["coverage"]["status"] == "complete"
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     files = json.loads(artifact.read_text())["shards"][0]["files"]
     assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
-    other = data.tempdir()
-    (other / link.name).symlink_to(source)
-    assert run_engtest(other).returncode == 0
     info = read_run(other)["coverage"]
     assert info["status"] == "partial" and "test_link.py" in info["reason"]
 

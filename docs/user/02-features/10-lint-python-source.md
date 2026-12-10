@@ -7,6 +7,9 @@ reads the source without importing the files under inspection.
 
 ```python
 # lint/rules.py
+import io
+import tokenize
+
 from engtest.lint import Function, rule
 
 
@@ -15,13 +18,20 @@ def arrange_act_assert(function: Function) -> None:
     if not function.name.startswith("test_"):
         return
 
-    block_count = len(function.blocks)
-    assert block_count == 3
-    before_act = function.blocks[1].blank_lines_before
-    assert before_act == 1
-    before_assert = function.blocks[2].blank_lines_before
-    assert before_assert == 1
-    assert function.blocks[2].contains_assertion
+    blocks = function.blocks
+    assert len(blocks) in (1, 2, 3)
+    if len(blocks) == 1:
+        assert all(is_assertion(statement) for statement in blocks[0].statements)
+        return
+
+    for block in blocks[1:]:
+        assert block.blank_lines_before == 1
+    assert blocks[-1].contains_assertion
+
+
+def is_assertion(statement: str) -> bool:
+    first_token = next(tokenize.generate_tokens(io.StringIO(statement).readline))
+    return first_token.string == "assert"
 ```
 
 This test passes the three-phase layout check.
@@ -34,6 +44,17 @@ def test_addition():
     result = add(number, increment)
 
     assert result == 15
+```
+
+Arrange is optional. Put one blank line between Act and Assert when they
+are separate. A direct check can use a single block of `assert` statements.
+
+```python
+from pathlib import Path
+
+
+def test_file_parameter(path: Path) -> None:
+    assert path.read_text(encoding="utf-8").strip() == path.stem
 ```
 
 Give the rule one positional parameter annotated with `Function`.

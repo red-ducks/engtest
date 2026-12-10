@@ -43,7 +43,6 @@ def test_reported_seed_replays_execution_order() -> None:
         "def test_division():\n    assert 6 // 2 == 3\n",
         "def test_subtraction():\n    assert 5 - 2 == 4\n",
     )
-
     result = run_engtest(root, target)
     assert result.returncode == 1, result.stderr + result.stdout
     manifest = read_run(root)

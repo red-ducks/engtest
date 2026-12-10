@@ -15,9 +15,10 @@ uv run --locked ty check
 The engtest suite covers Discovery, execution, and the installed CLI. To run
 only its CLI scenarios, use `uv run --locked engtest integration/cli`.
 
-The lint command applies Arrange, Act, Assert to the suite. The project rule
-lists the existing exceptions by function name with their reasons. Python
-fixture directories are excluded from this check.
+The lint command applies Arrange, Act, Assert to the suite. Arrange is
+optional. Leave one blank line between phases. Direct assertions can share
+a single block when the test needs no separate Act. Python fixture
+directories are excluded from this check.
 
 The Tests workflow runs these checks across the configured Python versions on
 pull requests and pushes to `main`.

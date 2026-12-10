@@ -60,20 +60,17 @@ def test_explicit_target_and_all_bypass_affected_selection() -> None:
     _copy(root, "changed_subject.py.txt", "subject.py")
 
     targeted, target_run = _run(root, UNRELATED_ROW)
+    targeted_baseline = (root / BASELINE).read_bytes()
+    full, full_run = _run(root, "--all")
+    unchanged, unchanged_run = _run(root)
 
     assert targeted.returncode == 0, targeted.stderr + targeted.stdout
     assert _ids(target_run) == {UNRELATED_ROW}
-    assert (root / BASELINE).read_bytes() == old_baseline
-
-    full, full_run = _run(root, "--all")
-
+    assert targeted_baseline == old_baseline
     assert full.returncode == 0, full.stderr + full.stdout
     assert _ids(full_run) == INITIAL_TESTS
     assert full_run["selection"]["mode"] == "full"
     assert full_run["coverage"]["status"] == "complete"
-
-    unchanged, unchanged_run = _run(root)
-
     assert unchanged.returncode == 0, unchanged.stderr + unchanged.stdout
     assert "no affected" in unchanged.stdout.lower()
     assert _ids(unchanged_run) == set()
@@ -170,13 +167,11 @@ def test_an_incomplete_full_run_leaves_no_trustworthy_baseline() -> None:
     _copy(root, "test_trace.py.txt", "test_trace.py")
 
     refresh, incomplete = _run(root, "--all")
-
-    assert refresh.returncode == 0, refresh.stderr + refresh.stdout
-    assert incomplete["coverage"]["status"] in {"partial", "uncollected"}
-
     (root / "test_trace.py").unlink()
     select, next_run = _run(root)
 
+    assert refresh.returncode == 0, refresh.stderr + refresh.stdout
+    assert incomplete["coverage"]["status"] in {"partial", "uncollected"}
     assert select.returncode == 0, select.stderr + select.stdout
     assert _ids(next_run) == INITIAL_TESTS
     assert next_run["selection"]["mode"] == "full"

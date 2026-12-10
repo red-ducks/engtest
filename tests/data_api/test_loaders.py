@@ -50,7 +50,9 @@ def test_tempdir_rejects_invalid_sources(source: str, reason: str) -> None:
     try:
         data.tempdir(source)
     except TestDataError as exc:
-        assert repr(source) in str(exc)
-        assert reason in str(exc)
+        message = str(exc)
     else:
         raise AssertionError(f"copied invalid temporary directory source {source!r}")
+
+    assert repr(source) in message
+    assert reason in message

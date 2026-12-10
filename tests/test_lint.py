@@ -37,20 +37,45 @@ def test_addition():
 
     assert result == 15
 """
+WITHOUT_ARRANGE = """\
+def test_act_assert(number):
+    result = add(number, 5)
+
+    assert result == 15
+"""
 
 
 @param(VALID, None)
-@param(VALID.replace("\n\n", "\n"), "assert block_count == 3")
 @param(
-    VALID.replace("test_", "ｔｅｓｔ_").replace("\n\n", "\n"), "assert block_count == 3"
+    "def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", None
 )
-@param(VALID.replace("\n\n", "\n\n\n", 1), "assert before_act == 1")
-@param(VALID.replace(")\n\n", ")\n\n\n"), "assert before_assert == 1")
+@param(
+    "def test_direct(value):\n    assert(value > 0)\n    assert value < 10\n",
+    None,
+)
+@param(WITHOUT_ARRANGE, None)
+@param(WITHOUT_ARRANGE.replace("\n\n", "\n\n\n"), "assert blank_lines_before == 1")
+@param(
+    WITHOUT_ARRANGE.replace("assert result == 15", "print(result)"),
+    "assert blocks[-1].contains_assertion",
+)
+@param(
+    VALID.replace("\n\n", "\n"),
+    "assert all(_is_assertion(statement) for statement in blocks[0].statements)",
+)
+@param(
+    VALID.replace("test_", "ｔｅｓｔ_").replace("\n\n", "\n"),
+    "assert all(_is_assertion(statement) for statement in blocks[0].statements)",
+)
+@param(VALID.replace("\n\n", "\n\n\n", 1), "assert blank_lines_before == 1")
+@param(VALID.replace(")\n\n", ")\n\n\n"), "assert blank_lines_before == 1")
 @param(
     VALID.replace("assert result == 15", "print(result)"),
-    "assert function.blocks[2].contains_assertion",
+    "assert blocks[-1].contains_assertion",
 )
-@param(VALID.replace("    increment", "\n    increment"), "assert block_count == 3")
+@param(
+    VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)"
+)
 @param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), None)
 @param(
     VALID.replace(
@@ -71,7 +96,7 @@ def test_addition():
         "    assert result == 15",
         "    def inner():\n        assert result == 15\n    class Guard:\n        assert result == 15",
     ),
-    "assert function.blocks[2].contains_assertion",
+    "assert blocks[-1].contains_assertion",
 )
 @param(
     VALID.replace(
