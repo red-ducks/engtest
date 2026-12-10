@@ -7,27 +7,26 @@ import shutil
 from pathlib import Path
 
 from engtest import data
-from integration.cli_support import run_engtest, temporary_project
+from integration.cli_support import run_engtest
 
 
 def test_lint_rejects_split_if_headers() -> None:
     """
     Report the keyword for split headers and allow multiline bodies.
     """
+    root = data.tempdir()
     test_dir = Path(__file__).resolve().parent
     fixture = test_dir / "data/if-headers/subject.py.txt"
     repo = test_dir.parents[1]
+    shutil.copyfile(repo / "pyproject.toml", root / "pyproject.toml")
+    for name in ("lint", "src", "tests", "integration/cli/data"):
+        (root / name).mkdir(parents=True)
+    for name in ("__init__.py", "rules.py"):
+        shutil.copyfile(repo / "lint" / name, root / "lint" / name)
+    shutil.copyfile(fixture, root / "src/subject.py")
+    shutil.copyfile(fixture, root / "integration/cli/data/excluded.py")
 
-    with temporary_project() as root:
-        shutil.copyfile(repo / "pyproject.toml", root / "pyproject.toml")
-        for name in ("lint", "src", "tests", "integration/cli/data"):
-            (root / name).mkdir(parents=True)
-        for name in ("__init__.py", "rules.py"):
-            shutil.copyfile(repo / "lint" / name, root / "lint" / name)
-        shutil.copyfile(fixture, root / "src/subject.py")
-        shutil.copyfile(fixture, root / "integration/cli/data/excluded.py")
-
-        result = run_engtest(root, "lint", "--json")
+    result = run_engtest(root, "lint", "--json")
 
     assert result.returncode == 1, result.stderr
     report = json.loads(result.stdout)
