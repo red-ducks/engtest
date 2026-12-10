@@ -1,0 +1,4 @@
+[tool.engtest.lint]
+rules = ["project_rules:one_line"]
+paths = ["src"]
+exclude = ["src/ignored"]

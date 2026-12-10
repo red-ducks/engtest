@@ -107,6 +107,7 @@ def test_empty_selections_exit_with_no_tests(*args: str) -> None:
         "class TestExample:\n    def test_method(self): pass\n",
     )
     (root / "empty").mkdir()
+
     result = run_engtest(root, *args)
 
     assert result.returncode == 5, result.stderr + result.stdout

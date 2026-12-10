@@ -44,14 +44,14 @@ def test_snapshot_identifies_both_paths_of_a_rename_and_a_deletion() -> None:
     _git(root, "mv", "original.txt", "renamed.txt")
     (root / "deleted.txt").unlink()
     snapshot = read_git_snapshot(root)
+    _git(root, "add", "-u")
+    staged_snapshot = read_git_snapshot(root)
 
     assert set(snapshot) == {"renamed.txt", "deleted.txt"}
     assert snapshot["renamed.txt"]["digest"] == before["original.txt"]["digest"]
     assert snapshot["deleted.txt"]["digest"] is None
     assert snapshot["deleted.txt"]["index"] == before["deleted.txt"]["index"]
-
-    _git(root, "add", "-u")
-    assert set(read_git_snapshot(root)) == {"renamed.txt"}
+    assert set(staged_snapshot) == {"renamed.txt"}
 
 
 def test_snapshot_respects_git_ignore_and_omits_generated_cache_files() -> None:
@@ -85,12 +85,15 @@ def test_snapshot_requires_the_git_working_tree_root() -> None:
     _git(root, "init", "-q")
     nested = root / "nested"
     nested.mkdir()
+
     try:
         read_git_snapshot(nested)
     except SnapshotError as exc:
-        assert "Git working tree root" in str(exc)
+        message = str(exc)
     else:
         raise AssertionError("accepted a nested selection root")
+
+    assert "Git working tree root" in message
 
 
 def _git(root: pathlib.Path, *args: str) -> None:

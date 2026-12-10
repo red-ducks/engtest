@@ -99,7 +99,7 @@ def find_call_site(exc: BaseException, function: object) -> tuple[str, int] | No
 
 
 def describe_assertion(
-    exc: BaseException, snapshot: traceback.TracebackException
+    exc: BaseException, snapshot: traceback.TracebackException | None = None
 ) -> AssertionDetails | None:
     """
     Recover the failed assert statement and simple operands without executing it.
@@ -113,7 +113,12 @@ def describe_assertion(
 
     frame = failure.tb_frame
     source = "".join(linecache.getlines(frame.f_code.co_filename, frame.f_globals))
-    assertion = _assertion_at(source, failure.tb_lineno, snapshot.stack[-1].colno)
+    summary = (
+        snapshot.stack[-1]
+        if snapshot is not None
+        else traceback.extract_tb(failure, limit=1)[0]
+    )
+    assertion = _assertion_at(source, failure.tb_lineno, summary.colno)
     if assertion is None:
         return None
 

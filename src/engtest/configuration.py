@@ -31,20 +31,7 @@ def load_configuration(
     """
     Read tool.engtest settings and apply any CLI worker override.
     """
-    try:
-        with path.open("rb") as file:
-            project = tomllib.load(file, parse_float=Decimal)
-    except FileNotFoundError:
-        return Configuration(workers=workers_override)
-    except InvalidOperation as exc:
-        raise ValueError("invalid TOML decimal") from exc
-
-    tool = project.get("tool", {})
-    if not isinstance(tool, dict):
-        raise TypeError("tool must be a TOML table")
-    engtest = tool.get("engtest", {})
-    if not isinstance(engtest, dict):
-        raise TypeError("tool.engtest must be a TOML table")
+    engtest = read_engtest_settings(path)
     random_order = engtest.get("random_order", True)
     if not isinstance(random_order, bool):
         raise TypeError("tool.engtest.random_order must be a TOML boolean")
@@ -60,6 +47,27 @@ def load_configuration(
             'tool.engtest.workers must be "auto" or a non-negative integer'
         )
     return Configuration(random_order, workers, _coverage_thresholds(engtest))
+
+
+def read_engtest_settings(path: pathlib.Path) -> dict[str, Any]:
+    """
+    Read the shared tool.engtest table.
+    """
+    try:
+        with path.open("rb") as file:
+            project = tomllib.load(file, parse_float=Decimal)
+    except FileNotFoundError:
+        return {}
+    except InvalidOperation as exc:
+        raise ValueError("invalid TOML decimal") from exc
+
+    tool = project.get("tool", {})
+    if not isinstance(tool, dict):
+        raise TypeError("tool must be a TOML table")
+    engtest = tool.get("engtest", {})
+    if not isinstance(engtest, dict):
+        raise TypeError("tool.engtest must be a TOML table")
+    return engtest
 
 
 def _coverage_thresholds(engtest: dict[str, Any]) -> CoverageThresholds | None:

@@ -54,6 +54,11 @@ def main() -> ExitCode:
 
     Discovery errors take precedence over test failures in the exit code.
     """
+    if sys.argv[1:2] == ["lint"]:
+        from engtest.lint._cli import run_lint
+
+        return ExitCode(run_lint(sys.argv[2:]))
+
     if sys.argv[1:2] == ["coverage"]:
         parser = argparse.ArgumentParser(
             prog="engtest coverage",
@@ -70,7 +75,8 @@ def main() -> ExitCode:
 
     parser = argparse.ArgumentParser(
         description="Run ordinary Python test functions.",
-        epilog="Use 'engtest coverage' to view saved coverage.",
+        epilog="Use 'engtest coverage' to view saved coverage or "
+        "'engtest lint' to check source structure.",
     )
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(

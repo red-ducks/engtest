@@ -22,6 +22,7 @@ def test_help_lists_directory_targets() -> None:
     The help describes directory targets, function patterns, and row labels.
     """
     root = data.tempdir()
+
     result = run_engtest(root, "--help")
 
     assert result.returncode == 0, result.stderr
@@ -42,7 +43,6 @@ def test_reported_seed_replays_execution_order() -> None:
         "def test_division():\n    assert 6 // 2 == 3\n",
         "def test_subtraction():\n    assert 5 - 2 == 4\n",
     )
-
     result = run_engtest(root, target)
     assert result.returncode == 1, result.stderr + result.stdout
     manifest = read_run(root)
@@ -74,6 +74,7 @@ def test_non_integer_seed_exits_with_a_usage_error() -> None:
     A non-integer seed is a usage error, so stderr identifies --seed.
     """
     root = data.tempdir()
+
     result = run_engtest(root, "--seed", "abc")
 
     assert result.returncode == 2, result.stderr + result.stdout
@@ -134,7 +135,6 @@ def test_failed_run_prints_assertion_values_and_keeps_full_diagnostics_in_json()
     ]
     assert len(lines) == 9
     assert result.stderr == ""
-
     trace_path = root / lines[8].removeprefix("  Trace: ")
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
     assert trace["id"] == "test_cart.py::test_discount"

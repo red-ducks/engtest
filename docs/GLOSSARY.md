@@ -59,3 +59,12 @@ the working directory, tied to the project files and execution environment.
 
 **Affected Test Case**. A Test Case with an observed dependency on a changed
 file or whose own Test File changed.
+
+**Lint Rule**. An annotated Python function that asserts properties of a
+source object.
+
+**Block**. A group of consecutive statements in the immediate body of a
+function, separated from adjacent groups by blank lines.
+
+**Lint Violation**. A failed assertion from applying a Lint Rule to a source
+object.

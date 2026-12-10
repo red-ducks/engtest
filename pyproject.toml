@@ -8,6 +8,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "coverage>=7.18,<8",
+    "libcst>=1.8,<2",
     "rich>=14,<16",
 ]
 classifiers = [
@@ -47,3 +48,13 @@ extend-select = ["I", "TID252"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"
+
+[tool.engtest.lint]
+rules = ["lint.rules:arrange_act_assert"]
+paths = ["tests", "integration/cli"]
+exclude = [
+    "tests/testdata",
+    "tests/data_api/testdata",
+    "integration/cli/data",
+    "integration/cli/testdata",
+]

@@ -19,7 +19,9 @@ def test_serial_row_ownership():
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_rows.py.txt", root / "test_rows.py")
     shutil.copy(FIXTURE / "subject.py", root)
+
     result = run_engtest(root, "-n", "0", "--seed", "1")
+
     assert result.returncode == 1
     run = read_run(root)
     assert run["coverage"]["status"] == "partial"
@@ -48,7 +50,9 @@ def test_automatic_single_case_collects_on_the_runner_thread():
     """
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_thread.py.txt", root / "test_thread.py")
+
     result = run_engtest(root)
+
     assert result.returncode == 0
     run = read_run(root)
     assert run["workers"] == "auto"
@@ -70,7 +74,9 @@ def test_worker_rediscovery_error_retains_discovery_hits():
     root = data.tempdir()
     fixture = FIXTURE.parent / "worker-discovery"
     shutil.copy(fixture / "test_worker.py.txt", root / "test_worker.py")
+
     result = run_engtest(root, "-n", "2")
+
     assert result.returncode == 2
     assert "worker cannot load this file" in result.stderr
     info = read_run(root)["coverage"]
@@ -90,7 +96,9 @@ def test_lost_tracer_reports_uncollected():
     """
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_trace.py.txt", root / "test_trace.py")
+
     result = run_engtest(root)
+
     assert result.returncode == 0
     info = read_run(root)["coverage"]
     assert info["status"] == "uncollected" and "path" not in info
@@ -104,7 +112,9 @@ def test_discovery_error_retains_partial_coverage():
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_thread.py.txt", root / "test_thread.py")
     shutil.copy(FIXTURE / "test_bad.py.txt", root / "test_bad.py")
+
     result = run_engtest(root)
+
     assert result.returncode == 2
     info = read_run(root)["coverage"]
     assert info["status"] == "partial"
@@ -120,7 +130,9 @@ def test_displaced_collector_keeps_failed_result():
     """
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_nested.py.txt", root / "test_nested.py")
+
     result = run_engtest(root)
+
     assert result.returncode == 1
     run = read_run(root)
     assert run["tests"][0]["status"] == "failed"
@@ -141,15 +153,19 @@ def test_symlinked_test_records_its_source_scope():
         link.symlink_to(source)
     except (NotImplementedError, OSError):
         return  # Some platforms require privileges to create symbolic links.
-    assert run_engtest(root, link.name).returncode == 0
+    other = data.tempdir()
+    (other / link.name).symlink_to(source)
+
+    targeted = run_engtest(root, link.name)
+    full = run_engtest(other)
+
+    assert targeted.returncode == 0, targeted.stderr
+    assert full.returncode == 0, full.stderr
     run = read_run(root)
     assert run["coverage"]["status"] == "complete"
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     files = json.loads(artifact.read_text())["shards"][0]["files"]
     assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
-    other = data.tempdir()
-    (other / link.name).symlink_to(source)
-    assert run_engtest(other).returncode == 0
     info = read_run(other)["coverage"]
     assert info["status"] == "partial" and "test_link.py" in info["reason"]
 
@@ -161,7 +177,10 @@ def test_parallel_row_ownership():
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_workers.py.txt", root / "test_workers.py")
     shutil.copy(FIXTURE / "subject.py", root)
-    assert run_engtest(root, "-n", "2", "--seed", "1").returncode == 0
+
+    result = run_engtest(root, "-n", "2", "--seed", "1")
+
+    assert result.returncode == 0
     assert (root / "True").read_text() != (root / "False").read_text()
     info = read_run(root)["coverage"]
     assert info == {"status": "complete", "workers": 2, "path": "coverage.json"}
@@ -196,7 +215,9 @@ def test_worker_loss_preserves_returned_case():
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_worker_loss.py.txt", root / "test_loss.py")
     shutil.copy(FIXTURE / "subject.py", root)
+
     result = run_engtest(root, "-n", "2", "--seed", "5")
+
     assert result.returncode == 2
     assert "Parallel workers failed" in result.stderr
     run = read_run(root)
@@ -230,7 +251,10 @@ def test_worker_incompatible_source():
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_changed.py.txt", root / "test_changed.py")
     shutil.copy(FIXTURE / "subject.py", root)
-    assert run_engtest(root, "-n", "2").returncode == 0
+
+    result = run_engtest(root, "-n", "2")
+
+    assert result.returncode == 0
     run = read_run(root)
     assert len(run["tests"]) == 2
     info = run["coverage"]
@@ -257,7 +281,10 @@ def test_serial_distinguishes_a_covered_line_from_a_missed_exit():
     """
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_branch.py.txt", root / "test_λ[1].py")
-    assert run_engtest(root, "-n", "0").returncode == 0
+
+    result = run_engtest(root, "-n", "0")
+
+    assert result.returncode == 0
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     coverage = json.loads(artifact.read_text())
     assert coverage["schema_version"] == 2
@@ -276,7 +303,10 @@ def test_resuming_a_generator_preserves_line_attribution():
     """
     root = data.tempdir()
     shutil.copy(FIXTURE / "test_generator_resume.py.txt", root / "test_resume.py")
-    assert run_engtest(root, "-n", "0", "--seed", "0").returncode == 0
+
+    result = run_engtest(root, "-n", "0", "--seed", "0")
+
+    assert result.returncode == 0
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     file = json.loads(artifact.read_text())["shards"][0]["files"]["test_resume.py"]
     first = "case:test_resume.py::test_first"
