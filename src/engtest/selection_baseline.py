@@ -72,6 +72,29 @@ def build_baseline(
     ):
         return None
 
+    observations = _coverage_observations(files, coverage)
+    if observations is None:
+        return None
+    hits, discovery = observations
+
+    case_paths, test_paths = _case_dependencies(root, files, cases, results, hits)
+    observed = set(discovery).union(*hits.values())
+    signatures = _discovery_signatures(root, files, observed, discovery, test_paths)
+    if signatures is None:
+        return None
+
+    return {
+        "version": BASELINE_VERSION,
+        "environment": environment,
+        "files": files,
+        "cases": case_paths,
+        "discovery": signatures,
+    }
+
+
+def _coverage_observations(
+    files: GitSnapshot, coverage: RunCoverage
+) -> tuple[dict[str, set[str]], dict[str, set[int]]] | None:
     hits: dict[str, set[str]] = defaultdict(set)
     discovery: dict[str, set[int]] = defaultdict(set)
     for shard in coverage.shards:
@@ -83,7 +106,16 @@ def build_baseline(
                     hits[owner.removeprefix("case:")].add(path)
                 elif owner in {"discovery", "worker-discovery"}:
                     discovery[path].update(file["contexts"].get(owner, ()))
+    return hits, discovery
 
+
+def _case_dependencies(
+    root: pathlib.Path,
+    files: GitSnapshot,
+    cases: list["TestCase"],
+    results: list["TestResult"],
+    hits: dict[str, set[str]],
+) -> tuple[dict[str, list[str]], set[str]]:
     case_paths: dict[str, list[str]] = {}
     test_paths = set()
     results_by_id = {result.id: result for result in results}
@@ -100,9 +132,17 @@ def build_baseline(
             path in files and files[path]["digest"] for path in paths
         ):
             case_paths[case.id] = sorted(paths)
+    return case_paths, test_paths
 
+
+def _discovery_signatures(
+    root: pathlib.Path,
+    files: GitSnapshot,
+    observed: set[str],
+    discovery: dict[str, set[int]],
+    test_paths: set[str],
+) -> dict[str, DiscoverySignature] | None:
     signatures = {}
-    observed = set(discovery).union(*hits.values())
     for path in observed:
         if path not in files or not files[path]["digest"]:
             continue
@@ -115,14 +155,7 @@ def build_baseline(
             )
         except (OSError, SyntaxError, ValueError, RecursionError):
             return None
-
-    return {
-        "version": BASELINE_VERSION,
-        "environment": environment,
-        "files": files,
-        "cases": case_paths,
-        "discovery": signatures,
-    }
+    return signatures
 
 
 def load_baseline(root: pathlib.Path) -> Baseline:

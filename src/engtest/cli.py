@@ -13,13 +13,17 @@ import time
 
 from coverage.exceptions import CoverageException
 
-from engtest.capture import capture_output
-from engtest.configuration import CoverageThresholds, WorkerCount, load_configuration
+from engtest.capture import CapturedOutput, capture_output
+from engtest.configuration import (
+    CoverageThresholds,
+    WorkerCount,
+    load_configuration,
+)
 from engtest.coverage_artifact import RunCoverage
 from engtest.coverage_thresholds import source_digests, unmet_thresholds
 from engtest.diagnostics import TracePaths, write_diagnostics
 from engtest.discovery import Discovery, discover
-from engtest.execution import RunResult, run_tests
+from engtest.execution import ExecutionResult, RunResult, run_tests
 from engtest.git_snapshot import GitSnapshot, SnapshotError, read_git_snapshot
 from engtest.line_coverage import CoverageCollector
 from engtest.module_loading import fresh_import_cache, prepend_import_path
@@ -60,19 +64,27 @@ def main() -> ExitCode:
         return ExitCode(run_lint(sys.argv[2:]))
 
     if sys.argv[1:2] == ["coverage"]:
-        parser = argparse.ArgumentParser(
-            prog="engtest coverage",
-            description="Show coverage from the latest test run.",
-        )
-        parser.add_argument(
-            "file", nargs="?", type=pathlib.Path, help="show annotated source"
-        )
-        args = parser.parse_args(sys.argv[2:])
-        from engtest.coverage_report import report_saved_coverage
+        return _coverage_command(sys.argv[2:])
 
-        report_saved_coverage(pathlib.Path.cwd(), args.file)
-        return ExitCode.SUCCESS
+    return _run_command(_test_parser())
 
+
+def _coverage_command(argv: list[str]) -> ExitCode:
+    parser = argparse.ArgumentParser(
+        prog="engtest coverage",
+        description="Show coverage from the latest test run.",
+    )
+    parser.add_argument(
+        "file", nargs="?", type=pathlib.Path, help="show annotated source"
+    )
+    args = parser.parse_args(argv)
+    from engtest.coverage_report import report_saved_coverage
+
+    report_saved_coverage(pathlib.Path.cwd(), args.file)
+    return ExitCode.SUCCESS
+
+
+def _test_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run ordinary Python test functions.",
         epilog="Use 'engtest coverage' to view saved coverage or "
@@ -95,6 +107,10 @@ def main() -> ExitCode:
         metavar="auto | N",
         help="number of worker processes (defaults to auto, with 0 for serial execution)",
     )
+    return parser
+
+
+def _run_command(parser: argparse.ArgumentParser) -> ExitCode:
     args = parser.parse_args()
 
     if not __debug__:
@@ -108,33 +124,79 @@ def main() -> ExitCode:
     except (OSError, TypeError, ValueError) as exc:
         parser.error(f"{config_path}: {exc}")
 
-    sources: dict[str, str] | str = "run without a Target to check project coverage"
-    if config.coverage is not None and args.target is None:
-        try:
-            sources = source_digests(root, config.coverage.source)
-        except (OSError, ValueError, RuntimeError) as exc:
-            sources = str(exc)
+    sources = _threshold_sources(root, config.coverage, args.target)
 
     seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
     snapshot, snapshot_error = _snapshot(root, args.target)
     environment = environment_signature(config.workers) if snapshot is not None else ""
-    selection = None
+    selection = _initial_selection(args, config.coverage, snapshot, snapshot_error)
+    discovery, discovery_output, execution, coverage, selection = _execute(
+        root, args.target, config.workers, seed, snapshot, environment, selection
+    )
+    if coverage.unavailable:
+        print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
+    run = RunResult(
+        root,
+        args.target,
+        seed,
+        time.perf_counter() - start,
+        execution.tests,
+        discovery.errors + execution.discovery_errors,
+        discovery_output,
+        config.workers,
+        selection,
+        args.all or (snapshot is not None and selection.mode == "full"),
+    )
+    return _finish_run(
+        run, discovery, coverage, snapshot, environment, config.coverage, sources
+    )
+
+
+def _threshold_sources(
+    root: pathlib.Path, settings: CoverageThresholds | None, target: str | None
+) -> dict[str, str] | str:
+    if settings is None or target is not None:
+        return "run without a Target to check project coverage"
+    try:
+        return source_digests(root, settings.source)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return str(exc)
+
+
+def _initial_selection(
+    args: argparse.Namespace,
+    thresholds: CoverageThresholds | None,
+    snapshot: GitSnapshot | None,
+    snapshot_error: str,
+) -> Selection | None:
     if args.target is not None:
-        selection = Selection("target", "explicit Target")
-    elif args.all:
-        selection = Selection("full", "--all")
-    elif config.coverage is not None:
-        selection = Selection("full", "coverage minimums require a full run")
-    elif snapshot is None:
-        selection = Selection("full", snapshot_error)
-    collector = CoverageCollector(root, args.target)
+        return Selection("target", "explicit Target")
+    if args.all:
+        return Selection("full", "--all")
+    if thresholds is not None:
+        return Selection("full", "coverage minimums require a full run")
+    if snapshot is None:
+        return Selection("full", snapshot_error)
+    return None
+
+
+def _execute(
+    root: pathlib.Path,
+    target: str | None,
+    workers: WorkerCount | None,
+    seed: int | None,
+    snapshot: GitSnapshot | None,
+    environment: str,
+    selection: Selection | None,
+) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection]:
+    collector = CoverageCollector(root, target)
     cache = fresh_import_cache() if snapshot is not None else contextlib.nullcontext()
     with prepend_import_path(root), cache:
         with collector.collect():
             with capture_output() as discovery_output:
-                discovery = discover(root, args.target)
+                discovery = discover(root, target)
             collector.switch("runner")
             if selection is None:
                 assert snapshot is not None
@@ -151,29 +213,27 @@ def main() -> ExitCode:
                         if test.id in selection.included
                     ],
                 )
-            count = worker_count(config.workers, len(assigned.tests))
+            count = worker_count(workers, len(assigned.tests))
             if count <= 1:
                 execution = run_tests(assigned.tests, seed, collector.case)
         if count > 1:
             coverage = collector.result(count, [], "parent")
-            execution = run_parallel(root, args.target, assigned, seed, count, coverage)
+            execution = run_parallel(root, target, assigned, seed, count, coverage)
         else:
             coverage = collector.result(count, assigned.tests)
 
-    if coverage.unavailable:
-        print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
-    run = RunResult(
-        root,
-        args.target,
-        seed,
-        time.perf_counter() - start,
-        execution.tests,
-        discovery.errors + execution.discovery_errors,
-        discovery_output,
-        config.workers,
-        selection,
-        args.all or (snapshot is not None and selection.mode == "full"),
-    )
+    return discovery, discovery_output, execution, coverage, selection
+
+
+def _finish_run(
+    run: RunResult,
+    discovery: Discovery,
+    coverage: RunCoverage,
+    snapshot: GitSnapshot | None,
+    environment: str,
+    thresholds: CoverageThresholds | None,
+    sources: dict[str, str] | str,
+) -> ExitCode:
     exit_code = _exit_code(run)
     try:
         paths = write_diagnostics(run, coverage)
@@ -182,13 +242,15 @@ def main() -> ExitCode:
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
         paths = TracePaths()
-    if selection.mode == "full" and snapshot is not None:
+    if (
+        run.selection is not None
+        and run.selection.mode == "full"
+        and snapshot is not None
+    ):
         _refresh_baseline(run, discovery, coverage, snapshot, environment, exit_code)
     report(run, paths)
-    if config.coverage is not None:
-        return _threshold_exit_code(
-            run.root, config.coverage, sources, coverage, exit_code
-        )
+    if thresholds is not None:
+        return _threshold_exit_code(run.root, thresholds, sources, coverage, exit_code)
     return exit_code
 
 

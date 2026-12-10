@@ -44,6 +44,28 @@ def test_act_assert(number):
     assert result == 15
 """
 
+WITH_MULTILINE_EXPRESSION = VALID.replace(
+    "    number = 10",
+    '    text = """first\n\nlast"""\n    number = (\n        10\n\n    )',
+)
+WITH_CONDITIONAL_ASSERTION = VALID.replace(
+    "    assert result == 15",
+    "    if result:\n        value = result\n\n        assert value == 15",
+)
+WITH_NESTED_ASSERTIONS = VALID.replace(
+    "    assert result == 15",
+    "    def inner():\n        assert result == 15\n    class Guard:\n        assert result == 15",
+)
+WITH_PHASE_COMMENTS = (
+    VALID.replace(
+        "    number = 10",
+        '    """Add two numbers."""\n\n    # Arrange\n    number = 10',
+    )
+    .replace("    increment", "    # Increment\n    increment")
+    .replace("    result", "    # Act\n    result")
+    .replace("    assert", "    # Assert\n    assert")
+)
+
 
 @param(VALID, None)
 @param(
@@ -77,37 +99,10 @@ def test_act_assert(number):
     VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)"
 )
 @param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), None)
-@param(
-    VALID.replace(
-        "    number = 10",
-        '    text = """first\n\nlast"""\n    number = (\n        10\n\n    )',
-    ),
-    None,
-)
-@param(
-    VALID.replace(
-        "    assert result == 15",
-        "    if result:\n        value = result\n\n        assert value == 15",
-    ),
-    None,
-)
-@param(
-    VALID.replace(
-        "    assert result == 15",
-        "    def inner():\n        assert result == 15\n    class Guard:\n        assert result == 15",
-    ),
-    "assert blocks[-1].contains_assertion",
-)
-@param(
-    VALID.replace(
-        "    number = 10",
-        '    """Add two numbers."""\n\n    # Arrange\n    number = 10',
-    )
-    .replace("    increment", "    # Increment\n    increment")
-    .replace("    result", "    # Act\n    result")
-    .replace("    assert", "    # Assert\n    assert"),
-    None,
-)
+@param(WITH_MULTILINE_EXPRESSION, None)
+@param(WITH_CONDITIONAL_ASSERTION, None)
+@param(WITH_NESTED_ASSERTIONS, "assert blocks[-1].contains_assertion")
+@param(WITH_PHASE_COMMENTS, None)
 def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) -> None:
     """
     Distinguish phase separators from whitespace inside Python statements.

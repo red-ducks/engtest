@@ -59,18 +59,7 @@ def run_lint(argv: list[str]) -> int:
         for target in targets:
             files.update(_source_files(root / target, excluded, errors))
         for file in sorted(files):
-            label = source_location(root, str(file), None)
-            try:
-                content = file.read_bytes()
-                encoding, _ = tokenize.detect_encoding(io.BytesIO(content).readline)
-                violations.extend(
-                    _check_rules(rules, content.decode(encoding), label, errors)
-                )
-            except ParserSyntaxError as exc:
-                location = f"{label}:{exc.raw_line}:{exc.raw_column + 1}"
-                errors.append(f"{location}: {exc.message}")
-            except (OSError, SyntaxError, UnicodeError) as exc:
-                errors.append(f"{label}: {type(exc).__name__}: {exc}")
+            violations.extend(_check_file(root, file, rules, errors))
 
     if args.json:
         print(
@@ -81,6 +70,22 @@ def run_lint(argv: list[str]) -> int:
     else:
         _report(violations, errors, len(files))
     return 2 if errors else int(bool(violations))
+
+
+def _check_file(
+    root: Path, file: Path, rules: list[Rule], errors: list[str]
+) -> list[Violation]:
+    label = source_location(root, str(file), None)
+    try:
+        content = file.read_bytes()
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(content).readline)
+        return _check_rules(rules, content.decode(encoding), label, errors)
+    except ParserSyntaxError as exc:
+        location = f"{label}:{exc.raw_line}:{exc.raw_column + 1}"
+        errors.append(f"{location}: {exc.message}")
+    except (OSError, SyntaxError, UnicodeError) as exc:
+        errors.append(f"{label}: {type(exc).__name__}: {exc}")
+    return []
 
 
 def _strings(name: str, value: object) -> list[str]:

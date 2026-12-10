@@ -30,65 +30,9 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
     runs.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory = pathlib.Path(tempfile.mkdtemp(prefix="run-", dir=runs))
     paths = TracePaths()
-    tests = []
-    for index, result in enumerate(run.tests):
-        record: dict[str, object] = {
-            "id": result.id,
-            "duration": result.duration,
-            "status": "passed" if result.failure is None else "failed",
-        }
-        if result.failure is None:
-            record.update(dataclasses.asdict(result.output))
-            record["data_files"] = result.data_files
-        else:
-            trace = directory / f"f{len(paths.tests) + 1:03}.json"
-            _write_failed_test_trace(trace, record, result, result.failure)
-            record["trace"] = trace.name
-            paths.tests[index] = trace.relative_to(run.root).as_posix()
-        tests.append(record)
-
-    errors = []
-    for index, error in enumerate(run.discovery_errors):
-        trace = directory / f"e{index + 1:03}.json"
-        record = {"path": error.path, "message": error.message, "trace": trace.name}
-        failure = error.failure
-        _write_json(
-            trace,
-            {
-                "path": error.path,
-                "message": error.message,
-                "location": error.location,
-                "run": "run.json",
-                "exceptions": failure.exceptions if failure is not None else [],
-                "traceback": failure.traceback if failure is not None else None,
-            },
-        )
-        paths.discovery_errors[index] = trace.relative_to(run.root).as_posix()
-        errors.append(record)
-
-    coverage_info: dict[str, object] = {"workers": coverage.workers}
-    selected = run.selection is not None and run.selection.mode == "selected"
-    if coverage.unavailable is not None:
-        coverage_info.update(status="uncollected", reason=coverage.unavailable)
-    else:
-        if coverage.partial_reason:
-            coverage_info["reason"] = coverage.partial_reason
-        elif selected:
-            coverage_info["reason"] = "affected Test Cases only"
-        partial = (
-            bool(coverage.partial_reason)
-            or selected
-            or not run.tests
-            or bool(errors)
-            or any(result.failure for result in run.tests)
-        )
-        coverage_info.update(
-            status="partial" if partial else "complete", path="coverage.json"
-        )
-        artifact = branch_artifact(coverage)
-        if run.selection is not None:
-            artifact["test_scope"] = run.selection.mode
-        _write_json(directory / "coverage.json", artifact)
+    tests = _test_records(run, directory, paths)
+    errors = _discovery_error_records(run, directory, paths)
+    coverage_info = _write_coverage(run, coverage, directory)
     _write_json(
         directory / "run.json.tmp",
         {
@@ -112,6 +56,81 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
     )
     (directory / "run.json.tmp").replace(directory / "run.json")
     return paths
+
+
+def _test_records(
+    run: RunResult, directory: pathlib.Path, paths: TracePaths
+) -> list[dict[str, object]]:
+    tests = []
+    for index, result in enumerate(run.tests):
+        record: dict[str, object] = {
+            "id": result.id,
+            "duration": result.duration,
+            "status": "passed" if result.failure is None else "failed",
+        }
+        if result.failure is None:
+            record.update(dataclasses.asdict(result.output))
+            record["data_files"] = result.data_files
+        else:
+            trace = directory / f"f{len(paths.tests) + 1:03}.json"
+            _write_failed_test_trace(trace, record, result, result.failure)
+            record["trace"] = trace.name
+            paths.tests[index] = trace.relative_to(run.root).as_posix()
+        tests.append(record)
+    return tests
+
+
+def _discovery_error_records(
+    run: RunResult, directory: pathlib.Path, paths: TracePaths
+) -> list[dict[str, str]]:
+    errors = []
+    for index, error in enumerate(run.discovery_errors):
+        trace = directory / f"e{index + 1:03}.json"
+        record = {"path": error.path, "message": error.message, "trace": trace.name}
+        failure = error.failure
+        _write_json(
+            trace,
+            {
+                "path": error.path,
+                "message": error.message,
+                "location": error.location,
+                "run": "run.json",
+                "exceptions": failure.exceptions if failure is not None else [],
+                "traceback": failure.traceback if failure is not None else None,
+            },
+        )
+        paths.discovery_errors[index] = trace.relative_to(run.root).as_posix()
+        errors.append(record)
+    return errors
+
+
+def _write_coverage(
+    run: RunResult, coverage: RunCoverage, directory: pathlib.Path
+) -> dict[str, object]:
+    coverage_info: dict[str, object] = {"workers": coverage.workers}
+    selected = run.selection is not None and run.selection.mode == "selected"
+    if coverage.unavailable is not None:
+        coverage_info.update(status="uncollected", reason=coverage.unavailable)
+    else:
+        if coverage.partial_reason:
+            coverage_info["reason"] = coverage.partial_reason
+        elif selected:
+            coverage_info["reason"] = "affected Test Cases only"
+        partial = (
+            bool(coverage.partial_reason)
+            or selected
+            or not run.tests
+            or bool(run.discovery_errors)
+            or any(result.failure for result in run.tests)
+        )
+        coverage_info.update(
+            status="partial" if partial else "complete", path="coverage.json"
+        )
+        artifact = branch_artifact(coverage)
+        if run.selection is not None:
+            artifact["test_scope"] = run.selection.mode
+        _write_json(directory / "coverage.json", artifact)
+    return coverage_info
 
 
 def _write_failed_test_trace(
