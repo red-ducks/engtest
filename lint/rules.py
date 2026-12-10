@@ -6,7 +6,7 @@ import io
 import tokenize
 from pathlib import Path
 
-from engtest.lint import Function, rule
+from engtest.lint import Function, IfHeader, rule
 
 
 @rule
@@ -18,20 +18,21 @@ def function_length(function: Function) -> None:
 
 
 @rule
+def single_line_if_header(header: IfHeader) -> None:
+    """
+    Keep the keyword, condition, and colon on one physical line.
+    """
+    assert header.line_count == 1, "Keep the if or elif header on one line"
+
+
+@rule
 def arrange_act_assert(function: Function) -> None:
     """
     Require separate test phases when the test uses them.
     """
     parts = Path(function.path).parts
-    if (
-        function.path != "<string>"
-        and parts[:1] != ("tests",)
-        and parts[:2]
-        != (
-            "integration",
-            "cli",
-        )
-    ):
+    in_suite = parts[:1] == ("tests",) or parts[:2] == ("integration", "cli")
+    if function.path != "<string>" and not in_suite:
         return
     if not function.name.startswith("test_"):
         return

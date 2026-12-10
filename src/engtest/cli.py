@@ -278,11 +278,8 @@ def _refresh_baseline(
     exit_code: ExitCode,
 ) -> None:
     baseline = None
-    if (
-        exit_code == ExitCode.SUCCESS
-        and snapshot == _snapshot(run.root, None)[0]
-        and environment == environment_signature(run.workers)
-    ):
+    stable_source = exit_code == ExitCode.SUCCESS and snapshot == _snapshot(run.root, None)[0]
+    if stable_source and environment == environment_signature(run.workers):
         baseline = build_baseline(run.root, snapshot, environment, discovery.tests, run.tests, coverage)
     try:
         save_baseline(run.root, baseline)

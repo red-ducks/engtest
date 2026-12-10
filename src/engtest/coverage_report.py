@@ -62,10 +62,8 @@ def _saved_coverage(
     if status not in ("complete", "partial") or coverage.get("path") != "coverage.json":
         return None
     artifact = json.loads(manifest.with_name("coverage.json").read_bytes())
-    if (artifact["schema_version"], artifact["mode"]) not in (
-        (1, "lines"),
-        (2, "branches"),
-    ):
+    version_and_mode = artifact["schema_version"], artifact["mode"]
+    if version_and_mode not in ((1, "lines"), (2, "branches")):
         return None
     files: dict[str, list[SavedFileCoverage]] = defaultdict(list)
     for shard in artifact["shards"]:
@@ -132,9 +130,8 @@ def _source_report(
         content = source.read_bytes()
     except OSError:
         return Text(f"Source unavailable: {label}")
-    if hashlib.sha256(content).hexdigest() != digest or any(
-        file["sha256_at_export"] != digest for file in observations
-    ):
+    source_changed = hashlib.sha256(content).hexdigest() != digest
+    if source_changed or any(file["sha256_at_export"] != digest for file in observations):
         return Text(f"Source differs from the saved run: {label}")
 
     try:

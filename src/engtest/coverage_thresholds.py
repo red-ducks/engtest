@@ -23,11 +23,8 @@ def source_digests(root: pathlib.Path, source: pathlib.Path) -> dict[str, str]:
     Identify the in-scope sources before and after the run.
     """
     directory = root / source
-    if (
-        any(part.startswith(".") or part in _OMITTED_DIRS for part in source.parts)
-        or directory.resolve(strict=True) != directory
-        or not directory.is_dir()
-    ):
+    omitted = any(part.startswith(".") or part in _OMITTED_DIRS for part in source.parts)
+    if omitted or directory.resolve(strict=True) != directory or not directory.is_dir():
         raise ValueError(f"expected a regular production directory: {source}")
 
     def walk_error(error: OSError) -> None:

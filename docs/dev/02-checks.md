@@ -15,7 +15,11 @@ uv run --locked ty check
 The engtest suite covers Discovery, execution, and the installed CLI. To run
 only its CLI scenarios, use `uv run --locked engtest integration/cli`.
 
-The lint command limits functions in source, lint helpers, and tests to 50
+The lint command requires each `if` and `elif` header through its colon to
+fit on one physical line. Extract long conditions into named expressions.
+Ruff formats Python with a line length of 120.
+
+The lint command also limits functions in source, lint helpers, and tests to 50
 physical lines. The count includes decorators, signatures, docstrings,
 comments, and blank lines within the function. Python fixture directories
 are excluded.

@@ -59,15 +59,10 @@ def build_baseline(
     Keep only usable observations from a complete result and stable source bytes.
     """
     expected = {case.id for case in cases}
-    if (
-        coverage.unavailable
-        or coverage.partial_reason
-        or not coverage.shards
-        or not expected
-        or len(cases) != len(results)
-        or expected != {result.id for result in results}
-        or any(result.failure for result in results)
-    ):
+    unavailable = coverage.unavailable or coverage.partial_reason or not coverage.shards
+    if unavailable or not expected or len(cases) != len(results):
+        return None
+    if expected != {result.id for result in results} or any(result.failure for result in results):
         return None
 
     observations = _coverage_observations(files, coverage)

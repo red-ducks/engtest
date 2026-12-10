@@ -105,12 +105,8 @@ class WorkerShards:
         self, name: str, file: FileCoverage, allowed: set[str], part: RunCoverage
     ) -> FileCoverage:
         for owner, lines in file["contexts"].items():
-            if (
-                owner not in allowed
-                or not isinstance(lines, list)
-                or not lines
-                or any(type(n) is not int or n <= 0 for n in lines)
-            ):
+            invalid_context = owner not in allowed or not isinstance(lines, list) or not lines
+            if invalid_context or any(type(n) is not int or n <= 0 for n in lines):
                 raise ValueError(f"invalid observations for {name}")
         for field in ("observed_arcs", "observed_branches"):
             for owner, arcs in file[field].items():
@@ -121,12 +117,8 @@ class WorkerShards:
             raise ValueError(f"invalid possible branches for {name}")
         raw = file["observed_arcs"]
         normalized = file["observed_branches"]
-        if (
-            branches is None
-            or not file["contexts"].keys() <= raw.keys()
-            or raw.keys() != normalized.keys()
-            or any(not arcs for arcs in raw.values())
-        ):
+        missing_arcs = branches is None or not file["contexts"].keys() <= raw.keys()
+        if missing_arcs or raw.keys() != normalized.keys() or any(not arcs for arcs in raw.values()):
             part.partial_reason = part.partial_reason or f"incomplete branches for {name}"
         if any(not set(arcs).issubset(branches or ()) for arcs in normalized.values()):
             raise ValueError(f"invalid observed branches for {name}")

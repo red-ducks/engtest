@@ -3,9 +3,42 @@ Exercise lint discovery and reporting through the installed CLI.
 """
 
 import json
+import shutil
+from pathlib import Path
 
 from engtest import data
-from integration.cli_support import run_engtest
+from integration.cli_support import run_engtest, temporary_project
+
+
+def test_lint_rejects_split_if_headers() -> None:
+    """
+    Report the keyword for split headers and allow multiline bodies.
+    """
+    test_dir = Path(__file__).resolve().parent
+    fixture = test_dir / "data/if-headers/subject.py.txt"
+    repo = test_dir.parents[1]
+
+    with temporary_project() as root:
+        shutil.copyfile(repo / "pyproject.toml", root / "pyproject.toml")
+        for name in ("lint", "src", "tests", "integration/cli/data"):
+            (root / name).mkdir(parents=True)
+        for name in ("__init__.py", "rules.py"):
+            shutil.copyfile(repo / "lint" / name, root / "lint" / name)
+        shutil.copyfile(fixture, root / "src/subject.py")
+        shutil.copyfile(fixture, root / "integration/cli/data/excluded.py")
+
+        result = run_engtest(root, "lint", "--json")
+
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert report["errors"] == []
+    assert {entry["path"] for entry in report["violations"]} == {"src/subject.py"}
+    findings = [(entry["rule_name"], entry["line"], entry["column"]) for entry in report["violations"]]
+    assert findings == [
+        ("single_line_if_header", 1, 1),
+        ("single_line_if_header", 9, 1),
+        ("single_line_if_header", 15, 9),
+    ]
 
 
 def test_lint_reports_all_source_violations() -> None:

@@ -35,6 +35,16 @@ class Function:
     path: str = field(default="<string>", kw_only=True, compare=False, repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class IfHeader:
+    source: str
+    line_count: int
+    path: str
+
+
+SourceObject = Function | IfHeader
+
+
 @dataclass(frozen=True)
 class _Statement:
     node: libcst.BaseStatement | libcst.BaseSmallStatement
@@ -56,7 +66,7 @@ class _Assertions(libcst.CSTVisitor):
         return False
 
 
-class _Functions(libcst.CSTVisitor):
+class _SourceObjects(libcst.CSTVisitor):
     def __init__(
         self,
         lines: list[str],
@@ -68,7 +78,7 @@ class _Functions(libcst.CSTVisitor):
         self.positions = positions
         self.whitespace = whitespace
         self.path = path
-        self.functions: list[tuple[Function, CodePosition]] = []
+        self.objects: list[tuple[SourceObject, CodePosition]] = []
 
     def visit_FunctionDef(self, node: libcst.FunctionDef) -> None:
         position = self.positions[node].start
@@ -77,7 +87,14 @@ class _Functions(libcst.CSTVisitor):
         blocks = self._blocks(node)
         name = unicodedata.normalize("NFKC", node.name.value)
         function = Function(name, _line_count(source), blocks, source, path=self.path)
-        self.functions.append((function, position))
+        self.objects.append((function, position))
+
+    def visit_If(self, node: libcst.If) -> None:
+        start = self.positions[node].start
+        colon = self.whitespace[node.whitespace_after_test].end
+        end = CodePosition(colon.line, colon.column + 1)
+        header = IfHeader(self._text(start, end), end.line - start.line + 1, self.path)
+        self.objects.append((header, start))
 
     def _start(self, node: libcst.CSTNode) -> CodePosition:
         if isinstance(node, (libcst.FunctionDef, libcst.ClassDef)) and node.decorators:
@@ -156,13 +173,13 @@ def _line_count(source: str) -> int:
     return len(io.StringIO(source, newline="").readlines())
 
 
-def functions(source: str, path: str = "<string>") -> list[tuple[Function, CodePosition]]:
+def source_objects(source: str, path: str = "<string>") -> list[tuple[SourceObject, CodePosition]]:
     wrapper = MetadataWrapper(libcst.parse_module(source), unsafe_skip_copy=True)
-    visitor = _Functions(
+    visitor = _SourceObjects(
         io.StringIO(source, newline="").readlines(),
         wrapper.resolve(PositionProvider),
         wrapper.resolve(WhitespaceInclusivePositionProvider),
         path,
     )
     wrapper.visit(visitor)
-    return visitor.functions
+    return visitor.objects

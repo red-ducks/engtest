@@ -17,7 +17,7 @@ from libcst import ParserSyntaxError
 
 from engtest.capture import capture_output
 from engtest.configuration import read_engtest_settings
-from engtest.lint import Rule, Violation, _check_rules, _is_rule
+from engtest.lint import LintRule, Violation, _check_rules, _is_rule
 from engtest.module_loading import prepend_import_path
 from engtest.reporting import assertion_lines, source_location
 
@@ -68,7 +68,7 @@ def run_lint(argv: list[str]) -> int:
     return 2 if errors else int(bool(violations))
 
 
-def _check_file(root: Path, file: Path, rules: list[Rule], errors: list[str]) -> list[Violation]:
+def _check_file(root: Path, file: Path, rules: list[LintRule], errors: list[str]) -> list[Violation]:
     label = source_location(root, str(file), None)
     try:
         content = file.read_bytes()
@@ -88,7 +88,7 @@ def _strings(name: str, value: object) -> list[str]:
     raise TypeError(f"tool.engtest.lint.{name} must be an array of non-empty strings")
 
 
-def _load_rules(references: list[str], errors: list[str]) -> list[Rule]:
+def _load_rules(references: list[str], errors: list[str]) -> list[LintRule]:
     rules = []
     for reference in dict.fromkeys(references):
         module, separator, name = reference.partition(":")
@@ -137,7 +137,8 @@ def _excluded(path: Path, excluded: tuple[Path, ...]) -> bool:
 
 def _report(violations: list[Violation], errors: list[str], file_count: int) -> None:
     for item in violations:
-        print(f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column} ({item.function})")
+        label = f" ({item.function})" if item.function else ""
+        print(f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column}{label}")
         if item.assertion is not None:
             print("\n".join(assertion_lines(item.assertion, item.message)))
         elif item.message:

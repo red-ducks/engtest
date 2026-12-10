@@ -65,11 +65,8 @@ class Target:
             return cls()
         path, separator, function = text.partition("::")
         pattern, row_separator, suffix = function.partition("[")
-        if (
-            not path
-            or (separator and not pattern.replace("*", "_").isidentifier())
-            or (row_separator and (len(suffix) < 2 or not suffix.endswith("]")))
-        ):
+        invalid_target = not path or (separator and not pattern.replace("*", "_").isidentifier())
+        if invalid_target or (row_separator and (len(suffix) < 2 or not suffix.endswith("]"))):
             return DiscoveryError(text, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]")
         return cls(path, pattern or None, suffix[:-1] if row_separator else None)
 
@@ -163,13 +160,13 @@ def collect_file(
 
     function_pattern = discovery.target.function_pattern
     for name, function in vars(module).items():
-        if not (
+        matches_name = (
             isinstance(name, str)
             and name.startswith("test_")
             and (not function_pattern or fnmatch.fnmatchcase(name, function_pattern))
-            and inspect.isfunction(function)
-            and function.__module__ == module.__name__
-        ):
+        )
+        local_test = matches_name and inspect.isfunction(function) and function.__module__ == module.__name__
+        if not local_test:
             continue
 
         _collect_function(f"{label}::{name}", function, path, discovery)
@@ -181,11 +178,12 @@ def _collect_function(
     path: pathlib.Path,
     discovery: Discovery,
 ) -> None:
-    if (
+    unsupported = (
         inspect.iscoroutinefunction(function)
         or inspect.isasyncgenfunction(function)
         or inspect.isgeneratorfunction(function)
-    ):
+    )
+    if unsupported:
         discovery.errors.append(
             DiscoveryError(
                 test_id,

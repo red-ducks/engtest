@@ -78,12 +78,9 @@ def _digest(module: ast.Module, cold: set[str], observed_tests: list[str] | None
         module.body = [node for node in module.body if not (_plain_test(node) and node.name not in known)]
     counts = Counter(node.name for node in module.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)))
     for node in module.body:
-        if (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name in cold
-            and counts[node.name] == 1
-            and not node.decorator_list
-        ):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name in cold and counts[node.name] == 1 and not node.decorator_list:
             doc = ast.get_docstring(node, clean=False)
             node.body = ([] if doc is None else [ast.Expr(ast.Constant(doc))]) + [ast.Pass()]
     return hashlib.sha256(ast.dump(module).encode()).hexdigest()

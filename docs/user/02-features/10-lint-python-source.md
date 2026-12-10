@@ -57,11 +57,11 @@ def test_file_parameter(path: Path) -> None:
     assert path.read_text(encoding="utf-8").strip() == path.stem
 ```
 
-Give the rule one positional parameter annotated with `Function`.
-Engtest visits functions, methods, and nested and async functions. On the
-first failed assertion for a function and rule, engtest records a violation
-and continues. Equality assertions comparing variables or literals can
-include expected and actual values.
+Give the rule one positional parameter annotated with `Function` or `IfHeader`.
+The annotation selects which source objects the rule checks. Engtest records
+one violation per failing rule and source object, then continues checking
+the rest. Equality assertions comparing variables or literals can include
+expected and actual values.
 
 ## Run from the project root
 
@@ -113,7 +113,11 @@ exceptions other than assertion failures propagate to the caller.
   filename or the label supplied to `check`.
 - `Block` exposes `statements` as a tuple of Python source strings,
   `line_count`, `blank_lines_before`, `contains_assertion`, and `source`.
-  Both source objects are read-only.
+- `IfHeader` exposes `source`, `line_count`, and `path` for each `if` and
+  `elif` statement. Its source starts at the keyword and ends at the header's
+  colon. Violations point to the keyword and have an empty function name.
+
+Source objects are read-only.
 
 Blocks group consecutive statements in the immediate body. A blank line
 between statements starts a new block. Blank lines inside multiline
