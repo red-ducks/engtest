@@ -7,6 +7,15 @@ in the main thread of the process running it. This includes default and explicit
 runs. Parallel runs store parent Discovery and each participating worker in
 separate shards. Workers return observations with each completed assignment.
 
+Run `engtest coverage` to see line and branch percentages for each file in the
+latest saved run. The table labels partial, targeted, and affected-test runs.
+A dash means the percentage is unavailable or there were no measurable lines
+or branches. Line percentages require source that matches the saved run.
+If the latest run has no usable coverage, or no run has been saved, the command
+prints `No coverage stats available`. It reads saved data without starting tests.
+
+## Run artifacts
+
 Open the desired run's `run.json` under `.engtest/runs/`. Its `coverage` entry
 gives the resolved worker count and one of three statuses.
 

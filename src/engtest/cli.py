@@ -54,7 +54,21 @@ def main() -> ExitCode:
 
     Discovery errors take precedence over test failures in the exit code.
     """
-    parser = argparse.ArgumentParser(description="Run ordinary Python test functions.")
+    if sys.argv[1:2] == ["coverage"]:
+        parser = argparse.ArgumentParser(
+            prog="engtest coverage",
+            description="Show coverage from the latest test run.",
+        )
+        parser.parse_args(sys.argv[2:])
+        from engtest.coverage_report import report_saved_coverage
+
+        report_saved_coverage(pathlib.Path.cwd())
+        return ExitCode.SUCCESS
+
+    parser = argparse.ArgumentParser(
+        description="Run ordinary Python test functions.",
+        epilog="Use 'engtest coverage' to view saved coverage.",
+    )
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
         "target",
