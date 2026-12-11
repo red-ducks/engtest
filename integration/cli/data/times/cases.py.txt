@@ -1,0 +1,10 @@
+from engtest import param
+
+
+@param(True)
+@param(False)
+def test_value(value):
+    """
+    Produce one passing row and one failing row.
+    """
+    assert value

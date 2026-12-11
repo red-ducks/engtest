@@ -5,7 +5,6 @@ Display the latest published run's coverage in the terminal.
 import hashlib
 import json
 import pathlib
-import stat
 import tempfile
 import tokenize
 from collections import defaultdict
@@ -21,6 +20,7 @@ from rich.table import Table
 from rich.text import Text
 
 from engtest.coverage_artifact import Arc, has_branch_attribution, source_label
+from engtest.diagnostics import latest_manifest
 
 
 class SavedFileCoverage(TypedDict):
@@ -56,7 +56,7 @@ def _saved_coverage(
     """
     Load observations from the latest published run and describe its scope.
     """
-    manifest = _latest_manifest(root / ".engtest" / "runs")
+    manifest = latest_manifest(root)
     if manifest is None:
         return None
     run = json.loads(manifest.read_bytes())
@@ -223,22 +223,6 @@ def _terminal_text(value: str, encoding: str) -> str:
     Preserve printable terminal output by escaping unencodable characters.
     """
     return value.encode(encoding, errors="backslashreplace").decode(encoding)
-
-
-def _latest_manifest(runs: pathlib.Path) -> pathlib.Path | None:
-    """
-    Select the newest regular run manifest by modification time.
-    """
-    candidates = []
-    for path in runs.glob("run-*/run.json"):
-        try:
-            info = path.stat(follow_symlinks=False)
-        except FileNotFoundError:
-            continue
-        if stat.S_ISREG(info.st_mode):
-            candidates.append((info.st_mtime_ns, path))
-    latest = max(candidates, default=None)
-    return latest[1] if latest is not None else None
 
 
 def _line_percentage(

@@ -1,0 +1,1 @@
+{"tests": [{"id": "test_a.py::test_valid", "duration": 1}, {"id": "test_a.py::test_invalid", "duration": -1}]}

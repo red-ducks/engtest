@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "tests": [
+    {"id": "test_a.py::test_small[1]", "duration": 0.999999, "status": "passed"},
+    {"id": "test_a.py::test_limit", "duration": 60, "status": "passed"},
+    {"id": "test_a.py::test_first", "duration": 1, "status": "passed"},
+    {"id": "test_a.py::test_slow", "duration": 90, "status": "failed"},
+    {"id": "test_a.py::test_small[0]", "duration": 0.999999, "status": "passed"},
+    {"id": "test_a.py::test_later", "duration": 1.0001, "status": "passed"},
+    {"id": "test_a.py::test_middle", "duration": 59.999, "status": "passed"}
+  ]
+}

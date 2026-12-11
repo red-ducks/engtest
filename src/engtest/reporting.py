@@ -202,6 +202,14 @@ def _exception_summary(failure: Failure) -> str:
     return failure.name
 
 
+def terminal_label(value: str) -> str:
+    """
+    Keep a label on one line even when stdout cannot encode the original text.
+    """
+    encoding = sys.stdout.encoding or "utf-8"
+    return _one_line(value).encode(encoding, errors="backslashreplace").decode(encoding)
+
+
 def _one_line(value: str) -> str:
     """
     Escape nonprintable characters so a diagnostic stays on one line.

@@ -48,7 +48,8 @@ app = App(
         "  engtest --all -n 4\n"
         "  engtest --seed 42 tests/\n"
         "  engtest 'tests/test_math.py::test_add[0]'\n"
-        "  engtest 'tests/test_math.py::test_*'"
+        "  engtest 'tests/test_math.py::test_*'\n"
+        "  engtest times"
     ),
     group_parameters="Execution",
     version_flags=(),
@@ -115,6 +116,17 @@ def _coverage_command(file: pathlib.Path | None = None, /) -> ExitCode:
     from engtest.coverage_report import report_saved_coverage
 
     report_saved_coverage(pathlib.Path.cwd(), file)
+    return ExitCode.SUCCESS
+
+
+@app.command(name="times", usage="Usage: engtest times [-h]")
+def _times_command() -> ExitCode:
+    """
+    List the latest run's test times from slowest to fastest.
+    """
+    from engtest.times_report import report_saved_times
+
+    report_saved_times(pathlib.Path.cwd())
     return ExitCode.SUCCESS
 
 

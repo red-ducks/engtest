@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import platform
+import stat
 import sys
 import tempfile
 
@@ -19,6 +20,23 @@ from engtest.failures import AssertionDetails, Failure
 class TracePaths:
     tests: dict[int, str] = dataclasses.field(default_factory=dict)
     discovery_errors: dict[int, str] = dataclasses.field(default_factory=dict)
+
+
+def latest_manifest(root: pathlib.Path) -> pathlib.Path | None:
+    """
+    Select the newest regular run manifest by modification time.
+    """
+    runs = root / ".engtest" / "runs"
+    candidates = []
+    for path in runs.glob("run-*/run.json"):
+        try:
+            info = path.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            candidates.append((info.st_mtime_ns, path))
+    latest = max(candidates, default=None)
+    return latest[1] if latest is not None else None
 
 
 def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
