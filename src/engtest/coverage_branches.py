@@ -100,13 +100,7 @@ def _record_observed_branches(
     """
     reason = None
     for owner, observed_paths in paths_by_owner.items():
-        branch_files = []
-        for path in observed_paths:
-            file = files[paths[path]]
-            if file["possible_branches"]:
-                branch_files.append(path)
-            elif file["possible_branches"] == []:
-                file["observed_branches"][owner] = []
+        branch_files = _prepare_branch_files(owner, observed_paths, paths, files)
         if not branch_files:
             continue
         try:
@@ -129,6 +123,25 @@ def _record_observed_branches(
             except (KeyError, TypeError, ValueError) as exc:
                 reason = reason or f"Branch attribution unavailable for {name}: {exc}"
     return reason
+
+
+def _prepare_branch_files(
+    owner: str,
+    observed_paths: list[str],
+    paths: dict[str, str],
+    files: dict[str, FileCoverage],
+) -> list[str]:
+    """
+    Select files needing attribution and record files with no possible exits.
+    """
+    branch_files = []
+    for path in observed_paths:
+        file = files[paths[path]]
+        if file["possible_branches"]:
+            branch_files.append(path)
+        elif file["possible_branches"] == []:
+            file["observed_branches"][owner] = []
+    return branch_files
 
 
 def _report(analysis: Coverage, outfile: pathlib.Path, paths: list[str], context: str) -> dict:

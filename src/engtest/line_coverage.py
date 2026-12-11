@@ -170,10 +170,7 @@ class CoverageCollector:
                 if not owners_by_line:
                     continue
                 arcs = {}
-                contexts = {}
-                for line, owners in sorted(owners_by_line.items()):
-                    for owner in owners:
-                        contexts.setdefault(owner or "runner", []).append(line)
+                contexts = _contexts_from_lines(owners_by_line)
                 result.partial_reason = "Coverage.py did not collect arcs"
             path = pathlib.Path(filename)
             try:
@@ -195,6 +192,17 @@ class CoverageCollector:
         if reason := analyze_branches(sources, files):
             result.partial_reason = result.partial_reason or reason
         return files
+
+
+def _contexts_from_lines(owners_by_line: dict[int, list[str]]) -> dict[str, list[int]]:
+    """
+    Invert Coverage.py's line observations into sorted lines per owner.
+    """
+    contexts: dict[str, list[int]] = {}
+    for line, owners in sorted(owners_by_line.items()):
+        for owner in owners:
+            contexts.setdefault(owner or "runner", []).append(line)
+    return contexts
 
 
 def _observed_arcs(data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]) -> dict[str, list[Arc]]:

@@ -3,7 +3,7 @@ Test the structure and formatting of Python source with ordinary assertions.
 """
 
 import inspect
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol, cast, get_type_hints, overload
 
@@ -108,10 +108,8 @@ def _check_rules(rules: Iterable[LintRule], source: str, path: str, errors: list
         name = subject.name if isinstance(subject, Function) else ""
         for lint_rule in selected.get(type(subject), ()):
             try:
-                if isinstance(subject, Function):
-                    cast(Rule, lint_rule)(subject)
-                else:
-                    cast(_IfHeaderRule, lint_rule)(subject)
+                # Each selected rule is registered for this subject type.
+                cast(Callable[[SourceObject], None], lint_rule)(subject)
             except AssertionError as exc:
                 violations.append(
                     Violation(
