@@ -101,14 +101,15 @@ class WorkerShards:
             compatible["files"][name] = self._validate_observations(
                 name, file, allowed, part
             )
-        if test is not None and not part.partial_reason:
-            prior = self.by_id.get(worker)
-            part.partial_reason = missing_case_source(
-                pathlib.Path(self.run.roots[0]),
-                test,
-                compatible["files"],
-                prior_worker_files=prior["files"] if prior else {},
-            )
+        if test is None or part.partial_reason:
+            return compatible
+        prior = self.by_id.get(worker)
+        part.partial_reason = missing_case_source(
+            pathlib.Path(self.run.roots[0]),
+            test,
+            compatible["files"],
+            prior_worker_files=prior["files"] if prior else {},
+        )
         return compatible
 
     def _validate_observations(
