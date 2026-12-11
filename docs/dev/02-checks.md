@@ -23,11 +23,18 @@ The Tests workflow checks Python 3.11–3.15 on pull requests and pushes to
 | Function length | Keep functions within 50 physical lines, including decorators, signature, docstring, comments and internal blank lines. |
 | Docstrings | Give every function a nonblank docstring, including private and nested functions, methods and tests. Start text below the opening quotes. |
 | Conditions | Keep each `if` or `elif` through its colon on one line. Name long conditions. Ruff uses 120 columns. |
-| Cognitive complexity | Stay at 22 or below. Reduce nesting, split compound conditions or use early exits. See `lint/complexity.py` for scoring. |
 | Test layout | Separate optional Arrange, Act and Assert with one blank line. A single block must contain only assertions. |
 | Temporary projects | Use `data.tempdir()` or `data.tempdir(template)`. Avoid the reserved name `temporary_project`. |
 | CLI exit codes | Include captured output in direct comparisons, e.g. `assert result.returncode == 0, result.stderr + result.stdout`. |
 
 See `[tool.engtest.lint]` in `pyproject.toml` for paths and fixture exclusions.
+
+## Cognitive complexity
+
+The cognitive complexity check reports functions scoring above 15. Decisions
+cost more inside branches and loops. Alternate branches, loop jumps, boolean
+operator runs and comprehension filters also add to the score.
+
+Reduce nesting with early exits. See `lint/complexity.py` for scoring.
 
 [Follow a test run through the code](03-runner.md)
