@@ -94,6 +94,9 @@ def _subsequence_gaps(
 def _sequence_matcher(
     actual: Sequence[object], expected: Sequence[object]
 ) -> difflib.SequenceMatcher[_SequenceItem]:
+    """
+    Align lists with a shared hash policy that preserves cross-type equality.
+    """
     # An unhashable object can compare equal to a scalar. Give both sides a
     # common hash unless all items support the built-in scalar hash contract.
     hash_items = all(
@@ -113,17 +116,29 @@ class _SequenceItem:
     """
 
     def __init__(self, value: object, hash_items: bool) -> None:
+        """
+        Cache a compatible hash for this value for the duration of alignment.
+        """
         self.value = value
         self.hash_value = hash(value) if hash_items else 0
 
     def __hash__(self) -> int:
+        """
+        Return the hash selected for this alignment.
+        """
         return self.hash_value
 
     def __eq__(self, other: object) -> bool:
+        """
+        Compare wrapped values using the same equality policy as the diff.
+        """
         return isinstance(other, _SequenceItem) and items_equal(self.value, other.value)
 
 
 def items_equal(actual: object, expected: object) -> bool:
+    """
+    Treat identity as equality and let recursive comparison fail safely.
+    """
     try:
         return actual is expected or bool(actual == expected)
     except RecursionError:

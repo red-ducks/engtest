@@ -53,6 +53,9 @@ def report(run: RunResult, paths: TracePaths) -> None:
 
 
 def _report_selection(run: RunResult) -> None:
+    """
+    Explain when the runner used the full suite or selected affected Test Cases.
+    """
     selection = run.selection
     if selection is None:
         return
@@ -65,6 +68,9 @@ def _report_selection(run: RunResult) -> None:
 
 
 def _failure_header(run: RunResult, failed: int) -> list[str]:
+    """
+    Summarize the failed run and include an exact replay command or argv.
+    """
     passed = len(run.tests) - failed
     counts = f"{passed} passed, {failed} failed"
     if run.discovery_errors:
@@ -87,6 +93,9 @@ def _failure_header(run: RunResult, failed: int) -> list[str]:
 def _discovery_error(
     root: pathlib.Path, error: DiscoveryError, trace: str | None
 ) -> list[str]:
+    """
+    Render a Discovery Error with its available source, exception, and trace.
+    """
     lines = [f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}"]
     location = error.location
     if location is None and error.failure is not None:
@@ -101,6 +110,9 @@ def _discovery_error(
 
 
 def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> list[str]:
+    """
+    Render a Test Case failure with assertion details and its call site.
+    """
     failure = test.failure
     assert failure is not None
     lines = [f"FAIL {_one_line(test.id)}"]
@@ -124,6 +136,9 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
 
 
 def assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
+    """
+    Format assertion details for terminal output with a bounded structural diff.
+    """
     source = " ".join(line.strip() for line in assertion.source.splitlines())
     lines = [f"  Assertion: {_excerpt(source)}"]
     if assertion.expected is not None and assertion.actual is not None:
@@ -143,6 +158,9 @@ def assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
 
 
 def _difference_line(diff: Difference) -> str:
+    """
+    Describe one changed value or collection entry at its structural path.
+    """
     if isinstance(diff, SetDifference):
         parts = []
         for label, members in (("missing", diff.missing), ("extra", diff.extra)):
@@ -169,6 +187,9 @@ def _difference_line(diff: Difference) -> str:
 
 
 def source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:
+    """
+    Format a source path and line for a single-line diagnostic.
+    """
     path = pathlib.Path(filename)
     if path.is_relative_to(root):
         path = path.relative_to(root)
@@ -177,15 +198,24 @@ def source_location(root: pathlib.Path, filename: str, line: int | str | None) -
 
 
 def _exception_summary(failure: Failure) -> str:
+    """
+    Combine an exception's type with its concise summary when available.
+    """
     if failure.summary_message:
         return f"{failure.name}: {_excerpt(failure.summary_message)}"
     return failure.name
 
 
 def _one_line(value: str) -> str:
+    """
+    Escape nonprintable characters so a diagnostic stays on one line.
+    """
     return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in value)
 
 
 def _excerpt(value: str, limit: int = 240) -> str:
+    """
+    Trim a diagnostic excerpt to a printable line of the requested length.
+    """
     text = _one_line(value.strip())
     return text if len(text) <= limit else text[: limit - 3] + "..."
