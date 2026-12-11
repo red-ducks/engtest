@@ -41,9 +41,7 @@ def test_report(root):
 @param("assert run_engtest(root).returncode == 0, 'coverage collection failed'", False)
 @param("assert other_process.returncode == 0", False)
 @param("assert run_engtest(root).stdout == 'PASS'", False)
-@param(
-    "run_engtest = make_fake_runner()\nassert run_engtest(root).returncode == 0", False
-)
+@param("run_engtest = make_fake_runner()\nassert run_engtest(root).returncode == 0", False)
 @param(
     "result = run_engtest(root)\nif retry:\n    result = other_process()\nassert result.returncode == 0",
     False,

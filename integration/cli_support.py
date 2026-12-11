@@ -2,28 +2,16 @@
 Create isolated projects and launch the installed command.
 """
 
-import contextlib
 import dataclasses
 import json
 import pathlib
 import subprocess
 import sys
-import tempfile
-from collections.abc import Generator
 from typing import Any
 
 ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
 PASSING_TEST = "def test_success():\n    assert True\n"
 FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
-
-
-@contextlib.contextmanager
-def temporary_project() -> Generator[pathlib.Path, None, None]:
-    """
-    Make an empty isolated project and remove it when the scenario ends.
-    """
-    with tempfile.TemporaryDirectory() as directory:
-        yield pathlib.Path(directory)
 
 
 def write(root: pathlib.Path, path: str, *sources: str) -> None:

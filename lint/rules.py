@@ -70,6 +70,23 @@ def _is_assertion(statement: str) -> bool:
 
 
 @rule
+def managed_tempdir(function: Function) -> None:
+    """
+    Reserve the obsolete temporary project helper name in Test Files.
+    """
+    path = Path(function.path)
+    if not path.match("test_*.py"):
+        return
+    if path.parts[:1] != ("tests",) and path.parts[:2] != ("integration", "cli"):
+        return
+
+    tokens = tokenize.generate_tokens(io.StringIO(function.source).readline)
+    assert not any(token.type == tokenize.NAME and token.string == "temporary_project" for token in tokens), (
+        "Use data.tempdir() or data.tempdir(template) for a disposable test project"
+    )
+
+
+@rule
 def cli_exit_code_message(function: Function) -> None:
     """
     Require diagnostic messages on direct CLI exit-code checks.
