@@ -4,7 +4,18 @@ Lint rules for engtest's own suite.
 
 import io
 import tokenize
+from collections.abc import Collection, Iterator
 from pathlib import Path
+
+import libcst as cst
+from libcst import matchers
+from libcst.metadata import (
+    Assignment,
+    BaseAssignment,
+    MetadataWrapper,
+    ParentNodeProvider,
+    ScopeProvider,
+)
 
 from engtest.lint import Function, IfHeader, rule
 
@@ -56,3 +67,120 @@ def _is_assertion(statement: str) -> bool:
     """
     first_token = next(tokenize.generate_tokens(io.StringIO(statement).readline))
     return first_token.string == "assert"
+
+
+@rule
+def cli_exit_code_message(function: Function) -> None:
+    """
+    Require diagnostic messages on direct CLI exit-code checks.
+
+    CLI tests import run_engtest at module scope. The lint source view contains
+    only the test function, so an unshadowed call uses that suite convention.
+    """
+    if Path(function.path).parts[:2] != ("integration", "cli"):
+        return
+    if not function.name.startswith("test_") or function.source.startswith((" ", "\t")):
+        return
+
+    module = cst.parse_module(function.source)
+    definition = module.body[0]
+    assert isinstance(definition, cst.FunctionDef)
+    wrapper = MetadataWrapper(module, unsafe_skip_copy=True)
+    for statement in _immediate_statements(definition.body):
+        if not isinstance(statement, cst.Assert) or statement.msg is not None:
+            continue
+        comparison = statement.test
+        if not isinstance(comparison, cst.Comparison):
+            continue
+        operands = (
+            comparison.left,
+            *(item.comparator for item in comparison.comparisons),
+        )
+        for operand in operands:
+            match operand:
+                case cst.Attribute(value=result, attr=cst.Name(value="returncode")):
+                    assert not _is_cli_result(result, wrapper), (
+                        "Include captured stderr and stdout in the exit-code assertion message."
+                    )
+
+
+def _immediate_statements(suite: cst.BaseSuite) -> Iterator[cst.BaseSmallStatement]:
+    """
+    Yield the immediate small statements in the function body.
+    """
+    if isinstance(suite, cst.SimpleStatementSuite):
+        yield from suite.body
+    elif isinstance(suite, cst.IndentedBlock):
+        for statement in suite.body:
+            if isinstance(statement, cst.SimpleStatementLine):
+                yield from statement.body
+
+
+def _is_cli_result(expression: cst.BaseExpression, wrapper: MetadataWrapper) -> bool:
+    """
+    Identify values assigned from the CLI test runner.
+    """
+    if _is_run_call(expression, wrapper):
+        return True
+    if not isinstance(expression, cst.Name):
+        return False
+
+    bindings = _bindings(expression, wrapper)
+    if not bindings or _has_untracked_binding(expression, wrapper):
+        return False
+    parents = wrapper.resolve(ParentNodeProvider)
+    for binding in bindings:
+        if not isinstance(binding, Assignment):
+            return False
+        target = binding.node
+        if not isinstance(target, cst.Name):
+            return False
+        assignment = parents[target]
+        if isinstance(assignment, cst.AssignTarget):
+            assignment = parents[assignment]
+        if not isinstance(assignment, (cst.Assign, cst.AnnAssign)):
+            return False
+        if not _is_run_call(assignment.value, wrapper):
+            return False
+    return True
+
+
+def _bindings(name: cst.Name, wrapper: MetadataWrapper) -> Collection[BaseAssignment]:
+    """
+    Look up the assignments referenced by a name.
+    """
+    scope = wrapper.resolve(ScopeProvider).get(name)
+    if scope is None:
+        return ()
+    for access in scope.accesses[name]:
+        if access.node is name:
+            return access.referents
+    return ()
+
+
+def _is_run_call(node: cst.BaseExpression | None, wrapper: MetadataWrapper) -> bool:
+    """
+    Recognize an unshadowed call to the CLI test runner.
+    """
+    return (
+        isinstance(node, cst.Call)
+        and isinstance(node.func, cst.Name)
+        and node.func.value == "run_engtest"
+        and not _bindings(node.func, wrapper)
+        and not _has_untracked_binding(node.func, wrapper)
+    )
+
+
+def _has_untracked_binding(name: cst.Name, wrapper: MetadataWrapper) -> bool:
+    # ScopeProvider may miss bindings from match patterns and assignment expressions.
+    """
+    Check for bindings that scope metadata can miss.
+    """
+    target = matchers.Name(value=name.value)
+    binding = (
+        matchers.MatchAs(name=target)
+        | matchers.MatchStar(name=target)
+        | matchers.MatchMapping(rest=target)
+        | matchers.NamedExpr(target=target)
+    )
+    return bool(matchers.findall(wrapper.module, binding))

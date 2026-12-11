@@ -22,7 +22,7 @@ def test_serial_row_ownership():
 
     result = run_engtest(root, "-n", "0", "--seed", "1")
 
-    assert result.returncode == 1
+    assert result.returncode == 1, result.stderr + result.stdout
     run = read_run(root)
     assert run["coverage"]["status"] == "partial"
     manifest = next(root.glob(".engtest/runs/*/run.json"))
@@ -53,7 +53,7 @@ def test_automatic_single_case_collects_on_the_runner_thread():
 
     result = run_engtest(root)
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr + result.stdout
     run = read_run(root)
     assert run["workers"] == "auto"
     assert run["coverage"] == {
@@ -77,7 +77,7 @@ def test_worker_rediscovery_error_retains_discovery_hits():
 
     result = run_engtest(root, "-n", "2")
 
-    assert result.returncode == 2
+    assert result.returncode == 2, result.stderr + result.stdout
     assert "worker cannot load this file" in result.stderr
     info = read_run(root)["coverage"]
     assert info["workers"] == 2 and info["status"] == "partial"
@@ -96,7 +96,7 @@ def test_lost_tracer_reports_uncollected():
 
     result = run_engtest(root)
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr + result.stdout
     info = read_run(root)["coverage"]
     assert info["status"] == "uncollected" and "path" not in info
     assert info["reason"] in result.stderr
@@ -112,7 +112,7 @@ def test_discovery_error_retains_partial_coverage():
 
     result = run_engtest(root)
 
-    assert result.returncode == 2
+    assert result.returncode == 2, result.stderr + result.stdout
     info = read_run(root)["coverage"]
     assert info["status"] == "partial"
     artifact = json.loads(next(root.glob(".engtest/runs/*/coverage.json")).read_text())
@@ -128,7 +128,7 @@ def test_displaced_collector_keeps_failed_result():
 
     result = run_engtest(root)
 
-    assert result.returncode == 1
+    assert result.returncode == 1, result.stderr + result.stdout
     run = read_run(root)
     assert run["tests"][0]["status"] == "failed"
     assert run["coverage"]["status"] == "uncollected"
@@ -175,7 +175,7 @@ def test_parallel_row_ownership():
 
     result = run_engtest(root, "-n", "2", "--seed", "1")
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr + result.stdout
     assert (root / "True").read_text() != (root / "False").read_text()
     info = read_run(root)["coverage"]
     assert info == {"status": "complete", "workers": 2, "path": "coverage.json"}
@@ -213,7 +213,7 @@ def test_worker_loss_preserves_returned_case():
 
     result = run_engtest(root, "-n", "2", "--seed", "5")
 
-    assert result.returncode == 2
+    assert result.returncode == 2, result.stderr + result.stdout
     assert "Parallel workers failed" in result.stderr
     run = read_run(root)
     assert run["coverage"]["status"] == "partial"
@@ -249,7 +249,7 @@ def test_worker_incompatible_source():
 
     result = run_engtest(root, "-n", "2")
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr + result.stdout
     run = read_run(root)
     assert len(run["tests"]) == 2
     info = run["coverage"]
@@ -279,7 +279,7 @@ def test_serial_distinguishes_a_covered_line_from_a_missed_exit():
 
     result = run_engtest(root, "-n", "0")
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr + result.stdout
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     coverage = json.loads(artifact.read_text())
     assert coverage["schema_version"] == 2
@@ -301,7 +301,7 @@ def test_resuming_a_generator_preserves_line_attribution():
 
     result = run_engtest(root, "-n", "0", "--seed", "0")
 
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stderr + result.stdout
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     file = json.loads(artifact.read_text())["shards"][0]["files"]["test_resume.py"]
     first = "case:test_resume.py::test_first"

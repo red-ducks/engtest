@@ -75,7 +75,7 @@ def test_lint_explicit_empty_rules_are_invalid() -> None:
 
     result = run_engtest(root, "lint")
 
-    assert result.returncode == 2
+    assert result.returncode == 2, result.stderr + result.stdout
     assert "configure at least one rule in tool.engtest.lint.rules" in result.stderr
 
 

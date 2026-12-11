@@ -56,6 +56,7 @@ ban-relative-imports = "all"
 rules = [
     "lint.rules:arrange_act_assert",
     "lint.rules:function_length",
+    "lint.rules:cli_exit_code_message",
     "lint.rules:single_line_if_header",
     "lint.docstrings:function_docstring",
 ]

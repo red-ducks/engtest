@@ -71,9 +71,11 @@ def test_coverage_uses_the_latest_run_even_when_partial() -> None:
     """
     root = data.tempdir()
     write(root, "test_older.py", PASSING_TEST)
-    assert run_engtest(root, "--all").returncode == 0
+    older = run_engtest(root, "--all")
+    assert older.returncode == 0, older.stderr + older.stdout
     write(root, "coverage/test_newer.py", FAILING_TEST)
-    assert run_engtest(root, "./coverage").returncode == 1
+    newer = run_engtest(root, "./coverage")
+    assert newer.returncode == 1, newer.stderr + newer.stdout
     (root / ".engtest/runs/run-unpublished/run.json").mkdir(parents=True)
 
     result = run_engtest(root, "coverage")
@@ -99,7 +101,8 @@ def test_coverage_shows_saved_source_and_branch_exits(workers: str) -> None:
     source = app / "production.py"
     shutil.copy(FIXTURES / "production.py", source)
     shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
-    assert run_engtest(root, "-n", workers).returncode == 0
+    run = run_engtest(root, "-n", workers)
+    assert run.returncode == 0, run.stderr + run.stdout
     manifests = set(root.glob(".engtest/runs/*/run.json"))
 
     result = run_engtest(root, "coverage", str(source))
@@ -125,7 +128,8 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     app.mkdir()
     shutil.copy(FIXTURES / "production.py", app)
     shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
-    assert run_engtest(root, "-n", "0").returncode == 0
+    run = run_engtest(root, "-n", "0")
+    assert run.returncode == 0, run.stderr + run.stdout
     write(root, "app/production.py", "# Source changed after the run.")
 
     result = run_engtest(root, "coverage")
