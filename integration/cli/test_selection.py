@@ -195,9 +195,7 @@ def test_a_changed_execution_environment_makes_the_baseline_stale() -> None:
 
 @param("changed_constant.py.txt", "subject.py")
 @param("pyproject.toml.txt", "pyproject.toml")
-def test_discovery_or_configuration_changes_widen_selection(
-    fixture: str, path: str
-) -> None:
+def test_discovery_or_configuration_changes_widen_selection(fixture: str, path: str) -> None:
     """
     Import-time Python changes and Runner configuration can affect the whole suite.
     """
@@ -252,6 +250,9 @@ def test_a_full_run_uses_current_source_despite_stale_bytecode(workers: str) -> 
 
 
 def _git_project() -> pathlib.Path:
+    """
+    Commit the fixture project used to establish a full-run baseline.
+    """
     root = data.tempdir()
     _copy(root, "gitignore.txt", ".gitignore")
     for path in ("subject.py", "test_rows.py", "test_other.py"):
@@ -263,10 +264,16 @@ def _git_project() -> pathlib.Path:
 
 
 def _copy(root: pathlib.Path, fixture: str, path: str) -> None:
+    """
+    Copy one selection fixture to its runtime project path.
+    """
     shutil.copyfile(DATA / fixture, root / path)
 
 
 def _git(root: pathlib.Path, *args: str) -> None:
+    """
+    Run Git in the fixture project with controlled identity and environment.
+    """
     subprocess.run(
         [
             "git",
@@ -281,20 +288,17 @@ def _git(root: pathlib.Path, *args: str) -> None:
             *args,
         ],
         cwd=root,
-        env={
-            name: value
-            for name, value in os.environ.items()
-            if not name.startswith("GIT_")
-        },
+        env={name: value for name, value in os.environ.items() if not name.startswith("GIT_")},
         check=True,
         capture_output=True,
         timeout=10,
     )
 
 
-def _run(
-    root: pathlib.Path, *args: str, workers: str = "0"
-) -> tuple[CliResult, dict[str, Any]]:
+def _run(root: pathlib.Path, *args: str, workers: str = "0") -> tuple[CliResult, dict[str, Any]]:
+    """
+    Return the CLI result and the single new run manifest it published.
+    """
     runs = root / ".engtest" / "runs"
     before = set(runs.glob("*/run.json"))
     result = run_engtest(root, "-n", workers, *args)
@@ -304,4 +308,7 @@ def _run(
 
 
 def _ids(manifest: dict[str, Any]) -> set[str]:
+    """
+    Collect executed Test IDs without depending on dispatch order.
+    """
     return {test["id"] for test in manifest["tests"]}
