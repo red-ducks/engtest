@@ -4,6 +4,7 @@ Run Python test functions with engtest.
 
 import collections.abc
 
+from engtest._expect_error import expect_error as expect_error
 from engtest._testdata import Case as Case
 from engtest._testdata import TestDataError as TestDataError
 from engtest._testdata import data as data

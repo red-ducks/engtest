@@ -1,0 +1,21 @@
+from engtest import expect_error
+
+
+def parse_age(value: str) -> int:
+    if value == "missing":
+        raise KeyError("age")
+    return int(value)
+
+
+def test_normal_return() -> None:
+    """
+    Demonstrate a missing expected exception.
+    """
+    expect_error(ValueError, parse_age, "21")
+
+
+def test_wrong_type() -> None:
+    """
+    Demonstrate an unexpected exception.
+    """
+    expect_error(ValueError, parse_age, "missing")
