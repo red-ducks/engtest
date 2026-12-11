@@ -71,7 +71,7 @@ def main() -> ExitCode:
 
 def _coverage_command(argv: list[str]) -> ExitCode:
     """
-    Parse the coverage Target and render the latest saved observations.
+    Render the latest coverage, optionally annotating one source file.
     """
     parser = argparse.ArgumentParser(
         prog="engtest coverage",
@@ -320,7 +320,7 @@ def _refresh_baseline(
     exit_code: ExitCode,
 ) -> None:
     """
-    Replace a baseline only with evidence from a stable successful full run.
+    Publish a usable full-run baseline or discard the previous baseline.
     """
     baseline = None
     if (

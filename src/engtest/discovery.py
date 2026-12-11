@@ -193,7 +193,7 @@ def _collect_function(
     discovery: Discovery,
 ) -> None:
     """
-    Reject unsupported Test Functions and collect their selected cases.
+    Collect selected Test Cases or report unsupported function types.
     """
     if (
         inspect.iscoroutinefunction(function)
