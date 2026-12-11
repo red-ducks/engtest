@@ -326,5 +326,6 @@ def _percentage(covered: int, total: int) -> Text:
     if not total:
         return Text("-", style="dim")
     value = 100 * covered / total
-    style = "red" if value < 50 else "yellow" if value < 80 else "green"
+    # Use an explicit green on terminals that support extended colours.
+    style = "red" if value < 50 else "yellow" if value < 80 else "#008a00"
     return Text(f"{value:.1f}%", style=style)
