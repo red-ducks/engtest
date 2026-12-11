@@ -7,7 +7,7 @@ import re
 import shlex
 import shutil
 
-from engtest import data
+from engtest import data, param
 from integration.cli_support import (
     ADDITION_TEST,
     executed_ids,
@@ -93,6 +93,26 @@ def test_system_exit_cannot_report_success() -> None:
     assert result.returncode == 1, result.stderr + result.stdout
     assert "SystemExit: 0" in result.stdout
     assert "0 passed, 1 failed" in result.stdout
+
+
+@param("x" * 240, "x" * 240)
+@param("x" * 241, "x" * 237 + "...")
+@param("x" * 236 + "\x00z", "x" * 236 + "\\...")
+def test_exception_excerpt_keeps_existing_truncation(
+    message: str, excerpt: str
+) -> None:
+    """
+    Escape and truncate the displayed message at the existing character limit.
+    """
+    root = data.tempdir()
+    write(
+        root, "test_error.py", f"def test_error():\n    raise ValueError({message!r})\n"
+    )
+
+    result = run_engtest(root)
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert f"  Exception: ValueError: {excerpt}" in result.stdout.splitlines()
 
 
 def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:

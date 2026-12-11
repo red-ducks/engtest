@@ -187,5 +187,6 @@ def _one_line(value: str) -> str:
 
 
 def _excerpt(value: str, limit: int = 240) -> str:
-    text = _one_line(value.strip())
+    # Escaping emits at least one character per input character.
+    text = _one_line(value.strip()[: limit + 1])
     return text if len(text) <= limit else text[: limit - 3] + "..."
