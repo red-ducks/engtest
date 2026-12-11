@@ -2,7 +2,6 @@
 Select project lint rules and report their findings.
 """
 
-import argparse
 import importlib
 import inspect
 import io
@@ -23,19 +22,13 @@ from engtest.module_loading import load_module_from_path, prepend_import_path
 from engtest.reporting import assertion_lines, source_location
 
 
-def run_lint(argv: list[str]) -> int:
+def run_lint(target: Path | None, json_output: bool) -> int:
     """
     Run the lint CLI and map violations and execution errors to its exit codes.
     """
-    parser = argparse.ArgumentParser(
-        prog="engtest lint",
-        description="Check Python source with project lint rules.",
-    )
-    parser.add_argument("target", nargs="?", type=Path, help="Python file or directory")
-    parser.add_argument("--json", action="store_true", help="emit structured findings")
-    args = parser.parse_args(argv)
     if not __debug__:
-        parser.error("Python optimization disables assert statements")
+        print("Python optimization disables assert statements", file=sys.stderr)
+        return 2
 
     root = Path.cwd()
     config = root / "pyproject.toml"
@@ -51,10 +44,11 @@ def run_lint(argv: list[str]) -> int:
         paths = _strings("paths", settings.get("paths", ["."]))
         excludes = _strings("exclude", settings.get("exclude", []))
     except (OSError, TypeError, ValueError) as exc:
-        parser.error(f"{config}: {exc}")
+        print(f"{config}: {exc}", file=sys.stderr)
+        return 2
 
-    violations, errors, file_count = _check_targets(root, args.target, paths, excludes, references)
-    if args.json:
+    violations, errors, file_count = _check_targets(root, target, paths, excludes, references)
+    if json_output:
         report = {"violations": [asdict(item) for item in violations], "errors": errors}
         print(json.dumps(report))
     else:

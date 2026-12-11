@@ -8,6 +8,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "coverage>=7.18,<8",
+    "cyclopts>=4.25.3,<5",
     "libcst>=1.8,<2",
     "rich>=14,<16",
 ]

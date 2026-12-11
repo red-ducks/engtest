@@ -11,8 +11,11 @@ choose one installation.
 | GitHub `main` (this guide) | `uv add --dev git+https://github.com/red-ducks/engtest.git@main` |
 | [PyPI 0.1.1 guide](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md) | `uv add --dev engtest==0.1.1` |
 
-Both builds can report version `0.1.1`. Check the source in `uv.lock`
-to tell them apart.
+On `main`, use `uv run engtest --version` to check the installed version.
+Both builds can report `0.1.1`. Check the source in `uv.lock` to tell them apart.
+
+Run `uv run engtest --help` for options and examples. For command-specific
+help, use `uv run engtest lint -h` or `uv run engtest coverage -h`.
 
 Working in the Engtest repository? Use [checkout setup](../dev/01-setup.md).
 
