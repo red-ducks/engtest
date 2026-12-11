@@ -1,5 +1,5 @@
 """
-Render concise, plain-text outcomes from completed runs.
+Render concise outcomes from completed runs.
 """
 
 from __future__ import annotations
@@ -9,7 +9,10 @@ import os
 import pathlib
 import shlex
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TextIO
+
+from rich.console import Console
+from rich.text import Text
 
 from engtest.differences import SetDifference
 
@@ -22,6 +25,44 @@ if TYPE_CHECKING:
 
 _MAX_DIFF_LINES = 10
 _DIFF_PART_LENGTH = 70
+
+
+_PLAIN_MARKERS = {
+    "NO_COLOR",
+    "CI",
+    "GITHUB_ACTIONS",
+    "GITLAB_CI",
+    "JENKINS_URL",
+    "TF_BUILD",
+    "AGENT",
+    "CODEX_THREAD_ID",
+    "CODEX_CI",
+    "CLAUDECODE",
+    "CURSOR_AGENT",
+    "GEMINI_CLI",
+}
+
+
+def _use_colour(stream: TextIO) -> bool:
+    """
+    Agents and CI can allocate a terminal too.
+    """
+    if not stream.isatty() or os.environ.get("ENGTEST_OUTPUT") == "plain":
+        return False
+    if os.environ.get("TERM", "").lower() in {"dumb", "unknown"}:
+        return False
+    return _PLAIN_MARKERS.isdisjoint(os.environ)
+
+
+def _print_report(stream: TextIO, *sections: list[Text]) -> None:
+    """
+    Keep copyable commands intact even on narrow terminals.
+    """
+    if not _use_colour(stream):
+        print("\n".join(line.plain for lines in sections for line in lines), file=stream, flush=True)
+        return
+    blocks = [Text("\n").join(lines) for lines in sections]
+    Console(file=stream).print(Text("\n\n").join(blocks), soft_wrap=True)
 
 
 def report(run: RunResult, paths: TracePaths) -> None:
@@ -41,17 +82,16 @@ def report(run: RunResult, paths: TracePaths) -> None:
     if not failures and not run.discovery_errors:
         passed = len(run.tests)
         tests = "test" if passed == 1 else "tests"
-        print(f"PASS: {passed} {tests} passed in {run.duration:.2f}s")
+        _print_report(sys.stdout, [Text(f"PASS: {passed} {tests} passed in {run.duration:.2f}s", "bold green")])
         return
 
-    lines = _failure_header(run, len(failures))
-    for index, test in failures:
-        lines.extend(_test_failure(run.root, test, paths.tests.get(index)))
-    print("\n".join(lines), flush=True)
+    header = _failure_header(run, len(failures))
+    cases = [_test_failure(run.root, test, paths.tests.get(index)) for index, test in failures]
+    _print_report(sys.stdout, header, *cases)
 
     for index, error in enumerate(run.discovery_errors):
         trace = paths.discovery_errors.get(index)
-        print("\n".join(_discovery_error(run.root, error, trace)), file=sys.stderr)
+        _print_report(sys.stderr, _discovery_error(run.root, error, trace))
 
 
 def _report_selection(run: RunResult) -> None:
@@ -67,7 +107,7 @@ def _report_selection(run: RunResult) -> None:
         print(f"Selected {len(selection.included)} Test Cases, skipped {selection.skipped}")
 
 
-def _failure_header(run: RunResult, failed: int) -> list[str]:
+def _failure_header(run: RunResult, failed: int) -> list[Text]:
     """
     Summarize the failed run and include an exact replay command or argv.
     """
@@ -78,108 +118,115 @@ def _failure_header(run: RunResult, failed: int) -> list[str]:
         errors = "error" if count == 1 else "errors"
         counts += f", {count} discovery {errors}"
 
-    lines = [f"FAIL: {counts} in {run.duration:.2f}s"]
+    lines = [Text(f"FAIL: {counts} in {run.duration:.2f}s", "bold red")]
     if run.tests and run.seed is not None:
-        lines.append(f"Seed: {run.seed}")
+        lines.append(Text(f"Seed: {run.seed}", "dim"))
 
     command = ["engtest", *run.replay_args]
     if os.name == "nt" or not all(argument.isprintable() for argument in command):
-        lines.append(f"Replay argv: {json.dumps(command)}")
+        lines.append(Text(f"Replay argv: {json.dumps(command)}", "bold"))
     else:
-        lines.append(f"Replay: {shlex.join(command)}")
+        lines.append(Text(f"Replay: {shlex.join(command)}", "bold"))
     return lines
 
 
-def _discovery_error(root: pathlib.Path, error: DiscoveryError, trace: str | None) -> list[str]:
+def _discovery_error(root: pathlib.Path, error: DiscoveryError, trace: str | None) -> list[Text]:
     """
     Render a Discovery Error with its available source, exception, and trace.
     """
-    lines = [f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}"]
+    lines = [Text(f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}", "bold red")]
     location = error.location
     if location is None and error.failure is not None:
         location = error.failure.location
     if location is not None:
-        lines.append(f"  Location: {source_location(root, *location)}")
+        lines.append(Text(f"  Location: {source_location(root, *location)}", "cyan"))
     if error.failure is not None:
-        lines.append(f"  Exception: {_exception_summary(error.failure)}")
+        lines.append(Text(f"  Exception: {_exception_summary(error.failure)}", "red"))
     if trace is not None:
-        lines.append(f"  Trace: {trace}")
+        lines.append(Text(f"  Trace: {trace}", "dim"))
     return lines
 
 
-def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> list[str]:
+def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> list[Text]:
     """
     Render a Test Case failure with assertion details and its call site.
     """
     failure = test.failure
     assert failure is not None
-    lines = [f"FAIL {_one_line(test.id)}"]
+    lines = [Text(f"FAIL {_one_line(test.id)}", "bold red")]
     location = None
     if failure.location is not None:
         location = source_location(root, *failure.location)
-        lines.append(f"  Location: {location}")
+        lines.append(Text(f"  Location: {location}", "cyan"))
 
     if test.assertion is None:
-        lines.append(f"  Exception: {_exception_summary(failure)}")
+        lines.append(Text(f"  Exception: {_exception_summary(failure)}", "red"))
     else:
-        lines.extend(assertion_lines(test.assertion, failure.message))
+        lines.extend(_assertion_report(test.assertion, failure.message))
 
     if test.call_site is not None:
         call_site = source_location(root, *test.call_site)
         if call_site != location:
-            lines.append(f"  Called from: {call_site}")
+            lines.append(Text(f"  Called from: {call_site}", "cyan"))
     if trace is not None:
-        lines.append(f"  Trace: {trace}")
+        lines.append(Text(f"  Trace: {trace}", "dim"))
     return lines
 
 
 def assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
     """
+    Provide the same assertion details as plain text for lint.
+    """
+    return [line.plain for line in _assertion_report(assertion, message)]
+
+
+def _assertion_report(assertion: AssertionDetails, message: str) -> list[Text]:
+    """
     Format assertion details for terminal output with a bounded structural diff.
     """
     source = " ".join(line.strip() for line in assertion.source.splitlines())
-    lines = [f"  Assertion: {_excerpt(source)}"]
+    lines = [Text(f"  Assertion: {_excerpt(source)}", "bold")]
     if assertion.expected is not None and assertion.actual is not None:
-        lines.append(f"  Expected: {_excerpt(assertion.expected)}")
-        lines.append(f"  Actual: {_excerpt(assertion.actual)}")
+        lines.append(Text(f"  Expected: {_excerpt(assertion.expected)}", "green"))
+        lines.append(Text(f"  Actual: {_excerpt(assertion.actual)}", "red"))
     if assertion.diff:
-        lines.append("  Diff:")
+        lines.append(Text("  Diff:", "bold"))
         lines.extend(_difference_line(diff) for diff in assertion.diff[:_MAX_DIFF_LINES])
         omitted = len(assertion.diff) - _MAX_DIFF_LINES
         if omitted > 0:
-            lines.append(f"    ... {omitted} more")
+            lines.append(Text(f"    ... {omitted} more", "dim"))
     if message:
-        lines.append(f"  Message: {_excerpt(message)}")
+        lines.append(Text(f"  Message: {_excerpt(message)}", "yellow"))
     return lines
 
 
-def _difference_line(diff: Difference) -> str:
+def _difference_line(diff: Difference) -> Text:
     """
     Describe one changed value or collection entry at its structural path.
     """
+    path = _excerpt(diff.path or "<root>", _DIFF_PART_LENGTH)
+    line = Text(f"    {path}: ", "cyan")
     if isinstance(diff, SetDifference):
         parts = []
-        for label, members in (("missing", diff.missing), ("extra", diff.extra)):
+        for label, members, style in (("missing", diff.missing, "green"), ("extra", diff.extra, "red")):
             if members:
                 changes = ", ".join(f"{label} member {member}" for member in members)
-                parts.append(_excerpt(changes, _DIFF_PART_LENGTH))
-        detail = ", ".join(parts)
-    else:
-        expected = _excerpt(diff.expected or "", _DIFF_PART_LENGTH)
-        actual = _excerpt(diff.actual or "", _DIFF_PART_LENGTH)
-        match diff.kind:
-            case "changed":
-                detail = f"expected {expected}, got {actual}"
-            case "missing_key":
-                detail = f"missing key with expected value {expected}"
-            case "extra_key":
-                detail = f"extra key with value {actual}"
-            case "missing_item":
-                detail = f"missing item {expected}"
-            case "extra_item":
-                detail = f"extra item {actual}"
-    path = _excerpt(diff.path or "<root>", _DIFF_PART_LENGTH)
-    return f"    {path}: {detail}"
+                parts.append(Text(_excerpt(changes, _DIFF_PART_LENGTH), style))
+        return line.append(Text(", ").join(parts))
+
+    expected = _excerpt(diff.expected or "", _DIFF_PART_LENGTH)
+    actual = _excerpt(diff.actual or "", _DIFF_PART_LENGTH)
+    match diff.kind:
+        case "changed":
+            return line.append(f"expected {expected}", "green").append(", ").append(f"got {actual}", "red")
+        case "missing_key":
+            return line.append(f"missing key with expected value {expected}", "green")
+        case "extra_key":
+            return line.append(f"extra key with value {actual}", "red")
+        case "missing_item":
+            return line.append(f"missing item {expected}", "green")
+        case "extra_item":
+            return line.append(f"extra item {actual}", "red")
 
 
 def source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:

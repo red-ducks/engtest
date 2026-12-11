@@ -4,6 +4,7 @@ Report command usage, replay seeds, and test execution failures.
 
 import importlib.metadata
 import json
+import os
 import re
 import shlex
 import shutil
@@ -411,3 +412,19 @@ def test_repeated_options_use_last_value() -> None:
     assert result.returncode == 0, result.stderr + result.stdout
     assert read_run(root)["workers"] == 0
     assert read_run(root)["seed"] == 2
+
+
+def test_install_completion() -> None:
+    """
+    Install command and option completion into an isolated Bash home.
+    """
+    root = data.tempdir()
+    env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
+
+    result = run_engtest(root, "--install-completion", "--shell", "bash", env=env)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    script = root / ".local/share/bash-completion/completions/engtest"
+    assert str(script) in (root / ".bashrc").read_text()
+    assert "--workers" in script.read_text()
+    assert "coverage" in script.read_text()

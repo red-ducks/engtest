@@ -10,7 +10,7 @@ import enum
 import pathlib
 import sys
 import time
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
 
@@ -39,7 +39,27 @@ class ExitCode(enum.IntEnum):
     NO_TESTS = 5
 
 
-app = App(
+class EngtestApp(App):
+    def generate_completion(
+        self, *, prog_name: str | None = None, shell: Literal["bash", "zsh", "fish"] | None = None
+    ) -> str:
+        """
+        Allow a file Target in the position Cyclopts reserves for a subcommand.
+        """
+        from cyclopts.completion.detect import detect_shell
+
+        if shell is None:
+            shell = detect_shell()
+        script = super().generate_completion(prog_name=prog_name, shell=shell)
+        if shell == "bash":
+            return script.replace("complete -F ", "complete -o default -F ", 1)
+        if shell == "zsh":
+            commands = "_describe -t commands 'command' commands"
+            return script.replace(commands, f"{commands} || _files", 1)
+        return script
+
+
+app = EngtestApp(
     name="engtest",
     usage="Usage: engtest [OPTIONS] [TARGET]\n       engtest COMMAND [OPTIONS] [PATH]",
     help_format="plaintext",
@@ -57,6 +77,7 @@ app = App(
     result_action="return_value",
     exit_on_error=False,
 )
+app.register_install_completion_command()
 selection_group = Group("Selection", sort_key=0, validator=validators.MutuallyExclusive())
 
 
