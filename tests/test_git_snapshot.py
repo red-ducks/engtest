@@ -2,7 +2,7 @@ import pathlib
 import subprocess
 
 from engtest import data
-from engtest.git_snapshot import SnapshotError, read_git_snapshot
+from engtest.git_snapshot import SnapshotError, read_git_snapshot, read_snapshot_bytes
 
 
 def test_snapshot_distinguishes_staged_bytes_from_working_bytes() -> None:
@@ -92,6 +92,30 @@ def test_snapshot_requires_the_git_working_tree_root() -> None:
         raise AssertionError("accepted a nested selection root")
 
     assert "Git working tree root" in message
+
+
+def test_snapshot_reads_only_matching_bytes() -> None:
+    """
+    Match an empty file and reject changes, deletion, and a missing digest.
+    """
+    root = data.tempdir()
+    _git(root, "init", "-q")
+    path = root / "empty.py"
+    path.touch()
+    digest = read_git_snapshot(root)["empty.py"]["digest"]
+    assert digest is not None
+
+    matching = read_snapshot_bytes(path, digest)
+    no_digest = read_snapshot_bytes(path, None)
+    path.write_bytes(b"# changed")
+    changed = read_snapshot_bytes(path, digest)
+    path.unlink()
+    missing = read_snapshot_bytes(path, digest)
+
+    assert matching == b""
+    assert no_digest is None
+    assert changed is None
+    assert missing is None
 
 
 def _git(root: pathlib.Path, *args: str) -> None:

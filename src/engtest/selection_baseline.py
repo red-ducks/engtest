@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, TypedDict, cast
 
 from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery_signature import DiscoverySignature, discovery_signature
-from engtest.git_snapshot import GitSnapshot
+from engtest.git_snapshot import GitSnapshot, read_snapshot_bytes
 
 if TYPE_CHECKING:
     from engtest.configuration import WorkerCount
@@ -143,10 +143,10 @@ def _discovery_signatures(
     for path in observed:
         if path not in files or not files[path]["digest"]:
             continue
+        source = read_snapshot_bytes(root / path, files[path]["digest"])
+        if source is None:
+            return None
         try:
-            source = (root / path).read_bytes()
-            if hashlib.sha256(source).hexdigest() != files[path]["digest"]:
-                return None
             signatures[path] = discovery_signature(source, discovery.get(path), test_file=path in test_paths)
         except (OSError, SyntaxError, ValueError, RecursionError):
             return None
