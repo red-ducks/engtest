@@ -35,6 +35,16 @@ class Function:
     path: str = field(default="<string>", kw_only=True, compare=False, repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class IfHeader:
+    source: str
+    line_count: int
+    path: str
+
+
+SourceObject = Function | IfHeader
+
+
 @dataclass(frozen=True)
 class _Statement:
     node: libcst.BaseStatement | libcst.BaseSmallStatement
@@ -56,7 +66,7 @@ class _Assertions(libcst.CSTVisitor):
         return False
 
 
-class _Functions(libcst.CSTVisitor):
+class _SourceObjects(libcst.CSTVisitor):
     def __init__(
         self,
         lines: list[str],
@@ -68,7 +78,7 @@ class _Functions(libcst.CSTVisitor):
         self.positions = positions
         self.whitespace = whitespace
         self.path = path
-        self.functions: list[tuple[Function, CodePosition]] = []
+        self.objects: list[tuple[SourceObject, CodePosition]] = []
 
     def visit_FunctionDef(self, node: libcst.FunctionDef) -> None:
         position = self.positions[node].start
@@ -77,7 +87,14 @@ class _Functions(libcst.CSTVisitor):
         blocks = self._blocks(node)
         name = unicodedata.normalize("NFKC", node.name.value)
         function = Function(name, _line_count(source), blocks, source, path=self.path)
-        self.functions.append((function, position))
+        self.objects.append((function, position))
+
+    def visit_If(self, node: libcst.If) -> None:
+        start = self.positions[node].start
+        colon = self.whitespace[node.whitespace_after_test].end
+        end = CodePosition(colon.line, colon.column + 1)
+        header = IfHeader(self._text(start, end), end.line - start.line + 1, self.path)
+        self.objects.append((header, start))
 
     def _start(self, node: libcst.CSTNode) -> CodePosition:
         if isinstance(node, (libcst.FunctionDef, libcst.ClassDef)) and node.decorators:
@@ -94,15 +111,12 @@ class _Functions(libcst.CSTVisitor):
                 groups.append([])
             groups[-1].append(statement)
         return tuple(
-            self._block(group, group[0].blank_lines_before if index else 0)
-            for index, group in enumerate(groups)
+            self._block(group, group[0].blank_lines_before if index else 0) for index, group in enumerate(groups)
         )
 
     def _statements(self, suite: libcst.BaseSuite) -> Iterator[_Statement]:
         if isinstance(suite, libcst.SimpleStatementSuite):
-            yield from self._small_statements(
-                suite.body, self.positions[suite].start, self.whitespace[suite].end, 0
-            )
+            yield from self._small_statements(suite.body, self.positions[suite].start, self.whitespace[suite].end, 0)
             return
 
         assert isinstance(suite, libcst.IndentedBlock)
@@ -112,18 +126,12 @@ class _Functions(libcst.CSTVisitor):
             leading = self.lines[whitespace.start.line - 1 : position.line - 1]
             blanks = sum(not line.strip() for line in leading)
             start_line = next(
-                (
-                    line_number
-                    for line_number, line in enumerate(leading, whitespace.start.line)
-                    if line.strip()
-                ),
+                (line_number for line_number, line in enumerate(leading, whitespace.start.line) if line.strip()),
                 position.line,
             )
             start = CodePosition(start_line, 0)
             if isinstance(statement, libcst.SimpleStatementLine):
-                yield from self._small_statements(
-                    statement.body, start, whitespace.end, blanks
-                )
+                yield from self._small_statements(statement.body, start, whitespace.end, blanks)
             else:
                 yield _Statement(statement, CodeRange(start, whitespace.end), blanks)
 
@@ -150,9 +158,7 @@ class _Functions(libcst.CSTVisitor):
             node = statement.node
             node.visit(assertions)
             texts.append(self._text(self._start(node), self.positions[node].end))
-        return Block(
-            tuple(texts), _line_count(source), blanks, assertions.found, source
-        )
+        return Block(tuple(texts), _line_count(source), blanks, assertions.found, source)
 
     def _text(self, start: CodePosition, end: CodePosition) -> str:
         if start.line == end.line:
@@ -167,15 +173,13 @@ def _line_count(source: str) -> int:
     return len(io.StringIO(source, newline="").readlines())
 
 
-def functions(
-    source: str, path: str = "<string>"
-) -> list[tuple[Function, CodePosition]]:
+def source_objects(source: str, path: str = "<string>") -> list[tuple[SourceObject, CodePosition]]:
     wrapper = MetadataWrapper(libcst.parse_module(source), unsafe_skip_copy=True)
-    visitor = _Functions(
+    visitor = _SourceObjects(
         io.StringIO(source, newline="").readlines(),
         wrapper.resolve(PositionProvider),
         wrapper.resolve(WhitespaceInclusivePositionProvider),
         path,
     )
     wrapper.visit(visitor)
-    return visitor.functions
+    return visitor.objects

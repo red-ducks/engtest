@@ -23,11 +23,8 @@ def source_digests(root: pathlib.Path, source: pathlib.Path) -> dict[str, str]:
     Identify the in-scope sources before and after the run.
     """
     directory = root / source
-    if (
-        any(part.startswith(".") or part in _OMITTED_DIRS for part in source.parts)
-        or directory.resolve(strict=True) != directory
-        or not directory.is_dir()
-    ):
+    omitted = any(part.startswith(".") or part in _OMITTED_DIRS for part in source.parts)
+    if omitted or directory.resolve(strict=True) != directory or not directory.is_dir():
         raise ValueError(f"expected a regular production directory: {source}")
 
     def walk_error(error: OSError) -> None:
@@ -38,18 +35,10 @@ def source_digests(root: pathlib.Path, source: pathlib.Path) -> dict[str, str]:
         if "pyvenv.cfg" in names:
             dirs.clear()
             continue
-        dirs[:] = sorted(
-            name
-            for name in dirs
-            if not name.startswith(".") and name not in _OMITTED_DIRS
-        )
+        dirs[:] = sorted(name for name in dirs if not name.startswith(".") and name not in _OMITTED_DIRS)
         for name in sorted(names):
             path = pathlib.Path(parent) / name
-            if (
-                path.suffix == ".py"
-                and not name.startswith(".")
-                and stat.S_ISREG(path.lstat().st_mode)
-            ):
+            if path.suffix == ".py" and not name.startswith(".") and stat.S_ISREG(path.lstat().st_mode):
                 digests[path.relative_to(root).as_posix()] = _digest(path)
     return digests
 
@@ -92,12 +81,7 @@ def _line_counts(
 ) -> tuple[int, int]:
     analysis = Coverage(data_file=None, config_file=False)
     paths = {
-        str(root / name): {
-            line
-            for file in observations[name]
-            for lines in file["contexts"].values()
-            for line in lines
-        }
+        str(root / name): {line for file in observations[name] for lines in file["contexts"].values() for line in lines}
         for name in sources
     }
     analysis.get_data().add_lines(paths)
@@ -126,9 +110,7 @@ def _branch_counts(
         if not observations[name]
     }
     if unobserved:
-        reason = analyze_branches(
-            {name: (root / name).read_bytes() for name in unobserved}, unobserved
-        )
+        reason = analyze_branches({name: (root / name).read_bytes() for name in unobserved}, unobserved)
         if reason:
             raise ValueError(reason)
 
@@ -136,19 +118,10 @@ def _branch_counts(
     for name in sources:
         files = observations[name] or [unobserved[name]]
         branches = files[0]["possible_branches"]
-        if branches is None or any(
-            file["possible_branches"] != branches for file in files
-        ):
+        if branches is None or any(file["possible_branches"] != branches for file in files):
             raise ValueError(f"incompatible branch analysis for {name}")
         total += len(branches)
-        covered += len(
-            {
-                arc
-                for file in files
-                for arcs in file["observed_branches"].values()
-                for arc in arcs
-            }
-        )
+        covered += len({arc for file in files for arcs in file["observed_branches"].values() for arc in arcs})
     return covered, total
 
 
@@ -163,9 +136,7 @@ def _compare(metric: str, covered: int, total: int, minimum: Decimal) -> str:
         with localcontext(prec=precision, Emin=MIN_EMIN, Emax=MAX_EMAX):
             below_minimum = covered * 100 < minimum * total
     if below_minimum:
-        return (
-            f"{metric} coverage ({covered}/{total}) is below the minimum of {minimum}%"
-        )
+        return f"{metric} coverage ({covered}/{total}) is below the minimum of {minimum}%"
     return ""
 
 

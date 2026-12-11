@@ -81,9 +81,7 @@ def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
     except (FileNotFoundError, NotADirectoryError):
         return FileState(digest=None, index=index, executable=False)
     except (OSError, RuntimeError) as exc:
-        raise SnapshotError(
-            f"could not inspect {name!r} in the Git working tree"
-        ) from exc
+        raise SnapshotError(f"could not inspect {name!r} in the Git working tree") from exc
 
     if stat.S_ISDIR(mode) and index is not None:
         # A directory can occupy a path that used to be a tracked file.

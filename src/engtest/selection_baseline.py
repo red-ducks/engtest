@@ -37,9 +37,7 @@ def environment_signature(workers: "WorkerCount | None") -> str:
     """
     Fingerprint the interpreter, imports, and process settings without storing secrets.
     """
-    packages = sorted(
-        (dist.name or "", dist.version) for dist in importlib.metadata.distributions()
-    )
+    packages = sorted((dist.name or "", dist.version) for dist in importlib.metadata.distributions())
     settings = {
         "python": [sys.version, sys.executable, sys.platform, sys.path],
         "packages": packages,
@@ -61,15 +59,10 @@ def build_baseline(
     Keep only usable observations from a complete result and stable source bytes.
     """
     expected = {case.id for case in cases}
-    if (
-        coverage.unavailable
-        or coverage.partial_reason
-        or not coverage.shards
-        or not expected
-        or len(cases) != len(results)
-        or expected != {result.id for result in results}
-        or any(result.failure for result in results)
-    ):
+    unavailable = coverage.unavailable or coverage.partial_reason or not coverage.shards
+    if unavailable or not expected or len(cases) != len(results):
+        return None
+    if expected != {result.id for result in results} or any(result.failure for result in results):
         return None
 
     observations = _coverage_observations(files, coverage)
@@ -123,14 +116,9 @@ def _case_dependencies(
         assert case.path is not None
         own = source_label(root, case.path.resolve())
         test_paths.add(own)
-        paths = hits[case.id] | {
-            source_label(root, pathlib.Path(path))
-            for path in results_by_id[case.id].data_files
-        }
+        paths = hits[case.id] | {source_label(root, pathlib.Path(path)) for path in results_by_id[case.id].data_files}
         # An ignored or external dependency makes its case uncertain.
-        if own in hits[case.id] and all(
-            path in files and files[path]["digest"] for path in paths
-        ):
+        if own in hits[case.id] and all(path in files and files[path]["digest"] for path in paths):
             case_paths[case.id] = sorted(paths)
     return case_paths, test_paths
 
@@ -150,9 +138,7 @@ def _discovery_signatures(
             source = (root / path).read_bytes()
             if hashlib.sha256(source).hexdigest() != files[path]["digest"]:
                 return None
-            signatures[path] = discovery_signature(
-                source, discovery.get(path), test_file=path in test_paths
-            )
+            signatures[path] = discovery_signature(source, discovery.get(path), test_file=path in test_paths)
         except (OSError, SyntaxError, ValueError, RecursionError):
             return None
     return signatures
@@ -210,20 +196,14 @@ def _valid_baseline(data: object) -> bool:
             and type(state["executable"]) is bool
             for state in files.values()
         )
-        and all(
-            _strings(paths) and all(path in files for path in paths)
-            for paths in cases.values()
-        )
+        and all(_strings(paths) and all(path in files for path in paths) for paths in cases.values())
         and all(
             path in files
             and isinstance(signature, dict)
             and isinstance(signature.get("digest"), str)
             and _strings(signature.get("cold_functions"))
             and "observed_tests" in signature
-            and (
-                signature["observed_tests"] is None
-                or _strings(signature["observed_tests"])
-            )
+            and (signature["observed_tests"] is None or _strings(signature["observed_tests"]))
             for path, signature in discovery.items()
         )
     )

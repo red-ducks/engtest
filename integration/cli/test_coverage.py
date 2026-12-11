@@ -84,10 +84,7 @@ def test_worker_rediscovery_error_retains_discovery_hits():
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     parent, *workers = json.loads(artifact.read_text())["shards"]
     assert "discovery" in parent["files"]["test_worker.py"]["contexts"]
-    assert any(
-        4 in w["files"]["test_worker.py"]["contexts"]["worker-discovery"]
-        for w in workers
-    )
+    assert any(4 in w["files"]["test_worker.py"]["contexts"]["worker-discovery"] for w in workers)
 
 
 def test_lost_tracer_reports_uncollected():
@@ -119,9 +116,7 @@ def test_discovery_error_retains_partial_coverage():
     info = read_run(root)["coverage"]
     assert info["status"] == "partial"
     artifact = json.loads(next(root.glob(".engtest/runs/*/coverage.json")).read_text())
-    assert artifact["shards"][0]["files"]["test_bad.py"]["contexts"] == {
-        "discovery": [1]
-    }
+    assert artifact["shards"][0]["files"]["test_bad.py"]["contexts"] == {"discovery": [1]}
 
 
 def test_displaced_collector_keeps_failed_result():

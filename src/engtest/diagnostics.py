@@ -58,9 +58,7 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
     return paths
 
 
-def _test_records(
-    run: RunResult, directory: pathlib.Path, paths: TracePaths
-) -> list[dict[str, object]]:
+def _test_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) -> list[dict[str, object]]:
     tests = []
     for index, result in enumerate(run.tests):
         record: dict[str, object] = {
@@ -80,9 +78,7 @@ def _test_records(
     return tests
 
 
-def _discovery_error_records(
-    run: RunResult, directory: pathlib.Path, paths: TracePaths
-) -> list[dict[str, str]]:
+def _discovery_error_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) -> list[dict[str, str]]:
     errors = []
     for index, error in enumerate(run.discovery_errors):
         trace = directory / f"e{index + 1:03}.json"
@@ -104,9 +100,7 @@ def _discovery_error_records(
     return errors
 
 
-def _write_coverage(
-    run: RunResult, coverage: RunCoverage, directory: pathlib.Path
-) -> dict[str, object]:
+def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Path) -> dict[str, object]:
     coverage_info: dict[str, object] = {"workers": coverage.workers}
     selected = run.selection is not None and run.selection.mode == "selected"
     if coverage.unavailable is not None:
@@ -123,9 +117,7 @@ def _write_coverage(
             or bool(run.discovery_errors)
             or any(result.failure for result in run.tests)
         )
-        coverage_info.update(
-            status="partial" if partial else "complete", path="coverage.json"
-        )
+        coverage_info.update(status="partial" if partial else "complete", path="coverage.json")
         artifact = branch_artifact(coverage)
         if run.selection is not None:
             artifact["test_scope"] = run.selection.mode

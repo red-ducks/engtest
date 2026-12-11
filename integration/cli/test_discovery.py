@@ -37,9 +37,7 @@ def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
         "nested/test_runner.py::test_success",
         "test_runner.py::test_success",
     ]
-    assert re.search(r"^PASS: 3 tests passed in \d+\.\d{2}s\n$", result.stdout), (
-        result.stdout
-    )
+    assert re.search(r"^PASS: 3 tests passed in \d+\.\d{2}s\n$", result.stdout), result.stdout
 
 
 @param("relative")

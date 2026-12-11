@@ -33,18 +33,12 @@ def capture_output() -> Generator[CapturedOutput]:
             yield output
         out_file.seek(0)
         err_file.seek(0)
-        output.stdout = out_file.read().decode(
-            stdout.encoding or "utf-8", "surrogateescape"
-        )
-        output.stderr = err_file.read().decode(
-            stderr.encoding or "utf-8", "surrogateescape"
-        )
+        output.stdout = out_file.read().decode(stdout.encoding or "utf-8", "surrogateescape")
+        output.stderr = err_file.read().decode(stderr.encoding or "utf-8", "surrogateescape")
 
 
 @contextlib.contextmanager
-def _redirect_descriptor(
-    fd: int, stream: TextIO, destination: BinaryIO
-) -> Generator[None]:
+def _redirect_descriptor(fd: int, stream: TextIO, destination: BinaryIO) -> Generator[None]:
     """
     Flush buffered writes before switching and restoring the descriptor.
     """
