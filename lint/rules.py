@@ -17,7 +17,7 @@ from libcst.metadata import (
     ScopeProvider,
 )
 
-from engtest.lint import Function, rule
+from engtest.lint import Function, IfHeader, rule
 
 
 @rule
@@ -25,9 +25,15 @@ def function_length(function: Function) -> None:
     """
     Limit a function to 50 physical source lines.
     """
-    assert function.line_count <= 50, (
-        f"Function has {function.line_count} lines, limit is 50"
-    )
+    assert function.line_count <= 50, f"Function has {function.line_count} lines, limit is 50"
+
+
+@rule
+def single_line_if_header(header: IfHeader) -> None:
+    """
+    Keep the keyword, condition, and colon on one physical line.
+    """
+    assert header.line_count == 1, "Keep the if or elif header on one line"
 
 
 @rule
@@ -36,15 +42,8 @@ def arrange_act_assert(function: Function) -> None:
     Require separate test phases when the test uses them.
     """
     parts = Path(function.path).parts
-    if (
-        function.path != "<string>"
-        and parts[:1] != ("tests",)
-        and parts[:2]
-        != (
-            "integration",
-            "cli",
-        )
-    ):
+    in_suite = parts[:1] == ("tests",) or parts[:2] == ("integration", "cli")
+    if function.path != "<string>" and not in_suite:
         return
     if not function.name.startswith("test_"):
         return
@@ -63,6 +62,9 @@ def arrange_act_assert(function: Function) -> None:
 
 
 def _is_assertion(statement: str) -> bool:
+    """
+    Recognize a statement beginning with the assert keyword.
+    """
     first_token = next(tokenize.generate_tokens(io.StringIO(statement).readline))
     return first_token.string == "assert"
 
@@ -103,6 +105,9 @@ def cli_exit_code_message(function: Function) -> None:
 
 
 def _immediate_statements(suite: cst.BaseSuite) -> Iterator[cst.BaseSmallStatement]:
+    """
+    Yield the immediate small statements in the function body.
+    """
     if isinstance(suite, cst.SimpleStatementSuite):
         yield from suite.body
     elif isinstance(suite, cst.IndentedBlock):
@@ -112,6 +117,9 @@ def _immediate_statements(suite: cst.BaseSuite) -> Iterator[cst.BaseSmallStateme
 
 
 def _is_cli_result(expression: cst.BaseExpression, wrapper: MetadataWrapper) -> bool:
+    """
+    Identify values assigned from the CLI test runner.
+    """
     if _is_run_call(expression, wrapper):
         return True
     if not isinstance(expression, cst.Name):
@@ -138,6 +146,9 @@ def _is_cli_result(expression: cst.BaseExpression, wrapper: MetadataWrapper) -> 
 
 
 def _bindings(name: cst.Name, wrapper: MetadataWrapper) -> Collection[BaseAssignment]:
+    """
+    Look up the assignments referenced by a name.
+    """
     scope = wrapper.resolve(ScopeProvider).get(name)
     if scope is None:
         return ()
@@ -148,6 +159,9 @@ def _bindings(name: cst.Name, wrapper: MetadataWrapper) -> Collection[BaseAssign
 
 
 def _is_run_call(node: cst.BaseExpression | None, wrapper: MetadataWrapper) -> bool:
+    """
+    Recognize an unshadowed call to the CLI test runner.
+    """
     return (
         isinstance(node, cst.Call)
         and isinstance(node.func, cst.Name)
@@ -159,6 +173,9 @@ def _is_run_call(node: cst.BaseExpression | None, wrapper: MetadataWrapper) -> b
 
 def _has_untracked_binding(name: cst.Name, wrapper: MetadataWrapper) -> bool:
     # ScopeProvider may miss bindings from match patterns and assignment expressions.
+    """
+    Check for bindings that scope metadata can miss.
+    """
     target = matchers.Name(value=name.value)
     binding = (
         matchers.MatchAs(name=target)

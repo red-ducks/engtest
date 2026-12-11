@@ -12,6 +12,9 @@ FIXTURES = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
 def coverage_percentages(output: str, filename: str) -> tuple[str, str]:
+    """
+    Extract the line and branch percentages for one row of the coverage table.
+    """
     row = next(line for line in output.splitlines() if filename in line)
     _, _, _, lines, _, branches, _ = row.split()
     return lines, branches
@@ -135,9 +138,7 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     assert result.returncode == 0, result.stderr
     assert coverage_percentages(result.stdout, "app/production.py") == ("-", "50.0%")
     assert source.returncode == 0, source.stderr
-    assert (
-        source.stdout.strip() == "Source differs from the saved run: app/production.py"
-    )
+    assert source.stdout.strip() == "Source differs from the saved run: app/production.py"
 
 
 def test_coverage_reads_line_only_runs() -> None:

@@ -10,10 +10,16 @@ from engtest.parallel import run_parallel
 
 
 def succeeds() -> None:
+    """
+    Provide a passing callable for execution result tests.
+    """
     assert 1 + 2 == 3
 
 
 def fails_an_assertion() -> None:
+    """
+    Emit a deliberate assertion failure so execution can capture its message.
+    """
     assert False, "deliberate failure"
 
 
@@ -59,6 +65,9 @@ def test_temporary_data_context_ends_with_the_case() -> None:
     contexts: list[Context] = []
 
     def create_directory() -> None:
+        """
+        Create Test Data in the active thread and retain its execution context.
+        """
         paths.append(data.tempdir())
         contexts.append(copy_context())
 

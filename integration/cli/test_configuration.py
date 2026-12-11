@@ -13,6 +13,9 @@ from integration.cli_support import (
 
 
 def test_random_order_false_runs_in_test_id_order_without_a_seed() -> None:
+    """
+    Preserve Test ID order and omit the Seed when random ordering is disabled.
+    """
     root = data.tempdir()
     target = "suite/test_order.py"
     write(root, "pyproject.toml", "[tool.engtest]", "random_order = false")
@@ -40,6 +43,9 @@ def test_random_order_false_runs_in_test_id_order_without_a_seed() -> None:
 @param("[tool.engtest]")
 @param("[tool.engtest]\nrandom_order = true")
 def test_random_order_enabled_generates_a_seed(config: str) -> None:
+    """
+    Generate and record a Seed when random ordering is enabled.
+    """
     root = data.tempdir()
     write(root, "pyproject.toml", config)
     write(root, "test_example.py", PASSING_TEST)
@@ -51,6 +57,9 @@ def test_random_order_enabled_generates_a_seed(config: str) -> None:
 
 
 def test_explicit_seed_overrides_random_order_false() -> None:
+    """
+    Match default-config execution order when an explicit Seed overrides ordering.
+    """
     root = data.tempdir()
     default_root = data.tempdir()
     write(root, "pyproject.toml", "[tool.engtest]", "random_order = false")
@@ -77,6 +86,9 @@ def test_explicit_seed_overrides_random_order_false() -> None:
 @param("[tool]\nengtest = false", "tool.engtest")
 @param("[tool.engtest", "pyproject.toml")
 def test_invalid_config_stops_before_discovery(config: str, setting: str) -> None:
+    """
+    Reject invalid configuration before importing any Test File.
+    """
     root = data.tempdir()
     write(root, "pyproject.toml", config)
     write(root, "test_example.py", "raise AssertionError('imported')", PASSING_TEST)

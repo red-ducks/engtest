@@ -25,9 +25,7 @@ def test_snapshot_distinguishes_staged_bytes_from_working_bytes() -> None:
     current = read_git_snapshot(root)["tracked.txt"]
     assert current["index"] != original["index"]
     assert current["digest"] == original["digest"]
-    assert current["digest"] == (
-        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-    )
+    assert current["digest"] == ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
 
 
 def test_snapshot_identifies_both_paths_of_a_rename_and_a_deletion() -> None:
@@ -97,4 +95,7 @@ def test_snapshot_requires_the_git_working_tree_root() -> None:
 
 
 def _git(root: pathlib.Path, *args: str) -> None:
+    """
+    Run a checked Git command inside the snapshot fixture.
+    """
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
