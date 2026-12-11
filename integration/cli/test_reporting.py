@@ -32,13 +32,15 @@ def test_help_lists_directory_targets() -> None:
 
 def test_reported_seed_replays_execution_order() -> None:
     """
-    Passing the printed seed replays the order of an unseeded run.
+    Replay the order even when the project has its own shlex module.
     """
     root = data.tempdir()
     target = "math suite/test_math.py::test_*"
+    write(root, "shlex.py", '"""Project-local module."""')
     write(
         root,
         "math suite/test_math.py",
+        "import shlex",
         ADDITION_TEST,
         "def test_division():\n    assert 6 // 2 == 3\n",
         "def test_subtraction():\n    assert 5 - 2 == 4\n",

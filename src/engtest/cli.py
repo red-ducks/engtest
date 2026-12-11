@@ -14,6 +14,7 @@ import time
 from typing import TYPE_CHECKING
 
 from engtest.configuration import CoverageThresholds, WorkerCount, load_configuration
+from engtest.reporting import report
 
 if TYPE_CHECKING:
     from engtest.capture import CapturedOutput
@@ -247,7 +248,6 @@ def _finish_run(
     Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
     """
     from engtest.diagnostics import TracePaths, write_diagnostics
-    from engtest.reporting import report
 
     exit_code = _exit_code(run)
     try:
