@@ -58,9 +58,7 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
     return paths
 
 
-def _test_records(
-    run: RunResult, directory: pathlib.Path, paths: TracePaths
-) -> list[dict[str, object]]:
+def _test_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) -> list[dict[str, object]]:
     """
     Build run entries and write separate traces for failed Test Cases.
     """
@@ -83,9 +81,7 @@ def _test_records(
     return tests
 
 
-def _discovery_error_records(
-    run: RunResult, directory: pathlib.Path, paths: TracePaths
-) -> list[dict[str, str]]:
+def _discovery_error_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) -> list[dict[str, str]]:
     """
     Save each Discovery Error trace and return the matching run entries.
     """
@@ -110,9 +106,7 @@ def _discovery_error_records(
     return errors
 
 
-def _write_coverage(
-    run: RunResult, coverage: RunCoverage, directory: pathlib.Path
-) -> dict[str, object]:
+def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Path) -> dict[str, object]:
     """
     Publish available coverage and record whether the run had complete evidence.
     """
@@ -132,9 +126,7 @@ def _write_coverage(
             or bool(run.discovery_errors)
             or any(result.failure for result in run.tests)
         )
-        coverage_info.update(
-            status="partial" if partial else "complete", path="coverage.json"
-        )
+        coverage_info.update(status="partial" if partial else "complete", path="coverage.json")
         artifact = branch_artifact(coverage)
         if run.selection is not None:
             artifact["test_scope"] = run.selection.mode

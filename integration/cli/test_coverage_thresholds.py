@@ -40,9 +40,7 @@ def configure(root: Path, *settings: str, source: str = 'source = "app"') -> Non
 @param("2", "83.33333333333333333333333334", "50", 1, "Line coverage (5/6)")
 @param("0", "80", "50.00000000000000000000000001", 1, "Branch coverage (1/2)")
 @param("2", "80", "50.00000000000000000000000001", 1, "Branch coverage (1/2)")
-def test_line_and_branch_minimums(
-    workers: str, line: str, branch: str, code: int, message: str
-) -> None:
+def test_line_and_branch_minimums(workers: str, line: str, branch: str, code: int, message: str) -> None:
     """
     Count unimported statements and a missed exit independently and compare exactly.
     """
@@ -106,9 +104,7 @@ def test_scope_and_opt_in(source: str, minimum: str, code: int, message: str) ->
 @param("min_branch = 0", 0, "")
 @param("min_branch = 1", 1, "Branch coverage (0/2)")
 @param("min_line = 1e-1000000000000000001", 1, "Line coverage (0/5)")
-def test_minimums_count_wholly_unimported_source(
-    setting: str, code: int, message: str
-) -> None:
+def test_minimums_count_wholly_unimported_source(setting: str, code: int, message: str) -> None:
     """
     Count reportable opportunities when no production lines or arcs were observed.
     """
@@ -147,9 +143,7 @@ def test_threshold_requires_a_successful_full_run(
 
 @param("test_trace.py.txt", ["-n", "0"], "uncollected")
 @param("test_worker_loss.py.txt", ["-n", "2", "--seed", "5"], "partial")
-def test_gate_rejects_incomplete_observations(
-    fixture: str, args: list[str], status: str
-) -> None:
+def test_gate_rejects_incomplete_observations(fixture: str, args: list[str], status: str) -> None:
     """
     Reject missing coverage from a lost serial tracer or an exited worker.
     """

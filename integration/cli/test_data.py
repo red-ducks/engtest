@@ -110,9 +110,7 @@ def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
     "2",
     ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
 )
-def test_selects_exact_row_of_each_matching_function(
-    suffix: str, workers: str, expected: list[str]
-) -> None:
+def test_selects_exact_row_of_each_matching_function(suffix: str, workers: str, expected: list[str]) -> None:
     """
     Exact row labels select one row per matching function in either execution mode.
     """
@@ -122,18 +120,14 @@ def test_selects_exact_row_of_each_matching_function(
     result = run_engtest(root, "-n", workers, target)
 
     assert result.returncode == 0, result.stderr + result.stdout
-    assert sorted(executed_ids(root)) == [
-        f"test_parser.py::{name}" for name in expected
-    ]
+    assert sorted(executed_ids(root)) == [f"test_parser.py::{name}" for name in expected]
     assert read_run(root)["target"] == target
 
 
 @param("files", "missing/*.json", "glob matched no file entries")
 @param("directories", "fixture.txt", "glob matched no entries of type directory")
 @param("files", "folder", "glob matched no entries of type file")
-def test_invalid_data_glob_is_a_discovery_error(
-    method: str, pattern: str, reason: str
-) -> None:
+def test_invalid_data_glob_is_a_discovery_error(method: str, pattern: str, reason: str) -> None:
     """
     Report invalid globs during Discovery and still run unambiguous Test Cases.
     """
@@ -195,9 +189,7 @@ def test_parse(path):
 @param("json", '{"broken": }')
 @param("csv", "name,age\nAda")
 @param("toml", "name = ")
-def test_invalid_contents_include_data_path_and_parser_error(
-    method: str, contents: str
-) -> None:
+def test_invalid_contents_include_data_path_and_parser_error(method: str, contents: str) -> None:
     """
     Preserve the data path and invalid-content error in the failure trace.
     """
@@ -227,9 +219,7 @@ def test_invalid():
 @param("wrong-directory", "expected a test data directory")
 @param("directory-as-file", "expected a regular file")
 @param("shared-only", "file does not exist")
-def test_path_errors_include_the_requested_name_and_resolved_location(
-    layout: str, reason: str
-) -> None:
+def test_path_errors_include_the_requested_name_and_resolved_location(layout: str, reason: str) -> None:
     """
     Include the requested name and resolved location when a data path is unusable.
     """

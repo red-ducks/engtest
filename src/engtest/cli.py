@@ -77,9 +77,7 @@ def _coverage_command(argv: list[str]) -> ExitCode:
         prog="engtest coverage",
         description="Show coverage from the latest test run.",
     )
-    parser.add_argument(
-        "file", nargs="?", type=pathlib.Path, help="show annotated source"
-    )
+    parser.add_argument("file", nargs="?", type=pathlib.Path, help="show annotated source")
     args = parser.parse_args(argv)
     from engtest.coverage_report import report_saved_coverage
 
@@ -93,8 +91,7 @@ def _test_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         description="Run ordinary Python test functions.",
-        epilog="Use 'engtest coverage' to view saved coverage or "
-        "'engtest lint' to check source structure.",
+        epilog="Use 'engtest coverage' to view saved coverage or 'engtest lint' to check source structure.",
     )
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
@@ -158,9 +155,7 @@ def _run_command(parser: argparse.ArgumentParser) -> ExitCode:
         selection,
         args.all or (snapshot is not None and selection.mode == "full"),
     )
-    return _finish_run(
-        run, discovery, coverage, snapshot, environment, config.coverage, sources
-    )
+    return _finish_run(run, discovery, coverage, snapshot, environment, config.coverage, sources)
 
 
 def _threshold_sources(
@@ -218,18 +213,12 @@ def _execute(
             collector.switch("runner")
             if selection is None:
                 assert snapshot is not None
-                selection = _automatic_selection(
-                    root, discovery, snapshot, environment, collector.reason
-                )
+                selection = _automatic_selection(root, discovery, snapshot, environment, collector.reason)
             assigned = discovery
             if selection.mode == "selected":
                 assigned = dataclasses.replace(
                     discovery,
-                    tests=[
-                        test
-                        for test in discovery.tests
-                        if test.id in selection.included
-                    ],
+                    tests=[test for test in discovery.tests if test.id in selection.included],
                 )
             count = worker_count(workers, len(assigned.tests))
             if count <= 1:
@@ -263,11 +252,7 @@ def _finish_run(
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
         paths = TracePaths()
-    if (
-        run.selection is not None
-        and run.selection.mode == "full"
-        and snapshot is not None
-    ):
+    if run.selection is not None and run.selection.mode == "full" and snapshot is not None:
         _refresh_baseline(run, discovery, coverage, snapshot, environment, exit_code)
     report(run, paths)
     if thresholds is not None:
@@ -323,14 +308,9 @@ def _refresh_baseline(
     Publish a usable full-run baseline or discard the previous baseline.
     """
     baseline = None
-    if (
-        exit_code == ExitCode.SUCCESS
-        and snapshot == _snapshot(run.root, None)[0]
-        and environment == environment_signature(run.workers)
-    ):
-        baseline = build_baseline(
-            run.root, snapshot, environment, discovery.tests, run.tests, coverage
-        )
+    stable_source = exit_code == ExitCode.SUCCESS and snapshot == _snapshot(run.root, None)[0]
+    if stable_source and environment == environment_signature(run.workers):
+        baseline = build_baseline(run.root, snapshot, environment, discovery.tests, run.tests, coverage)
     try:
         save_baseline(run.root, baseline)
     except OSError as exc:
@@ -389,7 +369,5 @@ def _threshold_exit_code(
             for message in missed:
                 print(f"ERROR {message}", file=sys.stderr)
             return ExitCode.TEST_FAILURE if missed else exit_code
-    print(
-        f"ERROR Coverage thresholds could not be evaluated: {reason}", file=sys.stderr
-    )
+    print(f"ERROR Coverage thresholds could not be evaluated: {reason}", file=sys.stderr)
     return ExitCode.DISCOVERY_ERROR if exit_code == ExitCode.SUCCESS else exit_code

@@ -1,0 +1,20 @@
+from .helpers import from_elsewhere as from_elsewhere
+
+from engtest.lint import Function, rule
+
+
+@rule
+def z_allowed_name(function: Function) -> None:
+    assert function.name == "allowed"
+
+
+@rule
+def a_one_line(function: Function) -> None:
+    assert function.line_count == 1
+
+
+alias = z_allowed_name
+
+
+def undecorated(function: Function) -> None:
+    raise RuntimeError("an undecorated helper ran")

@@ -35,9 +35,7 @@ def collection_differences(actual: object, expected: object) -> tuple[Difference
     Describe comparable built-in collections while their values are available.
     """
     actual_type = type(actual)
-    if type(expected) is not actual_type or not any(
-        actual_type is kind for kind in _COLLECTION_TYPES
-    ):
+    if type(expected) is not actual_type or not any(actual_type is kind for kind in _COLLECTION_TYPES):
         return ()
 
     try:
@@ -46,9 +44,7 @@ def collection_differences(actual: object, expected: object) -> tuple[Difference
         return ()
 
 
-def _differences(
-    actual: object, expected: object, path: str, ancestors: set[tuple[int, int]]
-) -> Iterator[Difference]:
+def _differences(actual: object, expected: object, path: str, ancestors: set[tuple[int, int]]) -> Iterator[Difference]:
     """
     Compare compatible collections recursively while avoiding ancestor cycles.
     """
@@ -68,9 +64,7 @@ def _differences(
             if missing or extra:
                 yield SetDifference(path, missing, extra)
         elif not items_equal(actual, expected):
-            yield ValueDifference(
-                path, "changed", safe_repr(expected), safe_repr(actual)
-            )
+            yield ValueDifference(path, "changed", safe_repr(expected), safe_repr(actual))
     finally:
         ancestors.remove(pair)
 
@@ -116,13 +110,9 @@ def _list_differences(
                 ancestors,
             )
         for index in actual_indices[paired:]:
-            yield ValueDifference(
-                f"{path}[{index}]", "extra_item", actual=safe_repr(actual[index])
-            )
+            yield ValueDifference(f"{path}[{index}]", "extra_item", actual=safe_repr(actual[index]))
         for index in expected_indices[paired:]:
-            yield ValueDifference(
-                f"{path}[{index}]", "missing_item", expected=safe_repr(expected[index])
-            )
+            yield ValueDifference(f"{path}[{index}]", "missing_item", expected=safe_repr(expected[index]))
 
 
 def safe_repr(value: object) -> str:

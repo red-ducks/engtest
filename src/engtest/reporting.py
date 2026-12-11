@@ -31,11 +31,7 @@ def report(run: RunResult, paths: TracePaths) -> None:
         print(f"No tests found{selection}")
         return
 
-    failures = [
-        (index, test)
-        for index, test in enumerate(run.tests)
-        if test.failure is not None
-    ]
+    failures = [(index, test) for index, test in enumerate(run.tests) if test.failure is not None]
     if not failures and not run.discovery_errors:
         passed = len(run.tests)
         tests = "test" if passed == 1 else "tests"
@@ -62,9 +58,7 @@ def _report_selection(run: RunResult) -> None:
     if selection.mode == "full" and (run.replay_all or (run.root / ".git").exists()):
         print(f"Running full suite ({_one_line(selection.reason)})")
     elif selection.mode == "selected" and run.tests:
-        print(
-            f"Selected {len(selection.included)} Test Cases, skipped {selection.skipped}"
-        )
+        print(f"Selected {len(selection.included)} Test Cases, skipped {selection.skipped}")
 
 
 def _failure_header(run: RunResult, failed: int) -> list[str]:
@@ -90,9 +84,7 @@ def _failure_header(run: RunResult, failed: int) -> list[str]:
     return lines
 
 
-def _discovery_error(
-    root: pathlib.Path, error: DiscoveryError, trace: str | None
-) -> list[str]:
+def _discovery_error(root: pathlib.Path, error: DiscoveryError, trace: str | None) -> list[str]:
     """
     Render a Discovery Error with its available source, exception, and trace.
     """
@@ -146,9 +138,7 @@ def assertion_lines(assertion: AssertionDetails, message: str) -> list[str]:
         lines.append(f"  Actual: {_excerpt(assertion.actual)}")
     if assertion.diff:
         lines.append("  Diff:")
-        lines.extend(
-            _difference_line(diff) for diff in assertion.diff[:_MAX_DIFF_LINES]
-        )
+        lines.extend(_difference_line(diff) for diff in assertion.diff[:_MAX_DIFF_LINES])
         omitted = len(assertion.diff) - _MAX_DIFF_LINES
         if omitted > 0:
             lines.append(f"    ... {omitted} more")

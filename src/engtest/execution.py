@@ -73,9 +73,7 @@ class RunResult:
         """
         Reconstruct CLI arguments for the selected scope, worker count, and Seed.
         """
-        args = (
-            ["--seed", str(self.seed)] if self.tests and self.seed is not None else []
-        )
+        args = ["--seed", str(self.seed)] if self.tests and self.seed is not None else []
         if self.workers is not None:
             args.extend(["-n", str(self.workers)])
         if self.replay_all:
@@ -96,14 +94,10 @@ def run_tests(
     """
     Run the tests serially and return results in execution order.
     """
-    return ExecutionResult(
-        [run_test(test, case_context) for test in order_tests(tests, seed)], []
-    )
+    return ExecutionResult([run_test(test, case_context) for test in order_tests(tests, seed)], [])
 
 
-def order_tests(
-    tests: collections.abc.Iterable[TestCase], seed: int | None
-) -> list[TestCase]:
+def order_tests(tests: collections.abc.Iterable[TestCase], seed: int | None) -> list[TestCase]:
     """
     Sort by test ID before shuffling so a replay is independent of the input
     order of the cases.
@@ -129,11 +123,7 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         try:
             with temporary_data_context():
                 try:
-                    with (
-                        case_context(test.id)
-                        if case_context
-                        else contextlib.nullcontext()
-                    ):
+                    with case_context(test.id) if case_context else contextlib.nullcontext():
                         test.function()
                 except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
                     duration = time.perf_counter() - start
@@ -147,6 +137,4 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
             duration = time.perf_counter() - start
             if failure is None:
                 failure = Failure.from_traceback(snapshot_exception(exc))
-    return TestResult(
-        test.id, duration, failure, output, assertion, call_site, tuple(data_files)
-    )
+    return TestResult(test.id, duration, failure, output, assertion, call_site, tuple(data_files))

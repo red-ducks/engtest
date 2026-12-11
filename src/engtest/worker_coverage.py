@@ -22,11 +22,7 @@ class WorkerShards:
         """
         self.run = run
         self.by_id: dict[str, CoverageShard] = {}
-        self.digests = {
-            name: file["sha256_at_export"]
-            for shard in run.shards
-            for name, file in shard["files"].items()
-        }
+        self.digests = {name: file["sha256_at_export"] for shard in run.shards for name, file in shard["files"].items()}
         self.possible_branches: dict[str, list[Arc]] = {
             name: branches
             for shard in run.shards
@@ -75,13 +71,9 @@ class WorkerShards:
                 contexts[owner] = sorted(set(contexts.get(owner, ())).union(lines))
             for field in ("observed_arcs", "observed_branches"):
                 for owner, arcs in file[field].items():
-                    stored[field][owner] = sorted(
-                        set(stored[field].get(owner, ())).union(arcs)
-                    )
+                    stored[field][owner] = sorted(set(stored[field].get(owner, ())).union(arcs))
 
-    def _validate(
-        self, worker: str, test: TestCase | None, part: RunCoverage | None
-    ) -> CoverageShard:
+    def _validate(self, worker: str, test: TestCase | None, part: RunCoverage | None) -> CoverageShard:
         """
         Verify shard compatibility and retain valid file records from this worker.
         """
@@ -107,9 +99,7 @@ class WorkerShards:
             if self.digests.get(name, digest) != digest:
                 part.partial_reason = f"incompatible source digest for {name}"
                 continue
-            compatible["files"][name] = self._validate_observations(
-                name, file, allowed, part
-            )
+            compatible["files"][name] = self._validate_observations(name, file, allowed, part)
         if test is not None and not part.partial_reason:
             prior = self.by_id.get(worker)
             part.partial_reason = missing_case_source(
@@ -127,12 +117,8 @@ class WorkerShards:
         Check per-file attribution and degrade conflicting branch data to partial.
         """
         for owner, lines in file["contexts"].items():
-            if (
-                owner not in allowed
-                or not isinstance(lines, list)
-                or not lines
-                or any(type(n) is not int or n <= 0 for n in lines)
-            ):
+            invalid_context = owner not in allowed or not isinstance(lines, list) or not lines
+            if invalid_context or any(type(n) is not int or n <= 0 for n in lines):
                 raise ValueError(f"invalid observations for {name}")
         for field in ("observed_arcs", "observed_branches"):
             for owner, arcs in file[field].items():
@@ -143,21 +129,12 @@ class WorkerShards:
             raise ValueError(f"invalid possible branches for {name}")
         raw = file["observed_arcs"]
         normalized = file["observed_branches"]
-        if (
-            branches is None
-            or not file["contexts"].keys() <= raw.keys()
-            or raw.keys() != normalized.keys()
-            or any(not arcs for arcs in raw.values())
-        ):
-            part.partial_reason = (
-                part.partial_reason or f"incomplete branches for {name}"
-            )
+        missing_arcs = branches is None or not file["contexts"].keys() <= raw.keys()
+        if missing_arcs or raw.keys() != normalized.keys() or any(not arcs for arcs in raw.values()):
+            part.partial_reason = part.partial_reason or f"incomplete branches for {name}"
         if any(not set(arcs).issubset(branches or ()) for arcs in normalized.values()):
             raise ValueError(f"invalid observed branches for {name}")
-        if (
-            branches is not None
-            and self.possible_branches.get(name, branches) != branches
-        ):
+        if branches is not None and self.possible_branches.get(name, branches) != branches:
             part.partial_reason = f"incompatible possible branches for {name}"
             file = FileCoverage(**file)
             file["possible_branches"] = None
@@ -170,8 +147,6 @@ def _valid_arcs(arcs: object) -> bool:
     Recognize a list of arc pairs with nonzero line coordinates.
     """
     return isinstance(arcs, list) and all(
-        isinstance(arc, tuple)
-        and len(arc) == 2
-        and all(type(line) is int and line != 0 for line in arc)
+        isinstance(arc, tuple) and len(arc) == 2 and all(type(line) is int and line != 0 for line in arc)
         for arc in arcs
     )

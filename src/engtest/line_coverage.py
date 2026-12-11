@@ -152,9 +152,7 @@ class CoverageCollector:
             result.unavailable = str(exc)
         return result
 
-    def _files(
-        self, data: CoverageData, result: RunCoverage
-    ) -> dict[str, FileCoverage]:
+    def _files(self, data: CoverageData, result: RunCoverage) -> dict[str, FileCoverage]:
         """
         Convert measured source files into digest-labeled coverage records.
         """
@@ -199,9 +197,7 @@ class CoverageCollector:
         return files
 
 
-def _observed_arcs(
-    data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]
-) -> dict[str, list[Arc]]:
+def _observed_arcs(data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]) -> dict[str, list[Arc]]:
     """
     Read observed arcs per context, including arcs without positive endpoints.
     """

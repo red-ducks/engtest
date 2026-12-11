@@ -37,9 +37,7 @@ def test_docstrings_cover_every_definition() -> None:
 @param('pass; "Read the file."', False)
 @param('("Read" " the file.")', True)
 @param('"Read the file."; pass', True)
-def test_docstrings_must_be_leading_nonblank_strings(
-    first_line: str, valid: bool
-) -> None:
+def test_docstrings_must_be_leading_nonblank_strings(first_line: str, valid: bool) -> None:
     """
     Apply Python's docstring rules and reject empty or whitespace-only text.
     """
@@ -47,6 +45,4 @@ def test_docstrings_must_be_leading_nonblank_strings(
 
     violations = check(function_docstring, source)
 
-    assert [item.message for item in violations] == (
-        [] if valid else ["Function must have a nonblank docstring"]
-    )
+    assert [item.message for item in violations] == ([] if valid else ["Function must have a nonblank docstring"])

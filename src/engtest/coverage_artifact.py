@@ -71,10 +71,6 @@ def missing_case_source(
     file = files.get(name)
     if file is None or "case:" + test.id not in file["contexts"]:
         return f"Test Case source was not observed: {test.id}"
-    if (
-        prior_worker_files is not None
-        and name not in prior_worker_files
-        and "worker-discovery" not in file["contexts"]
-    ):
+    if prior_worker_files is not None and name not in prior_worker_files and "worker-discovery" not in file["contexts"]:
         return f"Worker discovery was not observed: {name}"
     return None
