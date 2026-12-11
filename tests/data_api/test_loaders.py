@@ -8,12 +8,18 @@ from engtest import Case, TestDataError, data, param
 
 
 def test_loads_local_json_and_explicit_shared_data() -> None:
+    """
+    Load local and explicitly shared JSON from their respective data roots.
+    """
     assert data.json("users.payload") == [{"name": "Zoë", "active": True}]
     assert data.shared.json("shared-users.json") == ["Ada", "Grace"]
 
 
 @param(data.files("files/**/*.txt"))
 def test_file_parameter(path: Path) -> None:
+    """
+    Deliver each matched file path under its corresponding Parameter Row label.
+    """
     assert path.read_text(encoding="utf-8").strip() == path.stem
 
 
@@ -32,6 +38,9 @@ def test_directory_parameter(case: Case) -> None:
 
 
 def test_loads_text_bytes_csv_and_toml() -> None:
+    """
+    Read text, bytes, CSV, and TOML using their loader-specific conversions.
+    """
     assert data.text(Path("users.payload")) == '[{"name": "Zoë", "active": true}]\n'
     assert data.bytes("users.payload") == b'[{"name": "Zo\xc3\xab", "active": true}]\n'
     assert data.csv("transactions.csv") == [

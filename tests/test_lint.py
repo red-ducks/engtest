@@ -9,6 +9,9 @@ from lint.rules import arrange_act_assert, function_length
 
 @rule
 def require_short_function(function: Function) -> None:
+    """
+    Reject fixture functions that span more than one source line.
+    """
     line_count = function.line_count
     assert line_count == 1
 
@@ -169,6 +172,9 @@ def test_function_and_block_source() -> None:
 
 @rule
 def inspect_source(function: Function) -> None:
+    """
+    Inspect exact source and Block layout for the decorated async fixture.
+    """
     assert function.name == "decorated"
     assert function.line_count == 7
     assert function.source.startswith("@marker\r\nasync def decorated():")

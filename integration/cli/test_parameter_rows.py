@@ -136,6 +136,9 @@ def test_cwd(mock_getcwd):
 
 
 def _run_mixed_rows(workers: str, target: str) -> dict[str, Any]:
+    """
+    Run the mixed-row fixture and return the manifest with its Discovery Error.
+    """
     root = data.tempdir()
     fixture = pathlib.Path(__file__).parent / "data" / "mixed_rows.py"
     shutil.copyfile(fixture, root / "test_rows.py")

@@ -18,6 +18,9 @@ FIXTURE = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
 def prepare_project(root: Path) -> None:
+    """
+    Install a production fixture with both executed and unimported source.
+    """
     (root / "app").mkdir()
     for source in ("production.py", "unimported.py"):
         shutil.copy(FIXTURE / source, root / "app")
@@ -25,6 +28,9 @@ def prepare_project(root: Path) -> None:
 
 
 def configure(root: Path, *settings: str, source: str = 'source = "app"') -> None:
+    """
+    Write coverage settings for the fixture's production source directory.
+    """
     write(root, "pyproject.toml", "[tool.engtest.coverage]", source, *settings)
 
 
