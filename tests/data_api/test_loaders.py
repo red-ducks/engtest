@@ -4,7 +4,7 @@ Exercise the public test data API using the suite's own Test Data.
 
 from pathlib import Path
 
-from engtest import Case, TestDataError, data, param
+from engtest import Case, TestDataError, data, expect_error, param
 
 
 def test_loads_local_json_and_explicit_shared_data() -> None:
@@ -56,12 +56,7 @@ def test_tempdir_rejects_invalid_sources(source: str, reason: str) -> None:
     """
     Missing and escaping paths report the requested source.
     """
-    try:
-        data.tempdir(source)
-    except TestDataError as exc:
-        message = str(exc)
-    else:
-        raise AssertionError(f"copied invalid temporary directory source {source!r}")
+    error = expect_error(TestDataError, data.tempdir, source)
 
-    assert repr(source) in message
-    assert reason in message
+    assert repr(source) in str(error)
+    assert reason in str(error)

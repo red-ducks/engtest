@@ -8,8 +8,10 @@ import re
 import tempfile
 import warnings
 from collections import defaultdict
+from collections.abc import Iterable, Sequence
 
-from coverage import Coverage
+import coverage
+from coverage import Coverage, CoverageData, FileReporter
 from coverage.exceptions import CoverageException, CoverageWarning
 
 from engtest.coverage_artifact import Arc, FileCoverage
@@ -23,6 +25,105 @@ _REPORT_ERRORS = (
     KeyError,
     AssertionError,
 )
+_ADAPTER_ERRORS = _REPORT_ERRORS + (ImportError, AttributeError, RuntimeError)
+_MAX_SNAPSHOTS = 128
+
+
+def _configured_coverage() -> Coverage:
+    """
+    Apply the same exclusions for parsed snapshots and public reports.
+    """
+    # This Coverage instance only analyzes source snapshots. It never traces code.
+    analysis = Coverage(data_file=None, config_file=False, branch=True)
+    # Ignore user pragmas that suppress missed exits, retaining Coverage.py's
+    # built-in structurally partial branches and default exclusions.
+    analysis.set_option("report:partial_branches", [])
+    return analysis
+
+
+class BranchAnalyzer:
+    def __init__(self) -> None:
+        """
+        Reuse parsed snapshots for the lifetime of a collector.
+        """
+        self._snapshots: dict[str, tuple[FileReporter, list[Arc]]] = {}
+
+    def analyze(self, sources: dict[str, bytes], files: dict[str, FileCoverage]) -> str | None:
+        """
+        Compute all attributions before publishing any of this export.
+        """
+        # Only reuse internal reporter state on versions with verified semantics.
+        if coverage.version_info[:2] != (7, 18):
+            return analyze_branches(sources, files)
+        try:
+            results = {name: self._branches(source, files[name]) for name, source in sources.items()}
+        except _ADAPTER_ERRORS:
+            return analyze_branches(sources, files)
+        for name, (possible, observed) in results.items():
+            files[name]["possible_branches"] = possible
+            files[name]["observed_branches"] = observed
+        return None
+
+    def _branches(self, source: bytes, file: FileCoverage) -> tuple[list[Arc], dict[str, list[Arc]]]:
+        """
+        Keep each export's observed arcs independent of the cached source.
+        """
+        data = CoverageData(no_disk=True)
+        try:
+            reporter, branches = self._snapshot(source, file["sha256_at_export"], data)
+            if not branches:
+                return [], {owner: [] for owner in file["observed_arcs"]}
+
+            observed = {}
+            for owner, arcs in file["observed_arcs"].items():
+                data.set_context(owner)
+                data.add_arcs({reporter.filename: arcs})
+                data.set_query_context(owner)
+                observed[owner] = _observed_exits(_branch_record(data, reporter), branches)
+            return branches.copy(), observed
+        finally:
+            data.close(force=True)
+
+    def _snapshot(self, source: bytes, digest: str, empty: CoverageData) -> tuple[FileReporter, list[Arc]]:
+        """
+        Parse an immutable snapshot once, while its temporary file exists.
+        """
+        if digest in self._snapshots:
+            return self._snapshots[digest]
+
+        from coverage.python import PythonFileReporter
+
+        with tempfile.TemporaryDirectory(prefix="engtest-branches-") as directory:
+            path = pathlib.Path(directory).resolve() / "source.py"
+            path.write_bytes(source)
+            reporter = PythonFileReporter(str(path), _configured_coverage())
+            empty.add_arcs({})
+            possible = _possible_exits(_branch_record(empty, reporter))
+        if len(self._snapshots) >= _MAX_SNAPSHOTS:
+            self._snapshots.pop(next(iter(self._snapshots)))
+        self._snapshots[digest] = reporter, possible
+        return reporter, possible
+
+
+def _branch_record(data: CoverageData, reporter: FileReporter) -> dict:
+    """
+    Ask Coverage.py's JSON analysis engine for just the file's branch fields.
+    """
+    from coverage.results import analysis_from_file_reporter
+
+    result = analysis_from_file_reporter(data, 0, reporter, reporter.filename)
+    return {
+        "summary": {"num_branches": result.numbers.n_branches},
+        "executed_branches": _pairs(result.executed_branch_arcs()),
+        "missing_branches": _pairs(result.missing_branch_arcs()),
+    }
+
+
+def _pairs(destinations: dict[int, list[int]]) -> list[Arc]:
+    """
+    Flatten the destinations grouped by source line into report coordinates.
+    """
+    return [(start, end) for start, ends in destinations.items() for end in ends]
 
 
 def analyze_branches(sources: dict[str, bytes], files: dict[str, FileCoverage]) -> str | None:
@@ -40,11 +141,7 @@ def _analyze(directory: pathlib.Path, sources: dict[str, bytes], files: dict[str
     """
     Analyze saved source bytes and attribute possible and observed exits.
     """
-    # This Coverage instance only analyzes source snapshots. It never traces code.
-    analysis = Coverage(data_file=None, config_file=False, branch=True)
-    # Ignore user pragmas that suppress missed exits, retaining Coverage.py's
-    # built-in structurally partial branches and default exclusions.
-    analysis.set_option("report:partial_branches", [])
+    analysis = _configured_coverage()
     data = analysis.get_data()
     # A static report can contain only files that were never executed.
     data.add_arcs({})
@@ -79,10 +176,7 @@ def _record_possible_branches(
     for path, name in paths.items():
         try:
             record = static[pathlib.Path(path).name]
-            branches = _arcs(record["missing_branches"])
-            if record["executed_branches"] or len(branches) != record["summary"]["num_branches"]:
-                raise ValueError("incomplete possible branch list")
-            files[name]["possible_branches"] = branches
+            files[name]["possible_branches"] = _possible_exits(record)
         except (KeyError, TypeError, ValueError) as exc:
             reason = reason or f"Branch analysis unavailable for {name}: {exc}"
     return reason
@@ -117,6 +211,16 @@ def _record_observed_branches(
             except (KeyError, TypeError, ValueError) as exc:
                 reason = reason or f"Branch attribution unavailable for {name}: {exc}"
     return reason
+
+
+def _possible_exits(record: dict) -> list[Arc]:
+    """
+    Verify that the static report accounts for every possible exit.
+    """
+    branches = _arcs(record["missing_branches"])
+    if record["executed_branches"] or len(branches) != record["summary"]["num_branches"]:
+        raise ValueError("incomplete possible branch list")
+    return branches
 
 
 def _observed_exits(record: dict, branches: list[Arc] | None) -> list[Arc]:
@@ -167,7 +271,7 @@ def _report(analysis: Coverage, outfile: pathlib.Path, paths: list[str], context
     return {pathlib.Path(path).name: file for path, file in files.items()}
 
 
-def _arcs(records: list[list[int]]) -> list[Arc]:
+def _arcs(records: Iterable[Sequence[int]]) -> list[Arc]:
     """
     Validate and deduplicate branch exits with a positive source line.
     """

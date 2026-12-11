@@ -1,7 +1,7 @@
 import pathlib
 from contextvars import Context, copy_context
 
-from engtest import TestDataError, data
+from engtest import TestDataError, data, expect_error
 from engtest.discovery import Discovery, TestCase
 from engtest.execution import run_tests
 from engtest.parallel import run_parallel
@@ -77,12 +77,8 @@ def test_temporary_data_context_ends_with_the_case() -> None:
     (root,) = paths
     assert not root.exists()
     (context,) = contexts
-    try:
-        context.run(data.tempdir)
-    except TestDataError as exc:
-        assert "requires an executing Engtest Test Case" in str(exc)
-    else:
-        raise AssertionError("the completed case still owns temporary directories")
+    error = expect_error(TestDataError, context.run, data.tempdir)
+    assert "requires an executing Engtest Test Case" in str(error)
 
 
 def test_same_seed_replays_order_with_reversed_input() -> None:

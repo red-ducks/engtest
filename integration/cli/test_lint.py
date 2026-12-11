@@ -87,11 +87,7 @@ def test_lint_reports_unavailable_default_rules(layout: str, message: str) -> No
     Report missing, empty, or broken rule files as lint errors.
     """
     root = discovery_project()
-    rule_file = root / "lint/rules.py"
-    if layout == "missing":
-        rule_file.rename(rule_file.with_name("not_rules.py"))
-    else:
-        shutil.copyfile(DISCOVERY_PROJECT.parent / layout, rule_file)
+    _install_rule_layout(root, layout)
 
     result = run_engtest(root, "lint", "--json")
 
@@ -100,6 +96,17 @@ def test_lint_reports_unavailable_default_rules(layout: str, message: str) -> No
     assert report["violations"] == []
     assert len(report["errors"]) == 1
     assert message in report["errors"][0]
+
+
+def _install_rule_layout(root: Path, layout: str) -> None:
+    """
+    Set up a project with absent, empty, or broken default rules.
+    """
+    rule_file = root / "lint/rules.py"
+    if layout == "missing":
+        rule_file.rename(rule_file.with_name("not_rules.py"))
+        return
+    shutil.copyfile(DISCOVERY_PROJECT.parent / layout, rule_file)
 
 
 def test_lint_rejects_split_if_headers() -> None:

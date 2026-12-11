@@ -143,11 +143,7 @@ def test_unusable_baseline_runs_the_full_suite(problem: str) -> None:
     first, _ = _run(root)
     assert first.returncode == 0, first.stderr + first.stdout
     _copy(root, "changed_subject.py.txt", "subject.py")
-    baseline = root / BASELINE
-    if problem == "missing":
-        baseline.unlink()
-    else:
-        baseline.write_text("{", encoding="utf-8")
+    _invalidate_baseline(root / BASELINE, problem)
 
     result, run = _run(root)
 
@@ -155,6 +151,16 @@ def test_unusable_baseline_runs_the_full_suite(problem: str) -> None:
     assert _ids(run) == INITIAL_TESTS
     assert run["selection"]["mode"] == "full"
     assert "baseline" in result.stdout.lower()
+
+
+def _invalidate_baseline(baseline: pathlib.Path, problem: str) -> None:
+    """
+    Remove the baseline or replace its contents with invalid JSON.
+    """
+    if problem == "missing":
+        baseline.unlink()
+        return
+    baseline.write_text("{", encoding="utf-8")
 
 
 def test_an_incomplete_full_run_leaves_no_trustworthy_baseline() -> None:
