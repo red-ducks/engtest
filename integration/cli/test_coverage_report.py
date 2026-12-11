@@ -12,6 +12,9 @@ FIXTURES = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
 def coverage_percentages(output: str, filename: str) -> tuple[str, str]:
+    """
+    Extract the line and branch percentages for one row of the coverage table.
+    """
     row = next(line for line in output.splitlines() if filename in line)
     _, _, _, lines, _, branches, _ = row.split()
     return lines, branches

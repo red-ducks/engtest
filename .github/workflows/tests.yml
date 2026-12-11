@@ -28,7 +28,7 @@ jobs:
       - name: Run engtest's own suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: uv run --locked engtest --all
-      - name: Run engtest lint rules
+      - name: Check project lint rules
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: uv run --locked engtest lint
       - name: Lint and check formatting with Ruff

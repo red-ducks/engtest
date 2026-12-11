@@ -16,13 +16,21 @@ __all__ = ["Block", "Function", "IfHeader", "Violation", "check", "rule"]
 class Rule(Protocol):
     __name__: str
 
-    def __call__(self, function: Function, /) -> None: ...
+    def __call__(self, function: Function, /) -> None:
+        """
+        Check one source function and signal any violation with an assertion.
+        """
+        ...
 
 
 class _IfHeaderRule(Protocol):
     __name__: str
 
-    def __call__(self, header: IfHeader, /) -> None: ...
+    def __call__(self, header: IfHeader, /) -> None:
+        """
+        Check one if or elif header and signal any violation with an assertion.
+        """
+        ...
 
 
 LintRule = Rule | _IfHeaderRule
@@ -40,11 +48,17 @@ class Violation:
 
 
 @overload
-def rule(function: Rule) -> Rule: ...
+def rule(function: Rule) -> Rule:
+    """
+    Declare a lint rule that checks a function definition.
+    """
 
 
 @overload
-def rule(function: _IfHeaderRule) -> _IfHeaderRule: ...
+def rule(function: _IfHeaderRule) -> _IfHeaderRule:
+    """
+    Declare a lint rule that checks an if or elif header.
+    """
 
 
 def rule(function: LintRule) -> LintRule:
@@ -77,6 +91,9 @@ def check(lint_rule: LintRule, source: str, *, path: str = "<string>") -> list[V
 
 
 def _check_rules(rules: Iterable[LintRule], source: str, path: str, errors: list[str] | None = None) -> list[Violation]:
+    """
+    Apply the declared rules and retain paths and positions for all findings.
+    """
     if not __debug__:
         raise RuntimeError("Python optimization disables assert statements")
     selected: dict[type[SourceObject], list[LintRule]] = {}
@@ -117,10 +134,16 @@ def _check_rules(rules: Iterable[LintRule], source: str, path: str, errors: list
 
 
 def _is_rule(value: object) -> bool:
+    """
+    Check whether a value carries a supported rule marker.
+    """
     return _rule_source(value) is not None
 
 
 def _rule_source(value: object) -> type[SourceObject] | None:
+    """
+    Identify the source object accepted by a decorated rule.
+    """
     source_type = getattr(value, "__engtest_lint_source__", None)
     if source_type is Function or source_type is IfHeader:
         return source_type

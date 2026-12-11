@@ -37,6 +37,9 @@ def analyze_branches(sources: dict[str, bytes], files: dict[str, FileCoverage]) 
 
 
 def _analyze(directory: pathlib.Path, sources: dict[str, bytes], files: dict[str, FileCoverage]) -> str | None:
+    """
+    Analyze saved source bytes and attribute possible and observed exits.
+    """
     # This Coverage instance only analyzes source snapshots. It never traces code.
     analysis = Coverage(data_file=None, config_file=False, branch=True)
     # Ignore user pragmas that suppress missed exits, retaining Coverage.py's
@@ -68,6 +71,9 @@ def _record_possible_branches(
     paths: dict[str, str],
     files: dict[str, FileCoverage],
 ) -> str | None:
+    """
+    Record possible exits from the static report with all observations excluded.
+    """
     static = _report(analysis, report_path, list(paths), r"(?!)")
     reason = None
     for path, name in paths.items():
@@ -89,6 +95,9 @@ def _record_observed_branches(
     paths_by_owner: dict[str, list[str]],
     files: dict[str, FileCoverage],
 ) -> str | None:
+    """
+    Record each owner's observed exits against the verified static exit lists.
+    """
     reason = None
     for owner, observed_paths in paths_by_owner.items():
         branch_files = []
@@ -123,6 +132,9 @@ def _record_observed_branches(
 
 
 def _report(analysis: Coverage, outfile: pathlib.Path, paths: list[str], context: str) -> dict:
+    """
+    Read a Coverage.py JSON branch report filtered to the requested context.
+    """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", CoverageWarning)
         analysis.json_report(morfs=paths, outfile=str(outfile), contexts=[context], ignore_errors=True)
@@ -136,6 +148,9 @@ def _report(analysis: Coverage, outfile: pathlib.Path, paths: list[str], context
 
 
 def _arcs(records: list[list[int]]) -> list[Arc]:
+    """
+    Validate and deduplicate branch exits with a positive source line.
+    """
     arcs = set()
     for start, end in records:
         if type(start) is not int or type(end) is not int or start <= 0 or end == 0:

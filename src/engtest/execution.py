@@ -70,6 +70,9 @@ class RunResult:
 
     @property
     def replay_args(self) -> list[str]:
+        """
+        Reconstruct CLI arguments for the selected scope, worker count, and Seed.
+        """
         args = ["--seed", str(self.seed)] if self.tests and self.seed is not None else []
         if self.workers is not None:
             args.extend(["-n", str(self.workers)])

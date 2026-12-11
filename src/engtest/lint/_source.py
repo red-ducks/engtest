@@ -33,6 +33,7 @@ class Function:
     blocks: tuple[Block, ...]
     source: str
     path: str = field(default="<string>", kw_only=True, compare=False, repr=False)
+    docstring: str | None = field(default=None, kw_only=True, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,13 +57,22 @@ class _Assertions(libcst.CSTVisitor):
     found = False
 
     def visit_Assert(self, node: libcst.Assert) -> bool:
+        """
+        Mark the statement as containing an assertion and stop descending.
+        """
         self.found = True
         return False
 
     def visit_FunctionDef(self, node: libcst.FunctionDef) -> bool:
+        """
+        Leave a nested function's assertions out of the enclosing Block.
+        """
         return False
 
     def visit_ClassDef(self, node: libcst.ClassDef) -> bool:
+        """
+        Leave a nested class's assertions out of the enclosing Block.
+        """
         return False
 
 
@@ -74,6 +84,9 @@ class _SourceObjects(libcst.CSTVisitor):
         whitespace: Mapping[libcst.CSTNode, CodeRange],
         path: str,
     ) -> None:
+        """
+        Prepare the visitor with original source text and both position maps.
+        """
         self.lines = lines
         self.positions = positions
         self.whitespace = whitespace
@@ -81,15 +94,29 @@ class _SourceObjects(libcst.CSTVisitor):
         self.objects: list[tuple[SourceObject, CodePosition]] = []
 
     def visit_FunctionDef(self, node: libcst.FunctionDef) -> None:
+        """
+        Capture a lint source view and its location before visiting nested definitions.
+        """
         position = self.positions[node].start
         start = CodePosition(self._start(node).line, 0)
         source = self._text(start, self.whitespace[node].end)
-        blocks = self._blocks(node)
+        docstring = node.get_docstring(clean=False)
+        blocks = self._blocks(node.body, has_docstring=docstring is not None)
         name = unicodedata.normalize("NFKC", node.name.value)
-        function = Function(name, _line_count(source), blocks, source, path=self.path)
+        function = Function(
+            name,
+            _line_count(source),
+            blocks,
+            source,
+            path=self.path,
+            docstring=docstring,
+        )
         self.objects.append((function, position))
 
     def visit_If(self, node: libcst.If) -> None:
+        """
+        Capture an if or elif header and its source location.
+        """
         start = self.positions[node].start
         colon = self.whitespace[node.whitespace_after_test].end
         end = CodePosition(colon.line, colon.column + 1)
@@ -97,13 +124,19 @@ class _SourceObjects(libcst.CSTVisitor):
         self.objects.append((header, start))
 
     def _start(self, node: libcst.CSTNode) -> CodePosition:
+        """
+        Use the first decorator as the start of a decorated declaration.
+        """
         if isinstance(node, (libcst.FunctionDef, libcst.ClassDef)) and node.decorators:
             return self.positions[node.decorators[0]].start
         return self.positions[node].start
 
-    def _blocks(self, node: libcst.FunctionDef) -> tuple[Block, ...]:
-        statements = self._statements(node.body)
-        if node.get_docstring(clean=False) is not None:
+    def _blocks(self, suite: libcst.BaseSuite, *, has_docstring: bool) -> tuple[Block, ...]:
+        """
+        Group immediate non-docstring statements by their surrounding blank lines.
+        """
+        statements = self._statements(suite)
+        if has_docstring:
             next(statements)
         groups: list[list[_Statement]] = []
         for statement in statements:
@@ -115,6 +148,9 @@ class _SourceObjects(libcst.CSTVisitor):
         )
 
     def _statements(self, suite: libcst.BaseSuite) -> Iterator[_Statement]:
+        """
+        Yield immediate statements with source spans and intervening blank lines.
+        """
         if isinstance(suite, libcst.SimpleStatementSuite):
             yield from self._small_statements(suite.body, self.positions[suite].start, self.whitespace[suite].end, 0)
             return
@@ -142,6 +178,9 @@ class _SourceObjects(libcst.CSTVisitor):
         end: CodePosition,
         blanks: int,
     ) -> Iterator[_Statement]:
+        """
+        Give semicolon-separated statements individual spans and assign surrounding trivia.
+        """
         for index, node in enumerate(nodes):
             position = self.positions[node]
             span = CodeRange(
@@ -151,6 +190,9 @@ class _SourceObjects(libcst.CSTVisitor):
             yield _Statement(node, span, blanks if index == 0 else 0)
 
     def _block(self, statements: list[_Statement], blanks: int) -> Block:
+        """
+        Build a Block from statement fragments with scope-local assertion detection.
+        """
         source = self._text(statements[0].span.start, statements[-1].span.end)
         assertions = _Assertions()
         texts = []
@@ -161,6 +203,9 @@ class _SourceObjects(libcst.CSTVisitor):
         return Block(tuple(texts), _line_count(source), blanks, assertions.found, source)
 
     def _text(self, start: CodePosition, end: CodePosition) -> str:
+        """
+        Slice the original source by positions without normalizing line endings.
+        """
         if start.line == end.line:
             return self.lines[start.line - 1][start.column : end.column]
         first = self.lines[start.line - 1][start.column :]
@@ -170,10 +215,16 @@ class _SourceObjects(libcst.CSTVisitor):
 
 
 def _line_count(source: str) -> int:
+    """
+    Count physical source lines with or without a trailing newline.
+    """
     return len(io.StringIO(source, newline="").readlines())
 
 
 def source_objects(source: str, path: str = "<string>") -> list[tuple[SourceObject, CodePosition]]:
+    """
+    Collect immutable views of the supported Python source objects.
+    """
     wrapper = MetadataWrapper(libcst.parse_module(source), unsafe_skip_copy=True)
     visitor = _SourceObjects(
         io.StringIO(source, newline="").readlines(),

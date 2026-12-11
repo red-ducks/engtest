@@ -250,6 +250,9 @@ def test_a_full_run_uses_current_source_despite_stale_bytecode(workers: str) -> 
 
 
 def _git_project() -> pathlib.Path:
+    """
+    Commit the fixture project used to establish a full-run baseline.
+    """
     root = data.tempdir()
     _copy(root, "gitignore.txt", ".gitignore")
     for path in ("subject.py", "test_rows.py", "test_other.py"):
@@ -261,10 +264,16 @@ def _git_project() -> pathlib.Path:
 
 
 def _copy(root: pathlib.Path, fixture: str, path: str) -> None:
+    """
+    Copy one selection fixture to its runtime project path.
+    """
     shutil.copyfile(DATA / fixture, root / path)
 
 
 def _git(root: pathlib.Path, *args: str) -> None:
+    """
+    Run Git in the fixture project with controlled identity and environment.
+    """
     subprocess.run(
         [
             "git",
@@ -287,6 +296,9 @@ def _git(root: pathlib.Path, *args: str) -> None:
 
 
 def _run(root: pathlib.Path, *args: str, workers: str = "0") -> tuple[CliResult, dict[str, Any]]:
+    """
+    Return the CLI result and the single new run manifest it published.
+    """
     runs = root / ".engtest" / "runs"
     before = set(runs.glob("*/run.json"))
     result = run_engtest(root, "-n", workers, *args)
@@ -296,4 +308,7 @@ def _run(root: pathlib.Path, *args: str, workers: str = "0") -> tuple[CliResult,
 
 
 def _ids(manifest: dict[str, Any]) -> set[str]:
+    """
+    Collect executed Test IDs without depending on dispatch order.
+    """
     return {test["id"] for test in manifest["tests"]}

@@ -59,6 +59,9 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
 
 
 def _test_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) -> list[dict[str, object]]:
+    """
+    Build run entries and write separate traces for failed Test Cases.
+    """
     tests = []
     for index, result in enumerate(run.tests):
         record: dict[str, object] = {
@@ -79,6 +82,9 @@ def _test_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) ->
 
 
 def _discovery_error_records(run: RunResult, directory: pathlib.Path, paths: TracePaths) -> list[dict[str, str]]:
+    """
+    Save each Discovery Error trace and return the matching run entries.
+    """
     errors = []
     for index, error in enumerate(run.discovery_errors):
         trace = directory / f"e{index + 1:03}.json"
@@ -101,6 +107,9 @@ def _discovery_error_records(run: RunResult, directory: pathlib.Path, paths: Tra
 
 
 def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Path) -> dict[str, object]:
+    """
+    Publish available coverage and record whether the run had complete evidence.
+    """
     coverage_info: dict[str, object] = {"workers": coverage.workers}
     selected = run.selection is not None and run.selection.mode == "selected"
     if coverage.unavailable is not None:
@@ -128,6 +137,9 @@ def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Pa
 def _write_failed_test_trace(
     path: pathlib.Path, record: dict[str, object], result: TestResult, failure: Failure
 ) -> None:
+    """
+    Persist failure details and captured output alongside the run manifest.
+    """
     _write_json(
         path,
         {
@@ -144,12 +156,18 @@ def _write_failed_test_trace(
 
 
 def _write_json(path: pathlib.Path, data: dict[str, object]) -> None:
+    """
+    Write a readable UTF-8 JSON artifact with a trailing newline.
+    """
     with path.open("w", encoding="utf-8") as file:
         json.dump(data, file, indent=2)
         file.write("\n")
 
 
 def _assertion_data(assertion: AssertionDetails | None) -> dict[str, object] | None:
+    """
+    Serialize assertion details, omitting an empty structural diff.
+    """
     if assertion is None:
         return None
     data = dataclasses.asdict(assertion)

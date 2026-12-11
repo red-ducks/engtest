@@ -1,0 +1,38 @@
+from typing import Protocol, overload
+
+
+class Worker(Protocol):
+    def start(self): ...
+
+    async def stop(self):
+        ("Close " "the connection.")
+        ...
+
+
+class _Task:
+    def _execute(self):
+        # A comment is not a docstring.
+        pass
+
+    def __init__(self): "Build an empty task."
+
+
+@overload
+def convert(value: int) -> int: ...
+
+
+@overload
+def convert(value: str) -> str: "Preserve a string label."
+
+
+def outer():
+    """Return the async helper."""
+
+    async def _nested():
+        return 1
+
+    return _nested
+
+
+def test_result():
+    assert True

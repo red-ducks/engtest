@@ -75,6 +75,9 @@ def _global_change(
     path: str,
     new_test_file: bool,
 ) -> str | None:
+    """
+    Explain when a changed path prevents safe affected-test selection.
+    """
     if pathlib.PurePosixPath(path).suffix != ".py":
         return f"configuration or other input changed: {path}"
     if path not in observed:

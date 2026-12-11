@@ -128,6 +128,9 @@ def test_selects_exact_row_of_each_matching_function(suffix: str, workers: str, 
 @param("directories", "fixture.txt", "glob matched no entries of type directory")
 @param("files", "folder", "glob matched no entries of type file")
 def test_invalid_data_glob_is_a_discovery_error(method: str, pattern: str, reason: str) -> None:
+    """
+    Report invalid globs during Discovery and still run unambiguous Test Cases.
+    """
     root = data.tempdir()
     write(
         root,
@@ -157,6 +160,9 @@ def test_valid():
 
 
 def test_duplicate_labels_are_reported_without_running_ambiguous_cases() -> None:
+    """
+    Report colliding row labels once while still running the uniquely named row.
+    """
     root = data.tempdir()
     write(
         root,
@@ -184,6 +190,9 @@ def test_parse(path):
 @param("csv", "name,age\nAda")
 @param("toml", "name = ")
 def test_invalid_contents_include_data_path_and_parser_error(method: str, contents: str) -> None:
+    """
+    Preserve the data path and invalid-content error in the failure trace.
+    """
     root = data.tempdir()
     write(
         root,
@@ -211,6 +220,9 @@ def test_invalid():
 @param("directory-as-file", "expected a regular file")
 @param("shared-only", "file does not exist")
 def test_path_errors_include_the_requested_name_and_resolved_location(layout: str, reason: str) -> None:
+    """
+    Include the requested name and resolved location when a data path is unusable.
+    """
     root = data.tempdir()
     write(
         root,
@@ -244,6 +256,9 @@ def test_load():
 
 
 def test_glob_requires_the_local_data_directory() -> None:
+    """
+    Report a missing local Test Data directory even when shared data exists.
+    """
     root = data.tempdir()
     write(
         root,
@@ -268,6 +283,9 @@ def test_parse(path):
 
 
 def test_invalid_encoding_reports_the_data_path() -> None:
+    """
+    Attribute an invalid codec error to the Test Data file being read.
+    """
     root = data.tempdir()
     write(
         root,
@@ -291,6 +309,9 @@ def test_load():
 
 
 def test_relative_paths_cannot_escape_the_data_directory() -> None:
+    """
+    Reject parent traversal even when the resulting Test Data path exists.
+    """
     root = data.tempdir()
     write(
         root,

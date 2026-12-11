@@ -12,6 +12,7 @@ elif (extra
 
 class Sample:
     def method(self):
+        """Exercise a split condition inside a method."""
         if enabled \
            and extra:
             pass

@@ -13,6 +13,9 @@ DISCOVERY_PROJECT = Path(__file__).parent / "data" / "lint-discovery" / "project
 
 
 def discovery_project() -> Path:
+    """
+    Copy the lint discovery fixture into a temporary project.
+    """
     root = data.tempdir()
     shutil.copytree(DISCOVERY_PROJECT, root, dirs_exist_ok=True)
     (root / "lint/rules.py.txt").rename(root / "lint/rules.py")
@@ -108,10 +111,9 @@ def test_lint_rejects_split_if_headers() -> None:
     fixture = test_dir / "data/if-headers/subject.py.txt"
     repo = test_dir.parents[1]
     shutil.copyfile(repo / "pyproject.toml", root / "pyproject.toml")
-    for name in ("lint", "src", "tests", "integration/cli/data"):
+    for name in ("src", "tests", "integration/cli/data"):
         (root / name).mkdir(parents=True)
-    for name in ("__init__.py", "rules.py"):
-        shutil.copyfile(repo / "lint" / name, root / "lint" / name)
+    shutil.copytree(repo / "lint", root / "lint", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copyfile(fixture, root / "src/subject.py")
     shutil.copyfile(fixture, root / "integration/cli/data/excluded.py")
 
@@ -125,7 +127,7 @@ def test_lint_rejects_split_if_headers() -> None:
     assert findings == [
         ("single_line_if_header", 1, 1),
         ("single_line_if_header", 9, 1),
-        ("single_line_if_header", 15, 9),
+        ("single_line_if_header", 16, 9),
     ]
 
 

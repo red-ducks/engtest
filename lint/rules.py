@@ -51,5 +51,8 @@ def arrange_act_assert(function: Function) -> None:
 
 
 def _is_assertion(statement: str) -> bool:
+    """
+    Recognize a statement beginning with the assert keyword.
+    """
     first_token = next(tokenize.generate_tokens(io.StringIO(statement).readline))
     return first_token.string == "assert"
