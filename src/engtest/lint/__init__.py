@@ -16,7 +16,11 @@ __all__ = ["Block", "Function", "Violation", "check", "rule"]
 class Rule(Protocol):
     __name__: str
 
-    def __call__(self, function: Function, /) -> None: ...
+    def __call__(self, function: Function, /) -> None:
+        """
+        Check one source function and signal any violation with an assertion.
+        """
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +70,9 @@ def check(lint_rule: Rule, source: str, *, path: str = "<string>") -> list[Viola
 def _check_rules(
     rules: Iterable[Rule], source: str, path: str, errors: list[str] | None = None
 ) -> list[Violation]:
+    """
+    Apply the declared rules and retain paths and positions for all findings.
+    """
     if not __debug__:
         raise RuntimeError("Python optimization disables assert statements")
     selected = tuple(rules)
@@ -102,4 +109,7 @@ def _check_rules(
 
 
 def _is_rule(value: object) -> bool:
+    """
+    Check whether a value carries the rule decorator's Function marker.
+    """
     return getattr(value, "__engtest_lint_source__", None) is Function

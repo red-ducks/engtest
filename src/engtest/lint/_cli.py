@@ -23,6 +23,9 @@ from engtest.reporting import assertion_lines, source_location
 
 
 def run_lint(argv: list[str]) -> int:
+    """
+    Run the lint CLI and map violations and execution errors to its exit codes.
+    """
     parser = argparse.ArgumentParser(
         prog="engtest lint",
         description="Check Python source with project lint rules.",
@@ -49,18 +52,9 @@ def run_lint(argv: list[str]) -> int:
     except (OSError, TypeError, ValueError) as exc:
         parser.error(f"{config}: {exc}")
 
-    errors: list[str] = []
-    violations: list[Violation] = []
-    with prepend_import_path(root), capture_output():
-        rules = _load_rules(references, errors)
-        targets = [args.target] if args.target is not None else map(Path, paths)
-        excluded = tuple(Path(os.path.abspath(root / path)) for path in excludes)
-        files: set[Path] = set()
-        for target in targets:
-            files.update(_source_files(root / target, excluded, errors))
-        for file in sorted(files):
-            violations.extend(_check_file(root, file, rules, errors))
-
+    violations, errors, file_count = _check_targets(
+        root, args.target, paths, excludes, references
+    )
     if args.json:
         print(
             json.dumps(
@@ -68,13 +62,40 @@ def run_lint(argv: list[str]) -> int:
             )
         )
     else:
-        _report(violations, errors, len(files))
+        _report(violations, errors, file_count)
     return 2 if errors else int(bool(violations))
+
+
+def _check_targets(
+    root: Path,
+    explicit_target: Path | None,
+    paths: list[str],
+    excludes: list[str],
+    references: list[str],
+) -> tuple[list[Violation], list[str], int]:
+    """
+    Check each selected Python file once with the project's loaded rules.
+    """
+    errors: list[str] = []
+    violations: list[Violation] = []
+    with prepend_import_path(root), capture_output():
+        rules = _load_rules(references, errors)
+        targets = [explicit_target] if explicit_target is not None else map(Path, paths)
+        excluded = tuple(Path(os.path.abspath(root / path)) for path in excludes)
+        files: set[Path] = set()
+        for target in targets:
+            files.update(_source_files(root / target, excluded, errors))
+        for file in sorted(files):
+            violations.extend(_check_file(root, file, rules, errors))
+    return violations, errors, len(files)
 
 
 def _check_file(
     root: Path, file: Path, rules: list[Rule], errors: list[str]
 ) -> list[Violation]:
+    """
+    Decode Python source and attach file locations to source or rule errors.
+    """
     label = source_location(root, str(file), None)
     try:
         content = file.read_bytes()
@@ -89,6 +110,9 @@ def _check_file(
 
 
 def _strings(name: str, value: object) -> list[str]:
+    """
+    Require a list of strings for the named lint setting.
+    """
     if isinstance(value, list) and all(
         isinstance(item, str) and item for item in value
     ):
@@ -97,6 +121,9 @@ def _strings(name: str, value: object) -> list[str]:
 
 
 def _load_rules(references: list[str], errors: list[str]) -> list[Rule]:
+    """
+    Import each distinct configured rule and collect errors for invalid entries.
+    """
     rules = []
     for reference in dict.fromkeys(references):
         module, separator, name = reference.partition(":")
@@ -115,6 +142,9 @@ def _load_rules(references: list[str], errors: list[str]) -> list[Rule]:
 def _source_files(
     target: Path, excluded: tuple[Path, ...], errors: list[str]
 ) -> Iterator[Path]:
+    """
+    Walk Python sources while respecting exclusions and skipping nested environments.
+    """
     target = Path(os.path.abspath(target))
     if _excluded(target, excluded):
         return
@@ -150,10 +180,16 @@ def _source_files(
 
 
 def _excluded(path: Path, excluded: tuple[Path, ...]) -> bool:
+    """
+    Determine whether a path is itself excluded or below an excluded directory.
+    """
     return any(path.is_relative_to(entry) for entry in excluded)
 
 
 def _report(violations: list[Violation], errors: list[str], file_count: int) -> None:
+    """
+    Render findings and errors, then print the summary for the lint run.
+    """
     for item in violations:
         print(
             f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column} ({item.function})"

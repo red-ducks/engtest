@@ -119,6 +119,9 @@ def test_empty_selections_exit_with_no_tests(*args: str) -> None:
 @param("test_Add*")
 @param("add*")
 def test_unmatched_function_patterns_exit_with_no_tests(pattern: str) -> None:
+    """
+    Return the no-tests exit code when a valid function pattern matches nothing.
+    """
     root = data.tempdir()
     write(root, "test_math.py", ADDITION_TEST)
 
