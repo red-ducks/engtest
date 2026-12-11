@@ -38,6 +38,9 @@ class Failure:
 
     @classmethod
     def from_traceback(cls, trace: traceback.TracebackException) -> "Failure":
+        """
+        Capture a serializable failure and choose its explicit or innermost location.
+        """
         filename = getattr(trace, "filename", None)
         location = None
         if filename is not None:
@@ -67,12 +70,8 @@ def snapshot_exception(exc: BaseException) -> traceback.TracebackException:
     pending = [(snapshot, exc)]
     while pending:
         trace, error = pending.pop()
-        for summary, (frame, _) in zip(
-            trace.stack, traceback.walk_tb(error.__traceback__)
-        ):
-            summary.locals = {
-                name: safe_repr(value) for name, value in frame.f_locals.copy().items()
-            }
+        for summary, (frame, _) in zip(trace.stack, traceback.walk_tb(error.__traceback__)):
+            summary.locals = {name: safe_repr(value) for name, value in frame.f_locals.copy().items()}
 
         if trace.__cause__ is not None and error.__cause__ is not None:
             pending.append((trace.__cause__, error.__cause__))
@@ -113,11 +112,7 @@ def describe_assertion(
 
     frame = failure.tb_frame
     source = "".join(linecache.getlines(frame.f_code.co_filename, frame.f_globals))
-    summary = (
-        snapshot.stack[-1]
-        if snapshot is not None
-        else traceback.extract_tb(failure, limit=1)[0]
-    )
+    summary = snapshot.stack[-1] if snapshot is not None else traceback.extract_tb(failure, limit=1)[0]
     assertion = _assertion_at(source, failure.tb_lineno, summary.colno)
     if assertion is None:
         return None
@@ -152,22 +147,22 @@ def _assertion_at(source: str, line: int, column: int | None) -> ast.Assert | No
     candidates = [
         node
         for node in ast.walk(tree)
-        if isinstance(node, ast.Assert)
-        and node.lineno <= line <= (node.end_lineno or node.lineno)
+        if isinstance(node, ast.Assert) and node.lineno <= line <= (node.end_lineno or node.lineno)
     ]
     if column is not None:
         position = (line, column)
         candidates = [
             node
             for node in candidates
-            if (node.lineno, node.col_offset)
-            <= position
-            < (node.end_lineno or node.lineno, node.end_col_offset or 0)
+            if (node.lineno, node.col_offset) <= position < (node.end_lineno or node.lineno, node.end_col_offset or 0)
         ]
     return candidates[0] if len(candidates) == 1 else None
 
 
 def _operand_value(node: ast.expr, frame: types.FrameType) -> object:
+    """
+    Recover a bound name or literal without evaluating arbitrary operands.
+    """
     if isinstance(node, ast.Name):
         for bindings in (frame.f_locals, frame.f_globals):
             if node.id in bindings:
@@ -187,9 +182,7 @@ def _exception_type(snapshot: traceback.TracebackException) -> str:
     name = getattr(snapshot, "exc_type_str", None)
     if name:
         return name
-    return (
-        snapshot.exc_type.__qualname__ if snapshot.exc_type is not None else "Exception"
-    )
+    return snapshot.exc_type.__qualname__ if snapshot.exc_type is not None else "Exception"
 
 
 def _exception_data(trace: traceback.TracebackException) -> list[dict[str, object]]:
@@ -202,6 +195,9 @@ def _exception_data(trace: traceback.TracebackException) -> list[dict[str, objec
     records: list[dict[str, object]] = []
 
     def index_of(other: traceback.TracebackException | None) -> int | None:
+        """
+        Assign stable indices to exception links as the trace graph is traversed.
+        """
         if other is None:
             return None
         if id(other) not in indices:

@@ -15,6 +15,9 @@ FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
 
 
 def write(root: pathlib.Path, path: str, *sources: str) -> None:
+    """
+    Write fixture fragments as one UTF-8 project file, creating its directories.
+    """
     file = root / path
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text("\n".join(sources), encoding="utf-8")
@@ -28,6 +31,9 @@ class CliResult:
 
 
 def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
+    """
+    Launch the installed CLI in the fixture project and capture its result.
+    """
     executable = pathlib.Path(sys.executable).with_name("engtest")
     result = subprocess.run(
         [str(executable), *args],
@@ -42,10 +48,16 @@ def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
 
 
 def read_run(root: pathlib.Path) -> dict[str, Any]:
+    """
+    Read the only run manifest written in a fresh fixture project.
+    """
     manifests = list(root.glob(".engtest/runs/*/run.json"))
     assert len(manifests) == 1
     return json.loads(manifests[0].read_text(encoding="utf-8"))
 
 
 def executed_ids(root: pathlib.Path) -> list[str]:
+    """
+    Return the Test IDs in the order recorded by the run manifest.
+    """
     return [test["id"] for test in read_run(root)["tests"]]

@@ -7,6 +7,9 @@ from integration.cli_support import temporary_project
 
 
 def test_direct():
+    """
+    Use the obsolete helper through a direct import.
+    """
     with temporary_project() as root:
         created = root.is_dir()
 
@@ -14,6 +17,9 @@ def test_direct():
 
 
 def test_qualified():
+    """
+    Use the obsolete helper through the support module.
+    """
     with support.temporary_project() as root:
         created = root.is_dir()
 
@@ -21,6 +27,9 @@ def test_qualified():
 
 
 def test_renamed_import():
+    """
+    Import the obsolete helper under a different name.
+    """
     from integration.cli_support import temporary_project as make_project
 
     with make_project() as root:
@@ -30,6 +39,9 @@ def test_renamed_import():
 
 
 def test_managed():
+    """
+    Use managed temporary test directories.
+    """
     root = data.tempdir()
     seeded = data.tempdir("projects/sample")
     temporary_project_label = "temporary_project"
@@ -40,6 +52,9 @@ def test_managed():
 
 
 def test_cleanup_order():
+    """
+    Verify that an externally managed directory is removed on exit.
+    """
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
 

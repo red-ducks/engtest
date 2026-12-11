@@ -19,6 +19,9 @@ Start with the [documentation](https://red-ducks.github.io/engtest/),
 or go directly to the [user guide](https://red-ducks.github.io/engtest/user/quickstart.html)
 or [developer guide](https://red-ducks.github.io/engtest/dev/setup.html).
 
+When writing tests, use the [test-writing guide](https://red-ducks.github.io/engtest/user/features/write-tests.html)
+to choose parameters, file inputs, and writable workspaces.
+
 ## About engtest
 
 Engtest discovers and runs ordinary Python test functions in `test_*.py` files.

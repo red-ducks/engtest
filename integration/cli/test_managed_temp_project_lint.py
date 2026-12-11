@@ -21,9 +21,7 @@ def test_lint_reserves_the_obsolete_temporary_project_name_in_test_files(
     root = data.tempdir()
     repository = Path(__file__).resolve().parents[2]
     shutil.copyfile(repository / "pyproject.toml", root / "pyproject.toml")
-    shutil.copytree(
-        repository / "lint", root / "lint", ignore=shutil.ignore_patterns("__pycache__")
-    )
+    shutil.copytree(repository / "lint", root / "lint", ignore=shutil.ignore_patterns("__pycache__"))
     fixture = Path(__file__).with_name("data") / "managed-temp-project.py.txt"
     test_paths = ("tests/test_project.py", "integration/cli/test_project.py")
     for path in (*test_paths, "src/test_project.py", "integration/cli/helpers.py"):
