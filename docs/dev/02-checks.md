@@ -24,6 +24,7 @@ The Tests workflow checks Python 3.11–3.15 on pull requests and pushes to
 | Docstrings | Give every function a nonblank docstring, including private and nested functions, methods and tests. Start text below the opening quotes. |
 | Conditions | Keep each `if` or `elif` through its colon on one line. Name long conditions. Ruff uses 120 columns. |
 | Test layout | Separate optional Arrange, Act and Assert with one blank line. A single block must contain only assertions. |
+| Test control flow | Keep `try` statements and explicit `else:` clauses out of test bodies. Use [`expect_error`](../user/02-features/11-expect-errors.md) to check exceptions. |
 | Temporary projects | Use `data.tempdir()` or `data.tempdir(template)`. Avoid the reserved name `temporary_project`. |
 | CLI exit codes | Include captured output in direct comparisons, e.g. `assert result.returncode == 0, result.stderr + result.stdout`. |
 

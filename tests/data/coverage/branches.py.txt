@@ -1,0 +1,11 @@
+def choose(value):
+    with resource():
+        if value:  # pragma: no branch
+            return 1
+    return 2
+
+
+def other(value):
+    if value:  # pragma: no cover
+        return 3
+    return 4

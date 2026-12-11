@@ -68,12 +68,7 @@ def test_preserves_unexpected_exception() -> None:
     """
     missing_age = KeyError("age")
 
-    try:
-        expect_error(ValueError, raise_error, missing_age)
-    except KeyError as error:
-        propagated = error
-    else:
-        raise AssertionError("expected KeyError to propagate")
+    propagated = _propagated_error(ValueError, missing_age)
 
     assert propagated is missing_age
     assert traceback.extract_tb(propagated.__traceback__)[-1].name == "raise_error"
@@ -87,11 +82,17 @@ def test_propagates_process_control(signal_type: type[BaseException]) -> None:
     """
     signal = signal_type()
 
-    try:
-        expect_error(Exception, raise_error, signal)
-    except (KeyboardInterrupt, SystemExit) as error:
-        propagated = error
-    else:
-        raise AssertionError("expected the process-control signal to propagate")
+    propagated = _propagated_error(Exception, signal)
 
     assert propagated is signal
+
+
+def _propagated_error(expected: type[Exception], original: BaseException) -> BaseException:
+    """
+    Observe exceptions that escape expect_error without using it to catch them.
+    """
+    try:
+        expect_error(expected, raise_error, original)
+    except (KeyError, KeyboardInterrupt, SystemExit) as error:
+        return error
+    raise AssertionError(f"expected {type(original).__name__} to propagate")

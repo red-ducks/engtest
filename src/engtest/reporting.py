@@ -2,17 +2,23 @@
 Render concise, plain-text outcomes from completed runs.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import pathlib
 import shlex
 import sys
+from typing import TYPE_CHECKING
 
-from engtest.diagnostics import TracePaths
-from engtest.differences import Difference, SetDifference
-from engtest.discovery import DiscoveryError
-from engtest.execution import RunResult, TestResult
-from engtest.failures import AssertionDetails, Failure
+from engtest.differences import SetDifference
+
+if TYPE_CHECKING:
+    from engtest.diagnostics import TracePaths
+    from engtest.differences import Difference
+    from engtest.discovery import DiscoveryError
+    from engtest.execution import RunResult, TestResult
+    from engtest.failures import AssertionDetails, Failure
 
 _MAX_DIFF_LINES = 10
 _DIFF_PART_LENGTH = 70

@@ -144,10 +144,8 @@ def test_symlinked_test_records_its_source_scope():
     source = external / "suite.py"
     shutil.copy(FIXTURE / "test_thread.py.txt", source)
     link = root / "test_link.py"
-    try:
-        link.symlink_to(source)
-    except (NotImplementedError, OSError):
-        return  # Some platforms require privileges to create symbolic links.
+    if not _create_symlink(link, source):
+        return
     other = data.tempdir()
     (other / link.name).symlink_to(source)
 
@@ -163,6 +161,17 @@ def test_symlinked_test_records_its_source_scope():
     assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
     info = read_run(other)["coverage"]
     assert info["status"] == "partial" and "test_link.py" in info["reason"]
+
+
+def _create_symlink(link: Path, source: Path) -> bool:
+    """
+    Create a symbolic link when the platform supports it and grants access.
+    """
+    try:
+        link.symlink_to(source)
+    except (NotImplementedError, OSError):
+        return False
+    return True
 
 
 def test_parallel_row_ownership():

@@ -37,6 +37,49 @@ def single_line_if_header(header: IfHeader) -> None:
 
 
 @rule
+def no_try_or_else_in_tests(function: Function) -> None:
+    """
+    Keep try statements and explicit else clauses out of test bodies.
+    """
+    path = Path(function.path)
+    if not path.parts or path.parts[0] not in {"tests", "integration"}:
+        return
+    if not path.match("test_*.py") or not function.name.startswith("test_"):
+        return
+
+    source = function.source
+    indent = source[: len(source) - len(source.lstrip(" \t\f"))]
+    # A form feed resets indentation on the declaration's first line.
+    _, _, effective_indent = indent.rpartition("\f")
+    if effective_indent:
+        return
+
+    definition = cst.parse_module(source).body[0]
+    assert isinstance(definition, cst.FunctionDef)
+    message = _test_control_flow_violation(definition.body)
+    assert message is None, message
+
+
+def _test_control_flow_violation(node: cst.CSTNode) -> str | None:
+    """
+    Find the first disallowed statement within the current function scope.
+    """
+    match node:
+        case cst.FunctionDef() | cst.ClassDef():
+            return None
+        case cst.Try() | cst.TryStar():
+            return "Use expect_error for expected exceptions or move try into a helper"
+        case cst.Else():
+            return "Replace the else clause with a separate test case or an early exit"
+
+    for child in node.children:
+        message = _test_control_flow_violation(child)
+        if message is not None:
+            return message
+    return None
+
+
+@rule
 def arrange_act_assert(function: Function) -> None:
     """
     Require separate test phases when the test uses them.

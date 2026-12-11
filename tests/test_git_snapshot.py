@@ -1,7 +1,7 @@
 import pathlib
 import subprocess
 
-from engtest import data
+from engtest import data, expect_error
 from engtest.git_snapshot import SnapshotError, read_git_snapshot, read_snapshot_bytes
 
 
@@ -84,14 +84,9 @@ def test_snapshot_requires_the_git_working_tree_root() -> None:
     nested = root / "nested"
     nested.mkdir()
 
-    try:
-        read_git_snapshot(nested)
-    except SnapshotError as exc:
-        message = str(exc)
-    else:
-        raise AssertionError("accepted a nested selection root")
+    error = expect_error(SnapshotError, read_git_snapshot, nested)
 
-    assert "Git working tree root" in message
+    assert "Git working tree root" in str(error)
 
 
 def test_snapshot_reads_only_matching_bytes() -> None:
