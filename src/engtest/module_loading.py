@@ -1,5 +1,5 @@
 """
-Load test files with Python's package and standalone import mechanisms.
+Load Python modules with package and standalone import mechanisms.
 """
 
 import collections.abc
@@ -55,7 +55,7 @@ def load_test_module(path: pathlib.Path) -> types.ModuleType:
         import_root = import_root.parent
 
     if import_root == path.parent or not path.stem.isidentifier():
-        return _load_standalone_module(path)
+        return load_module_from_path(path)
 
     module_name = ".".join(path.relative_to(import_root).with_suffix("").parts)
     with prepend_import_path(import_root):
@@ -67,13 +67,15 @@ def load_test_module(path: pathlib.Path) -> types.ModuleType:
     return module
 
 
-def _load_standalone_module(path: pathlib.Path) -> types.ModuleType:
+def load_module_from_path(
+    path: pathlib.Path, *, name: str | None = None
+) -> types.ModuleType:
     """
-    Give standalone test files path-derived module names so files with the
-    same basename can coexist. Remove the module entry if the import fails.
+    Load a file directly with the given name or a path-derived standalone name.
     """
-    digest = hashlib.sha256(os.fsencode(path)).hexdigest()
-    name = f"_engtest_{digest}"
+    if name is None:
+        digest = hashlib.sha256(os.fsencode(path)).hexdigest()
+        name = f"_engtest_{digest}"
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Could not load {path}")

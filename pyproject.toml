@@ -50,7 +50,6 @@ extend-select = ["I", "TID252"]
 ban-relative-imports = "all"
 
 [tool.engtest.lint]
-rules = ["lint.rules:arrange_act_assert", "lint.rules:function_length"]
 paths = ["src", "lint", "tests", "integration"]
 exclude = [
     "tests/testdata",

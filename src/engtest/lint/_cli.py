@@ -1,9 +1,10 @@
 """
-Discover configured lint rules and report their findings.
+Select project lint rules and report their findings.
 """
 
 import argparse
 import importlib
+import inspect
 import io
 import json
 import os
@@ -18,7 +19,7 @@ from libcst import ParserSyntaxError
 from engtest.capture import capture_output
 from engtest.configuration import read_engtest_settings
 from engtest.lint import Rule, Violation, _check_rules, _is_rule
-from engtest.module_loading import prepend_import_path
+from engtest.module_loading import load_module_from_path, prepend_import_path
 from engtest.reporting import assertion_lines, source_location
 
 
@@ -41,8 +42,10 @@ def run_lint(argv: list[str]) -> int:
             raise TypeError("tool.engtest.lint must be a TOML table")
         if unknown := settings.keys() - {"rules", "paths", "exclude"}:
             raise ValueError(f"unknown setting tool.engtest.lint.{min(unknown)}")
-        references = _strings("rules", settings.get("rules", []))
-        if not references:
+        references = (
+            _strings("rules", settings["rules"]) if "rules" in settings else None
+        )
+        if references == []:
             raise ValueError("configure at least one rule in tool.engtest.lint.rules")
         paths = _strings("paths", settings.get("paths", ["."]))
         excludes = _strings("exclude", settings.get("exclude", []))
@@ -52,7 +55,7 @@ def run_lint(argv: list[str]) -> int:
     errors: list[str] = []
     violations: list[Violation] = []
     with prepend_import_path(root), capture_output():
-        rules = _load_rules(references, errors)
+        rules = _load_rules(root, references, errors)
         targets = [args.target] if args.target is not None else map(Path, paths)
         excluded = tuple(Path(os.path.abspath(root / path)) for path in excludes)
         files: set[Path] = set()
@@ -62,11 +65,8 @@ def run_lint(argv: list[str]) -> int:
             violations.extend(_check_file(root, file, rules, errors))
 
     if args.json:
-        print(
-            json.dumps(
-                {"violations": [asdict(item) for item in violations], "errors": errors}
-            )
-        )
+        report = {"violations": [asdict(item) for item in violations], "errors": errors}
+        print(json.dumps(report))
     else:
         _report(violations, errors, len(files))
     return 2 if errors else int(bool(violations))
@@ -96,7 +96,12 @@ def _strings(name: str, value: object) -> list[str]:
     raise TypeError(f"tool.engtest.lint.{name} must be an array of non-empty strings")
 
 
-def _load_rules(references: list[str], errors: list[str]) -> list[Rule]:
+def _load_rules(
+    root: Path, references: list[str] | None, errors: list[str]
+) -> list[Rule]:
+    if references is None:
+        return _discover_rules(root, errors)
+
     rules = []
     for reference in dict.fromkeys(references):
         module, separator, name = reference.partition(":")
@@ -110,6 +115,31 @@ def _load_rules(references: list[str], errors: list[str]) -> list[Rule]:
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - report user import errors
             errors.append(f"{reference}: {type(exc).__name__}: {exc}")
     return rules
+
+
+def _discover_rules(root: Path, errors: list[str]) -> list[Rule]:
+    rule_file = "lint/rules.py"
+    path = root / rule_file
+    try:
+        if path.is_file():
+            module = load_module_from_path(path, name="lint.rules")
+            rules = dict.fromkeys(
+                value
+                for value in vars(module).values()
+                if inspect.isfunction(value)
+                and value.__module__ == module.__name__
+                and _is_rule(value)
+            )
+            if rules:
+                return sorted(rules, key=lambda function: function.__name__)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 - report user import errors
+        errors.append(f"{rule_file}: {type(exc).__name__}: {exc}")
+        return []
+
+    errors.append(
+        f"no lint rules found in {rule_file}. Add a rule or configure tool.engtest.lint.rules"
+    )
+    return []
 
 
 def _source_files(
