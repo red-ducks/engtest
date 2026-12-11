@@ -6,6 +6,9 @@ from engtest import expect_error, param
 
 class InvalidAge(ValueError):
     def __init__(self, value: str, minimum: int, label: str) -> None:
+        """
+        Record the rejected value and describe the configured minimum.
+        """
         super().__init__(f"{label} must be at least {minimum}: {value}")
         self.value = value
 
@@ -36,11 +39,12 @@ def test_forwards_positional_and_keyword_arguments() -> None:
     """
 
     def parse_age(value: str, /, *, exception_type: int, function: str) -> int:
+        """
+        Raise an error using the supplied positional and keyword arguments.
+        """
         raise InvalidAge(value, exception_type, function)
 
-    error = expect_error(
-        InvalidAge, parse_age, "bad", exception_type=18, function="age"
-    )
+    error = expect_error(InvalidAge, parse_age, "bad", exception_type=18, function="age")
 
     assert_type(error, InvalidAge)
     assert error.value == "bad"

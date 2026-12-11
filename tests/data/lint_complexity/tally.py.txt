@@ -1,0 +1,12 @@
+def tally(accounts, include_closed):
+    total = 0
+    if accounts:
+        for account in accounts:
+            if account.active:
+                for order in account.orders:
+                    if order.open:
+                        for item in order.items:
+                            total += item.price
+    if include_closed:
+        total += accounts.closed_total
+    return total

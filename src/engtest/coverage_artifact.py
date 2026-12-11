@@ -35,6 +35,17 @@ class RunCoverage:
     partial_reason: str | None = None
 
 
+def has_branch_attribution(
+    contexts: dict[str, list[int]],
+    raw: dict[str, list[Arc]],
+    attributed: dict[str, list[Arc]],
+) -> bool:
+    """
+    Check that every line owner has raw arcs and each raw owner has attribution.
+    """
+    return contexts.keys() <= raw.keys() == attributed.keys() and all(raw.values())
+
+
 def branch_artifact(coverage: RunCoverage) -> dict[str, object]:
     """
     Build the versioned coverage.json payload from engtest observations.
@@ -50,6 +61,9 @@ def branch_artifact(coverage: RunCoverage) -> dict[str, object]:
 
 
 def source_label(root: pathlib.Path, path: pathlib.Path) -> str:
+    """
+    Use project-relative labels for local sources and absolute labels elsewhere.
+    """
     return (path.relative_to(root) if path.is_relative_to(root) else path).as_posix()
 
 
@@ -60,15 +74,14 @@ def missing_case_source(
     *,
     prior_worker_files: dict[str, FileCoverage] | None = None,
 ) -> str | None:
+    """
+    Explain missing Test Case coverage or missing first-import coverage in a worker.
+    """
     assert test.path is not None
     name = source_label(root, test.path.resolve())
     file = files.get(name)
     if file is None or "case:" + test.id not in file["contexts"]:
         return f"Test Case source was not observed: {test.id}"
-    if (
-        prior_worker_files is not None
-        and name not in prior_worker_files
-        and "worker-discovery" not in file["contexts"]
-    ):
+    if prior_worker_files is not None and name not in prior_worker_files and "worker-discovery" not in file["contexts"]:
         return f"Worker discovery was not observed: {name}"
     return None

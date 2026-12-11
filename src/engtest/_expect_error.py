@@ -26,6 +26,4 @@ def expect_error(
     except exception_type as error:
         return error
 
-    raise AssertionError(
-        f"Expected {exception_type.__name__} to be raised, but the callable returned normally"
-    )
+    raise AssertionError(f"Expected {exception_type.__name__} to be raised, but the callable returned normally")

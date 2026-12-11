@@ -4,6 +4,7 @@
 
 ## Features
 
+- [Write Engtest tests](02-features/00-write-tests.md)
 - [Select tests](02-features/01-select-tests.md)
 - [Run tests in parallel](02-features/02-parallel-execution.md)
 - [Run a test with several inputs](02-features/03-parameterize-tests.md)

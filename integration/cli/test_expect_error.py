@@ -19,8 +19,7 @@ def test_reports_expected_error_when_call_returns() -> None:
 
     assert result.returncode == 1, result.stderr + result.stdout
     assert (
-        "Exception: AssertionError: Expected ValueError to be raised, "
-        "but the callable returned normally"
+        "Exception: AssertionError: Expected ValueError to be raised, but the callable returned normally"
     ) in result.stdout
     assert "Called from: test_age.py:14" in result.stdout
 

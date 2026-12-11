@@ -7,7 +7,7 @@ import re
 import shlex
 import shutil
 
-from engtest import data
+from engtest import data, param
 from integration.cli_support import (
     ADDITION_TEST,
     executed_ids,
@@ -51,9 +51,7 @@ def test_reported_seed_replays_execution_order() -> None:
     original_order = executed_ids(root)
     assert len(original_order) == 3
     trace_path = next(root.glob(".engtest/runs/*/f001.json"))
-    replay_line = next(
-        line for line in result.stdout.splitlines() if line.startswith("Replay: ")
-    )
+    replay_line = next(line for line in result.stdout.splitlines() if line.startswith("Replay: "))
     command, *args = shlex.split(replay_line.removeprefix("Replay: "))
     assert command == "engtest"
     assert args == ["--seed", str(seed), "--", target]
@@ -95,6 +93,22 @@ def test_system_exit_cannot_report_success() -> None:
     assert "0 passed, 1 failed" in result.stdout
 
 
+@param("x" * 240, "x" * 240)
+@param("x" * 241, "x" * 237 + "...")
+@param("x" * 236 + "\x00z", "x" * 236 + "\\...")
+def test_exception_excerpt_keeps_existing_truncation(message: str, excerpt: str) -> None:
+    """
+    Escape and truncate the displayed message at the existing character limit.
+    """
+    root = data.tempdir()
+    write(root, "test_error.py", f"def test_error():\n    raise ValueError({message!r})\n")
+
+    result = run_engtest(root)
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert f"  Exception: ValueError: {excerpt}" in result.stdout.splitlines()
+
+
 def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:
     """
     Capture import and test output without adding console lines.
@@ -109,16 +123,12 @@ def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:
     assert result.stderr == ""
 
 
-def test_failed_run_prints_assertion_values_and_keeps_full_diagnostics_in_json() -> (
-    None
-):
+def test_failed_run_prints_assertion_values_and_keeps_full_diagnostics_in_json() -> None:
     """
     Report the failed assertion and retain the full captured diagnostics.
     """
     root = data.tempdir()
-    shutil.copyfile(
-        data.path("reporting/assertion_failure.py.txt"), root / "test_cart.py"
-    )
+    shutil.copyfile(data.path("reporting/assertion_failure.py.txt"), root / "test_cart.py")
 
     result = run_engtest(root, "--seed", "48291")
 
@@ -295,9 +305,7 @@ def test_exception_summary_identifies_failure_and_call_site() -> None:
     Report the exception and the Test File call site.
     """
     root = data.tempdir()
-    shutil.copyfile(
-        data.path("reporting/exception_call_site/user.py.txt"), root / "user.py"
-    )
+    shutil.copyfile(data.path("reporting/exception_call_site/user.py.txt"), root / "user.py")
     shutil.copyfile(
         data.path("reporting/exception_call_site/test_user.py.txt"),
         root / "test_user.py",

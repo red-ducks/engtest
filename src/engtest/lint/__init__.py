@@ -3,20 +3,37 @@ Test the structure and formatting of Python source with ordinary assertions.
 """
 
 import inspect
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Protocol, get_type_hints
+from typing import Protocol, cast, get_type_hints, overload
 
 from engtest.failures import AssertionDetails, describe_assertion
-from engtest.lint._source import Block, Function, functions
+from engtest.lint._source import Block, Function, IfHeader, SourceObject, source_objects
 
-__all__ = ["Block", "Function", "Violation", "check", "rule"]
+__all__ = ["Block", "Function", "IfHeader", "Violation", "check", "rule"]
 
 
 class Rule(Protocol):
     __name__: str
 
-    def __call__(self, function: Function, /) -> None: ...
+    def __call__(self, function: Function, /) -> None:
+        """
+        Check one source function and signal any violation with an assertion.
+        """
+        ...
+
+
+class _IfHeaderRule(Protocol):
+    __name__: str
+
+    def __call__(self, header: IfHeader, /) -> None:
+        """
+        Check one if or elif header and signal any violation with an assertion.
+        """
+        ...
+
+
+LintRule = Rule | _IfHeaderRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,54 +47,69 @@ class Violation:
     message: str
 
 
+@overload
 def rule(function: Rule) -> Rule:
+    """
+    Declare a lint rule that checks a function definition.
+    """
+
+
+@overload
+def rule(function: _IfHeaderRule) -> _IfHeaderRule:
+    """
+    Declare a lint rule that checks an if or elif header.
+    """
+
+
+def rule(function: LintRule) -> LintRule:
     """
     Declare a synchronous lint rule with one source-object parameter.
     """
     parameters = tuple(inspect.signature(function).parameters.values())
-    if (
-        len(parameters) != 1
-        or parameters[0].kind
-        not in {
-            inspect.Parameter.POSITIONAL_ONLY,
-            inspect.Parameter.POSITIONAL_OR_KEYWORD,
-        }
-        or inspect.iscoroutinefunction(function)
-        or inspect.isgeneratorfunction(function)
-        or inspect.isasyncgenfunction(function)
-    ):
-        raise TypeError(
-            "a lint rule must be a synchronous function with one positional parameter"
-        )
+    positional = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    valid_signature = (
+        len(parameters) == 1
+        and parameters[0].kind in positional
+        and not inspect.iscoroutinefunction(function)
+        and not inspect.isgeneratorfunction(function)
+        and not inspect.isasyncgenfunction(function)
+    )
+    if not valid_signature:
+        raise TypeError("a lint rule must be a synchronous function with one positional parameter")
     annotation = get_type_hints(function).get(parameters[0].name)
-    if annotation is not Function:
-        raise TypeError("the lint rule parameter must be annotated with Function")
+    if annotation is not Function and annotation is not IfHeader:
+        raise TypeError("the lint rule parameter must be annotated with Function or IfHeader")
     vars(function)["__engtest_lint_source__"] = annotation
     return function
 
 
-def check(lint_rule: Rule, source: str, *, path: str = "<string>") -> list[Violation]:
+def check(lint_rule: LintRule, source: str, *, path: str = "<string>") -> list[Violation]:
     """
     Apply a rule to each matching source object and return its violations.
     """
     return _check_rules((lint_rule,), source, path)
 
 
-def _check_rules(
-    rules: Iterable[Rule], source: str, path: str, errors: list[str] | None = None
-) -> list[Violation]:
+def _check_rules(rules: Iterable[LintRule], source: str, path: str, errors: list[str] | None = None) -> list[Violation]:
+    """
+    Apply the declared rules and retain paths and positions for all findings.
+    """
     if not __debug__:
         raise RuntimeError("Python optimization disables assert statements")
-    selected = tuple(rules)
-    for lint_rule in selected:
-        if not _is_rule(lint_rule):
+    selected: dict[type[SourceObject], list[LintRule]] = {}
+    for lint_rule in rules:
+        source_type = _rule_source(lint_rule)
+        if source_type is None:
             raise TypeError("lint rules must be declared with @rule")
+        selected.setdefault(source_type, []).append(lint_rule)
 
     violations = []
-    for function, position in functions(source, path):
-        for lint_rule in selected:
+    for subject, position in source_objects(source, path):
+        name = subject.name if isinstance(subject, Function) else ""
+        for lint_rule in selected.get(type(subject), ()):
             try:
-                lint_rule(function)
+                # Each selected rule is registered for this subject type.
+                cast(Callable[[SourceObject], None], lint_rule)(subject)
             except AssertionError as exc:
                 violations.append(
                     Violation(
@@ -85,7 +117,7 @@ def _check_rules(
                         path,
                         position.line,
                         position.column + 1,
-                        function.name,
+                        name,
                         describe_assertion(exc),
                         str(exc),
                     )
@@ -94,12 +126,23 @@ def _check_rules(
                 if errors is None:
                     raise
                 location = f"{path}:{position.line}:{position.column + 1}"
-                errors.append(
-                    f"{location}: {lint_rule.__name__} ({function.name}): "
-                    f"{type(exc).__name__}: {exc}"
-                )
+                label = f" ({name})" if name else ""
+                errors.append(f"{location}: {lint_rule.__name__}{label}: {type(exc).__name__}: {exc}")
     return violations
 
 
 def _is_rule(value: object) -> bool:
-    return getattr(value, "__engtest_lint_source__", None) is Function
+    """
+    Check whether a value carries a supported rule marker.
+    """
+    return _rule_source(value) is not None
+
+
+def _rule_source(value: object) -> type[SourceObject] | None:
+    """
+    Identify the source object accepted by a decorated rule.
+    """
+    source_type = getattr(value, "__engtest_lint_source__", None)
+    if source_type is Function or source_type is IfHeader:
+        return source_type
+    return None

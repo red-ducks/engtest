@@ -3,14 +3,13 @@ Select Test Cases using positive dependencies from a full run.
 """
 
 import dataclasses
-import hashlib
 import pathlib
 from typing import Literal
 
 from engtest.coverage_artifact import source_label
 from engtest.discovery import TestCase
 from engtest.discovery_signature import is_standalone_test_file, matches_discovery
-from engtest.git_snapshot import GitSnapshot
+from engtest.git_snapshot import GitSnapshot, read_snapshot_bytes
 from engtest.selection_baseline import Baseline
 
 
@@ -39,24 +38,14 @@ def select(
     if environment != baseline["environment"]:
         return Selection("full", "the execution environment changed")
     changed = {
-        path
-        for path in files.keys() | baseline["files"].keys()
-        if files.get(path) != baseline["files"].get(path)
+        path for path in files.keys() | baseline["files"].keys() if files.get(path) != baseline["files"].get(path)
     }
-    case_paths = {
-        case.id: source_label(root, case.path.resolve())
-        for case in cases
-        if case.path is not None
-    }
+    case_paths = {case.id: source_label(root, case.path.resolve()) for case in cases if case.path is not None}
     test_paths = set(case_paths.values())
-    observed = test_paths | {
-        path for paths in baseline["cases"].values() for path in paths
-    }
+    observed = test_paths | {path for paths in baseline["cases"].values() for path in paths}
     for path in sorted(changed):
         new_test_file = path in test_paths and path not in baseline["files"]
-        if reason := _global_change(
-            root, files, baseline, observed, path, new_test_file
-        ):
+        if reason := _global_change(root, files, baseline, observed, path, new_test_file):
             return Selection("full", reason)
 
     included = {}
@@ -85,23 +74,25 @@ def _global_change(
     path: str,
     new_test_file: bool,
 ) -> str | None:
+    """
+    Explain when a changed path prevents safe affected-test selection.
+    """
     if pathlib.PurePosixPath(path).suffix != ".py":
         return f"configuration or other input changed: {path}"
     if path not in observed:
         return f"no case-level evidence for changed source: {path}"
     signature = baseline["discovery"].get(path)
-    if (not signature and not new_test_file) or pathlib.PurePosixPath(
-        path
-    ).name == "__init__.py":
+    if (not signature and not new_test_file) or pathlib.PurePosixPath(path).name == "__init__.py":
         return f"import or discovery impact is uncertain: {path}"
     state = files.get(path)
+    source = read_snapshot_bytes(root / path, state["digest"] if state else None)
     try:
-        source = (root / path).read_bytes()
-        if state is not None and hashlib.sha256(source).hexdigest() == state["digest"]:
+        if source is not None:
             if new_test_file and is_standalone_test_file(source):
                 return None
             if signature and matches_discovery(source, signature):
                 return None
     except OSError:
+        # Parsing bytes can invoke a project-supplied source codec.
         pass
     return f"import or discovery code changed: {path}"

@@ -21,6 +21,9 @@ def param(*args: object) -> collections.abc.Callable[[_TestFunction], _TestFunct
     """
 
     def decorate(function: _TestFunction) -> _TestFunction:
+        """
+        Prepend this row to keep the parameter order visible in source.
+        """
         # Python applies decorators from bottom to top.
         setattr(function, _PARAM_ROWS, (args, *_param_rows(function)))
         return function

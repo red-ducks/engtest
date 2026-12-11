@@ -35,9 +35,7 @@ def collection_differences(actual: object, expected: object) -> tuple[Difference
     Describe comparable built-in collections while their values are available.
     """
     actual_type = type(actual)
-    if type(expected) is not actual_type or not any(
-        actual_type is kind for kind in _COLLECTION_TYPES
-    ):
+    if type(expected) is not actual_type or not any(actual_type is kind for kind in _COLLECTION_TYPES):
         return ()
 
     try:
@@ -46,9 +44,10 @@ def collection_differences(actual: object, expected: object) -> tuple[Difference
         return ()
 
 
-def _differences(
-    actual: object, expected: object, path: str, ancestors: set[tuple[int, int]]
-) -> Iterator[Difference]:
+def _differences(actual: object, expected: object, path: str, ancestors: set[tuple[int, int]]) -> Iterator[Difference]:
+    """
+    Compare compatible collections recursively while avoiding ancestor cycles.
+    """
     pair = (id(actual), id(expected))
     if actual is expected or pair in ancestors:
         return
@@ -65,9 +64,7 @@ def _differences(
             if missing or extra:
                 yield SetDifference(path, missing, extra)
         elif not items_equal(actual, expected):
-            yield ValueDifference(
-                path, "changed", safe_repr(expected), safe_repr(actual)
-            )
+            yield ValueDifference(path, "changed", safe_repr(expected), safe_repr(actual))
     finally:
         ancestors.remove(pair)
 
@@ -78,6 +75,9 @@ def _dict_differences(
     path: str,
     ancestors: set[tuple[int, int]],
 ) -> Iterator[Difference]:
+    """
+    Report changed, extra, and missing dictionary entries at their key paths.
+    """
     for key, value in actual.items():
         key_path = f"{path}[{safe_repr(key)}]"
         if key in expected:
@@ -97,6 +97,9 @@ def _list_differences(
     path: str,
     ancestors: set[tuple[int, int]],
 ) -> Iterator[Difference]:
+    """
+    Pair replacements and report unpaired items in the unmatched list ranges.
+    """
     for actual_indices, expected_indices in unmatched_ranges(actual, expected):
         paired = min(len(actual_indices), len(expected_indices))
         for actual_index, expected_index in zip(actual_indices, expected_indices):
@@ -107,16 +110,15 @@ def _list_differences(
                 ancestors,
             )
         for index in actual_indices[paired:]:
-            yield ValueDifference(
-                f"{path}[{index}]", "extra_item", actual=safe_repr(actual[index])
-            )
+            yield ValueDifference(f"{path}[{index}]", "extra_item", actual=safe_repr(actual[index]))
         for index in expected_indices[paired:]:
-            yield ValueDifference(
-                f"{path}[{index}]", "missing_item", expected=safe_repr(expected[index])
-            )
+            yield ValueDifference(f"{path}[{index}]", "missing_item", expected=safe_repr(expected[index]))
 
 
 def safe_repr(value: object) -> str:
+    """
+    Render a value for diagnostics even when its repr raises.
+    """
     try:
         return repr(value)
     except (Exception, SystemExit):  # noqa: BLE001 - Diagnostics must survive broken repr.
