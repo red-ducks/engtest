@@ -29,6 +29,19 @@ class FileState(TypedDict):
 GitSnapshot = dict[str, FileState]
 
 
+def read_snapshot_bytes(path: pathlib.Path, digest: str | None) -> bytes | None:
+    """
+    Read the file only if its bytes can be verified against the snapshot digest.
+    """
+    if digest is None:
+        return None
+    try:
+        source = path.read_bytes()
+    except OSError:
+        return None
+    return source if hashlib.sha256(source).hexdigest() == digest else None
+
+
 def read_git_snapshot(root: pathlib.Path) -> GitSnapshot:
     """
     Snapshot a Git worktree root, including unstaged and staged deletions.
@@ -58,6 +71,9 @@ def read_git_snapshot(root: pathlib.Path) -> GitSnapshot:
 
 
 def _index(root: pathlib.Path) -> dict[str, str]:
+    """
+    Read staged blob identities and reject unmerged or unsupported entries.
+    """
     result = {}
     entries = _git(root, "ls-files", "--stage", "-z")
     for entry in filter(None, entries.split(b"\0")):
@@ -73,6 +89,9 @@ def _index(root: pathlib.Path) -> dict[str, str]:
 
 
 def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
+    """
+    Combine the staged identity with the current file digest or deletion state.
+    """
     path = root / name
     try:
         if path.resolve() != path:
@@ -81,9 +100,7 @@ def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
     except (FileNotFoundError, NotADirectoryError):
         return FileState(digest=None, index=index, executable=False)
     except (OSError, RuntimeError) as exc:
-        raise SnapshotError(
-            f"could not inspect {name!r} in the Git working tree"
-        ) from exc
+        raise SnapshotError(f"could not inspect {name!r} in the Git working tree") from exc
 
     if stat.S_ISDIR(mode) and index is not None:
         # A directory can occupy a path that used to be a tracked file.
@@ -99,6 +116,9 @@ def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
 
 
 def _git(root: pathlib.Path, *args: str) -> bytes:
+    """
+    Run a bounded Git query and surface failures as snapshot errors.
+    """
     try:
         result = subprocess.run(
             ["git", *args],

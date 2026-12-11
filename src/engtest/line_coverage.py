@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 class CoverageCollector:
     def __init__(self, root: pathlib.Path, target: str | None):
+        """
+        Set coverage roots, including a valid explicit Target outside the project.
+        """
         self.root = root
         self.roots = [str(root)]
         if target:
@@ -48,6 +51,9 @@ class CoverageCollector:
 
     @contextlib.contextmanager
     def collect(self, initial_context: str = "discovery") -> Generator[None]:
+        """
+        Manage a C tracer for a collection session when no other tracer is active.
+        """
         if sys.gettrace() or threading.gettrace() or Coverage.current() is not None:
             self.reason = "another tracer is active"
             yield
@@ -87,6 +93,9 @@ class CoverageCollector:
                     self.reason = "another collector took ownership during the run"
 
     def switch(self, context: str) -> None:
+        """
+        Switch attribution or record why the collector could not change context.
+        """
         if self._coverage is None or self.reason is not None:
             return
         if self._trace is None or sys.gettrace() is not self._trace:
@@ -99,6 +108,9 @@ class CoverageCollector:
 
     @contextlib.contextmanager
     def case(self, test_id: str) -> Generator[None]:
+        """
+        Attribute execution to one Test Case and then switch back to the runner.
+        """
         self.switch("case:" + test_id)
         try:
             yield
@@ -113,6 +125,9 @@ class CoverageCollector:
         *,
         drain: bool = False,
     ) -> RunCoverage:
+        """
+        Export a coverage shard and optionally drain observations for the next case.
+        """
         result = RunCoverage(self.roots, workers)
         if shard_id == "serial" and workers > 1:
             result.unavailable = "parallel worker coverage was not supplied"
@@ -137,9 +152,10 @@ class CoverageCollector:
             result.unavailable = str(exc)
         return result
 
-    def _files(
-        self, data: CoverageData, result: RunCoverage
-    ) -> dict[str, FileCoverage]:
+    def _files(self, data: CoverageData, result: RunCoverage) -> dict[str, FileCoverage]:
+        """
+        Convert measured source files into digest-labeled coverage records.
+        """
         files: dict[str, FileCoverage] = {}
         sources: dict[str, bytes] = {}
         has_arcs = data.has_arcs()
@@ -189,9 +205,10 @@ def _contexts_from_lines(owners_by_line: dict[int, list[str]]) -> dict[str, list
     return contexts
 
 
-def _observed_arcs(
-    data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]
-) -> dict[str, list[Arc]]:
+def _observed_arcs(data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]) -> dict[str, list[Arc]]:
+    """
+    Read observed arcs per context, including arcs without positive endpoints.
+    """
     owners = {owner for names in owners_by_line.values() for owner in names}
     # A frame can exit without a line event. Those arcs have no positive
     # endpoint to associate with an owner through contexts_by_lineno.
@@ -210,6 +227,9 @@ def _observed_arcs(
 
 
 def _lines_from_arcs(arcs: dict[str, list[Arc]]) -> dict[str, list[int]]:
+    """
+    Derive executed line events by owner from positive arc destinations.
+    """
     # CTrace adds a transition to each line event. Its source can belong to
     # another Test Case, for example when resuming a shared generator.
     contexts = {}

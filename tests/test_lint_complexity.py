@@ -53,9 +53,9 @@ def test_complexity_reports_nested_work_at_its_own_definition() -> None:
 
     violations = check(function_complexity, source, path="branches.py")
 
-    assert [
-        (item.function, item.line, item.column, item.message) for item in violations
-    ] == [("tally", 3, 5, "Cognitive complexity is 23, limit is 22")]
+    assert [(item.function, item.line, item.column, item.message) for item in violations] == [
+        ("tally", 3, 5, "Cognitive complexity is 23, limit is 22")
+    ]
 
 
 @param("class K:\n    pass\n    \fdef outer():\n    return 1\n")
@@ -87,12 +87,8 @@ def test_complexity_counts_additional_flow(statement: str, score: int) -> None:
     Charge for additional control flow inside statements and expressions.
     """
     tally = TALLY.read_text(encoding="utf-8")
-    source = tally.replace(
-        "    return total", indent(statement, "    ") + "\n    return total"
-    )
+    source = tally.replace("    return total", indent(statement, "    ") + "\n    return total")
 
     violations = check(function_complexity, source)
 
-    assert [item.message for item in violations] == [
-        f"Cognitive complexity is {score}, limit is 22"
-    ]
+    assert [item.message for item in violations] == [f"Cognitive complexity is {score}, limit is 22"]

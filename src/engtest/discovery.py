@@ -2,7 +2,6 @@
 Find test files and collect the functions they define.
 """
 
-import collections
 import collections.abc
 import dataclasses
 import fnmatch
@@ -61,18 +60,16 @@ class Target:
 
     @classmethod
     def parse(cls, text: str | None) -> "Target | DiscoveryError":
+        """
+        Parse a Target and validate its optional function pattern and row label.
+        """
         if text is None:
             return cls()
         path, separator, function = text.partition("::")
         pattern, row_separator, suffix = function.partition("[")
-        if (
-            not path
-            or (separator and not pattern.replace("*", "_").isidentifier())
-            or (row_separator and (len(suffix) < 2 or not suffix.endswith("]")))
-        ):
-            return DiscoveryError(
-                text, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]"
-            )
+        invalid_target = not path or (separator and not pattern.replace("*", "_").isidentifier())
+        if invalid_target or (row_separator and (len(suffix) < 2 or not suffix.endswith("]"))):
+            return DiscoveryError(text, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]")
         return cls(path, pattern or None, suffix[:-1] if row_separator else None)
 
 
@@ -113,11 +110,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
             path = path.resolve(strict=True)
         else:
             path = pathlib.Path(os.path.abspath(path))
-        is_test_file = (
-            not is_directory
-            and fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN)
-            and path.is_file()
-        )
+        is_test_file = not is_directory and fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN) and path.is_file()
     except (OSError, RuntimeError, ValueError) as exc:
         discovery.errors.append(DiscoveryError(selection.path, str(exc)))
         return discovery
@@ -136,9 +129,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     return discovery
 
 
-def _discover_directory(
-    root: pathlib.Path, directory: pathlib.Path, discovery: Discovery
-) -> Discovery:
+def _discover_directory(root: pathlib.Path, directory: pathlib.Path, discovery: Discovery) -> Discovery:
     """
     Collect tests under directory, using root as the base for path labels.
     """
@@ -171,13 +162,13 @@ def collect_file(
 
     function_pattern = discovery.target.function_pattern
     for name, function in vars(module).items():
-        if not (
+        matches_name = (
             isinstance(name, str)
             and name.startswith("test_")
             and (not function_pattern or fnmatch.fnmatchcase(name, function_pattern))
-            and inspect.isfunction(function)
-            and function.__module__ == module.__name__
-        ):
+        )
+        local_test = matches_name and inspect.isfunction(function) and function.__module__ == module.__name__
+        if not local_test:
             continue
 
         _collect_function(f"{label}::{name}", function, path, discovery)
@@ -189,11 +180,15 @@ def _collect_function(
     path: pathlib.Path,
     discovery: Discovery,
 ) -> None:
-    if (
+    """
+    Collect selected Test Cases or report unsupported function types.
+    """
+    unsupported = (
         inspect.iscoroutinefunction(function)
         or inspect.isasyncgenfunction(function)
         or inspect.isgeneratorfunction(function)
-    ):
+    )
+    if unsupported:
         discovery.errors.append(
             DiscoveryError(
                 test_id,
@@ -237,18 +232,11 @@ def _collect_parameter_rows(
         else:
             signature = inspect.signature(function, follow_wrapped=False)
     except (TypeError, ValueError) as exc:
-        discovery.errors.append(
-            DiscoveryError(
-                test_id, f"Could not inspect test signature: {exc}", location=location
-            )
-        )
+        discovery.errors.append(DiscoveryError(test_id, f"Could not inspect test signature: {exc}", location=location))
         return
 
     parameter_rows, expansion_errors = _expand_parameter_rows(rows, path)
-    discovery.errors.extend(
-        DiscoveryError(test_id, message, location=location)
-        for message in expansion_errors
-    )
+    discovery.errors.extend(DiscoveryError(test_id, message, location=location) for message in expansion_errors)
     _bind_parameter_rows(test_id, function, signature, parameter_rows, path, discovery)
 
 
@@ -260,45 +248,33 @@ def _bind_parameter_rows(
     path: pathlib.Path,
     discovery: Discovery,
 ) -> None:
+    """
+    Bind selected rows to the signature and report ambiguous labels once.
+    """
     location = (function.__code__.co_filename, function.__code__.co_firstlineno)
     row_label = discovery.target.row_label
-    duplicates = {
-        label
-        for label, count in collections.Counter(
-            row.label for row in parameter_rows
-        ).items()
-        if count > 1
-    }
-    reported_duplicates: set[str] = set()
+    rows_by_label: dict[str, _ParameterRow | None] = {}
     for row in parameter_rows:
-        if row_label is not None and row.label != row_label:
-            continue
-        row_id = f"{test_id}[{row.label}]"
-        if row.label in duplicates:
-            if row.label not in reported_duplicates:
-                discovery.errors.append(
-                    DiscoveryError(
-                        row_id,
-                        "Duplicate parameter row label; use distinct glob patterns or names",
-                        location=location,
-                    )
+        label = row.label
+        if row_label is None or label == row_label:
+            rows_by_label[label] = None if label in rows_by_label else row
+    for label, row in rows_by_label.items():
+        row_id = f"{test_id}[{label}]"
+        if row is None:
+            discovery.errors.append(
+                DiscoveryError(
+                    row_id,
+                    "Duplicate parameter row label; use distinct glob patterns or names",
+                    location=location,
                 )
-                reported_duplicates.add(row.label)
+            )
             continue
         try:
             signature.bind(*row.args)
         except TypeError as exc:
-            discovery.errors.append(
-                DiscoveryError(
-                    row_id, f"Invalid parameter row: {exc}", location=location
-                )
-            )
+            discovery.errors.append(DiscoveryError(row_id, f"Invalid parameter row: {exc}", location=location))
         else:
-            discovery.tests.append(
-                TestCase(
-                    row_id, functools.partial(function, *row.args), path, row.data_file
-                )
-            )
+            discovery.tests.append(TestCase(row_id, functools.partial(function, *row.args), path, row.data_file))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -323,9 +299,7 @@ def _expand_parameter_rows(
             continue
         try:
             if len(args) != 1:
-                raise TestDataError(
-                    "a test data glob must be the sole argument to param"
-                )
+                raise TestDataError("a test data glob must be the sole argument to param")
             entries = source.entries(path)
         except TestDataError as exc:
             errors.append(str(exc))
@@ -371,12 +345,8 @@ def _test_files(
             subdirs.clear()
             continue
         subdirs[:] = sorted(
-            name
-            for name in subdirs
-            if not name.startswith(".") and name not in {"__pycache__", "testdata"}
+            name for name in subdirs if not name.startswith(".") and name not in {"__pycache__", "testdata"}
         )
         yield from (
-            path / filename
-            for filename in sorted(filenames)
-            if fnmatch.fnmatchcase(filename, TEST_FILE_PATTERN)
+            path / filename for filename in sorted(filenames) if fnmatch.fnmatchcase(filename, TEST_FILE_PATTERN)
         )

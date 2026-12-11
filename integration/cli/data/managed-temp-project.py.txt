@@ -1,0 +1,61 @@
+import tempfile
+from pathlib import Path
+
+from engtest import data
+from integration import cli_support as support
+from integration.cli_support import temporary_project
+
+
+def test_direct():
+    """
+    Use the obsolete helper through a direct import.
+    """
+    with temporary_project() as root:
+        created = root.is_dir()
+
+    assert created
+
+
+def test_qualified():
+    """
+    Use the obsolete helper through the support module.
+    """
+    with support.temporary_project() as root:
+        created = root.is_dir()
+
+    assert created
+
+
+def test_renamed_import():
+    """
+    Import the obsolete helper under a different name.
+    """
+    from integration.cli_support import temporary_project as make_project
+
+    with make_project() as root:
+        created = root.is_dir()
+
+    assert created
+
+
+def test_managed():
+    """
+    Use managed temporary test directories.
+    """
+    root = data.tempdir()
+    seeded = data.tempdir("projects/sample")
+    temporary_project_label = "temporary_project"
+    # temporary_project used to create the root here.
+
+    assert root != seeded
+    assert temporary_project_label
+
+
+def test_cleanup_order():
+    """
+    Verify that an externally managed directory is removed on exit.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+
+    assert not root.exists()

@@ -22,9 +22,7 @@ def test_project(fail: bool) -> None:
     file.write_text("changed", encoding="utf-8")
     Path(f"roots-{fail}.txt").write_text(f"{empty}\n{seeded}\n", encoding="utf-8")
     if fail:
-        source = (
-            'assert False, "deliberate failure after creating temporary directories"'
-        )
+        source = 'assert False, "deliberate failure after creating temporary directories"'
         script = empty / "generated.py"
         script.write_text(source, encoding="utf-8")
         runpy.run_path(str(script))

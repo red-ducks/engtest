@@ -78,9 +78,7 @@ def _is_guard(statement: libcst.If) -> bool:
     """
     statements = tuple(_statements(statement.body))
     return (
-        statement.orelse is None
-        and len(statements) == 1
-        and isinstance(statements[0], (libcst.Return, libcst.Raise))
+        statement.orelse is None and len(statements) == 1 and isinstance(statements[0], (libcst.Return, libcst.Raise))
     )
 
 
@@ -102,23 +100,12 @@ def _score(node: libcst.CSTNode | None, depth: int) -> int:
         case libcst.ExceptHandler() | libcst.ExceptStarHandler():
             return 1 + depth + _score(node.type, depth) + _score(node.body, depth + 1)
         case libcst.Match():
-            return (
-                1
-                + depth
-                + _score(node.subject, depth)
-                + sum(_score(case, depth) for case in node.cases)
-            )
+            return 1 + depth + _score(node.subject, depth) + sum(_score(case, depth) for case in node.cases)
         case libcst.MatchCase():
             guard = 1 + depth + _score(node.guard, depth) if node.guard else 0
             return guard + _score(node.body, depth + 1)
         case libcst.IfExp():
-            return (
-                1
-                + depth
-                + _score(node.test, depth)
-                + _score(node.body, depth + 1)
-                + _score(node.orelse, depth + 1)
-            )
+            return 1 + depth + _score(node.test, depth) + _score(node.body, depth + 1) + _score(node.orelse, depth + 1)
         case libcst.BooleanOperation():
             return _boolean_runs(node, depth)
         case libcst.ListComp() | libcst.SetComp() | libcst.GeneratorExp():
@@ -142,19 +129,11 @@ def _if_score(node: libcst.If, depth: int, *, elif_branch: bool = False) -> int:
     return total + _score(node.orelse, depth)
 
 
-def _loop_score(
-    node: libcst.For | libcst.While, header: libcst.BaseExpression, depth: int
-) -> int:
+def _loop_score(node: libcst.For | libcst.While, header: libcst.BaseExpression, depth: int) -> int:
     """
     Count the loop and score its body at one additional level of nesting.
     """
-    return (
-        1
-        + depth
-        + _score(header, depth)
-        + _score(node.body, depth + 1)
-        + _score(node.orelse, depth)
-    )
+    return 1 + depth + _score(header, depth) + _score(node.body, depth + 1) + _score(node.orelse, depth)
 
 
 def _boolean_runs(node: libcst.BooleanOperation, depth: int) -> int:
@@ -187,9 +166,7 @@ def _boolean_terms(
         yield node
 
 
-def _comprehension(
-    clause: libcst.CompFor, depth: int, *values: libcst.BaseExpression
-) -> int:
+def _comprehension(clause: libcst.CompFor, depth: int, *values: libcst.BaseExpression) -> int:
     """
     Keep a single simple iteration free, and count added generators and filters.
     """
@@ -205,6 +182,4 @@ def _comprehension_clause(clause: libcst.CompFor, depth: int) -> int:
     """
     Score a generator's iterable and each filter at its current nesting depth.
     """
-    return _score(clause.iter, depth) + sum(
-        1 + depth + _score(condition.test, depth) for condition in clause.ifs
-    )
+    return _score(clause.iter, depth) + sum(1 + depth + _score(condition.test, depth) for condition in clause.ifs)
