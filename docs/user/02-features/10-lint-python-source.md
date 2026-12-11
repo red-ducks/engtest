@@ -65,7 +65,14 @@ expected and actual values.
 
 ## Run from the project root
 
-Place the rule in an importable module and configure it in `pyproject.toml`.
+Define rules in `lint/rules.py` in the working directory and run `engtest lint`.
+By default, Engtest loads this file and runs every `@rule` function defined
+there in function-name order. Imported rules are available through explicit
+`module:function` references.
+
+Add `rules` to `pyproject.toml` to choose which rules run and in what order.
+The list can reference any importable rule module. An empty list or a default
+search that finds no rules exits with code 2.
 
 ```toml
 [tool.engtest.lint]
@@ -74,14 +81,15 @@ paths = ["tests"]
 exclude = ["tests/data"]
 ```
 
-`engtest lint` checks the configured paths recursively. Paths and exclusions
-are literal file or directory paths, relative to the working directory by
-default. The default scan path is `.`. Recursive scans skip hidden
-directories, virtual environments, and `__pycache__`.
+Omit `rules` to use discovery with the same paths and exclusions. Paths and
+exclusions are literal file or directory paths, relative to the working
+directory by default. The default scan path is `.`. Recursive scans skip
+hidden directories, virtual environments, and `__pycache__`.
 
-Use `engtest lint tests/test_math.py` to select a file or directory, or
-`engtest lint --json` for structured findings. Exit codes are 0 for a clean
-run, 1 for violations, and 2 for configuration, source, or rule errors.
+Use `engtest lint tests/test_math.py` to override `paths` for one run.
+Exclusions still apply. Use `engtest lint --json` for structured findings.
+Exit codes are 0 for a clean run, 1 for violations, and 2 for configuration,
+source, or rule errors.
 
 ## Test a rule
 
