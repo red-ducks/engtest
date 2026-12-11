@@ -9,6 +9,9 @@ from lint.rules import arrange_act_assert, function_length
 
 @rule
 def require_short_function(function: Function) -> None:
+    """
+    Reject fixture functions that span more than one source line.
+    """
     line_count = function.line_count
     assert line_count == 1
 
@@ -86,9 +89,7 @@ WITH_PHASE_COMMENTS = (
 
 
 @param(VALID, None)
-@param(
-    "def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", None
-)
+@param("def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", None)
 @param(
     "def test_direct(value):\n    assert(value > 0)\n    assert value < 10\n",
     None,
@@ -113,9 +114,7 @@ WITH_PHASE_COMMENTS = (
     VALID.replace("assert result == 15", "print(result)"),
     "assert blocks[-1].contains_assertion",
 )
-@param(
-    VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)"
-)
+@param(VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)")
 @param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), None)
 @param(WITH_MULTILINE_EXPRESSION, None)
 @param(WITH_CONDITIONAL_ASSERTION, None)
@@ -169,6 +168,9 @@ def test_function_and_block_source() -> None:
 
 @rule
 def inspect_source(function: Function) -> None:
+    """
+    Inspect exact source and Block layout for the decorated async fixture.
+    """
     assert function.name == "decorated"
     assert function.line_count == 7
     assert function.source.startswith("@marker\r\nasync def decorated():")
@@ -200,9 +202,7 @@ class Example:
 
     violations = check(require_short_function, source, path="scopes.py")
 
-    assert [
-        (item.function, item.path, item.line, item.column) for item in violations
-    ] == [
+    assert [(item.function, item.path, item.line, item.column) for item in violations] == [
         ("method", "scopes.py", 2, 5),
         ("nested", "scopes.py", 3, 9),
     ]

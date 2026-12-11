@@ -37,9 +37,7 @@ def environment_signature(workers: "WorkerCount | None") -> str:
     """
     Fingerprint the interpreter, imports, and process settings without storing secrets.
     """
-    packages = sorted(
-        (dist.name or "", dist.version) for dist in importlib.metadata.distributions()
-    )
+    packages = sorted((dist.name or "", dist.version) for dist in importlib.metadata.distributions())
     settings = {
         "python": [sys.version, sys.executable, sys.platform, sys.path],
         "packages": packages,
@@ -61,15 +59,10 @@ def build_baseline(
     Keep only usable observations from a complete result and stable source bytes.
     """
     expected = {case.id for case in cases}
-    if (
-        coverage.unavailable
-        or coverage.partial_reason
-        or not coverage.shards
-        or not expected
-        or len(cases) != len(results)
-        or expected != {result.id for result in results}
-        or any(result.failure for result in results)
-    ):
+    unavailable = coverage.unavailable or coverage.partial_reason or not coverage.shards
+    if unavailable or not expected or len(cases) != len(results):
+        return None
+    if expected != {result.id for result in results} or any(result.failure for result in results):
         return None
 
     observations = _coverage_observations(files, coverage)
@@ -95,6 +88,9 @@ def build_baseline(
 def _coverage_observations(
     files: GitSnapshot, coverage: RunCoverage
 ) -> tuple[dict[str, set[str]], dict[str, set[int]]] | None:
+    """
+    Group coverage by Test Case and Discovery after verifying source digests.
+    """
     hits: dict[str, set[str]] = defaultdict(set)
     discovery: dict[str, set[int]] = defaultdict(set)
     for shard in coverage.shards:
@@ -116,6 +112,9 @@ def _case_dependencies(
     results: list["TestResult"],
     hits: dict[str, set[str]],
 ) -> tuple[dict[str, list[str]], set[str]]:
+    """
+    Record project-visible source and data dependencies for eligible Test Cases.
+    """
     case_paths: dict[str, list[str]] = {}
     test_paths = set()
     results_by_id = {result.id: result for result in results}
@@ -123,14 +122,9 @@ def _case_dependencies(
         assert case.path is not None
         own = source_label(root, case.path.resolve())
         test_paths.add(own)
-        paths = hits[case.id] | {
-            source_label(root, pathlib.Path(path))
-            for path in results_by_id[case.id].data_files
-        }
+        paths = hits[case.id] | {source_label(root, pathlib.Path(path)) for path in results_by_id[case.id].data_files}
         # An ignored or external dependency makes its case uncertain.
-        if own in hits[case.id] and all(
-            path in files and files[path]["digest"] for path in paths
-        ):
+        if own in hits[case.id] and all(path in files and files[path]["digest"] for path in paths):
             case_paths[case.id] = sorted(paths)
     return case_paths, test_paths
 
@@ -142,6 +136,9 @@ def _discovery_signatures(
     discovery: dict[str, set[int]],
     test_paths: set[str],
 ) -> dict[str, DiscoverySignature] | None:
+    """
+    Save Discovery signatures only for source matching the Git snapshot.
+    """
     signatures = {}
     for path in observed:
         if path not in files or not files[path]["digest"]:
@@ -150,9 +147,7 @@ def _discovery_signatures(
         if source is None:
             return None
         try:
-            signatures[path] = discovery_signature(
-                source, discovery.get(path), test_file=path in test_paths
-            )
+            signatures[path] = discovery_signature(source, discovery.get(path), test_file=path in test_paths)
         except (OSError, SyntaxError, ValueError, RecursionError):
             return None
     return signatures
@@ -190,10 +185,16 @@ def save_baseline(root: pathlib.Path, baseline: Baseline | None) -> None:
 
 
 def _path(root: pathlib.Path) -> pathlib.Path:
+    """
+    Locate the persisted full-run selection baseline beneath the project root.
+    """
     return root / ".engtest" / "selection-baseline.json"
 
 
 def _valid_baseline(data: object) -> bool:
+    """
+    Validate the saved baseline version, record shapes, and file references.
+    """
     if not isinstance(data, dict) or data.get("version") != BASELINE_VERSION:
         return False
     files, cases, discovery = (data.get(key) for key in ("files", "cases", "discovery"))
@@ -210,24 +211,21 @@ def _valid_baseline(data: object) -> bool:
             and type(state["executable"]) is bool
             for state in files.values()
         )
-        and all(
-            _strings(paths) and all(path in files for path in paths)
-            for paths in cases.values()
-        )
+        and all(_strings(paths) and all(path in files for path in paths) for paths in cases.values())
         and all(
             path in files
             and isinstance(signature, dict)
             and isinstance(signature.get("digest"), str)
             and _strings(signature.get("cold_functions"))
             and "observed_tests" in signature
-            and (
-                signature["observed_tests"] is None
-                or _strings(signature["observed_tests"])
-            )
+            and (signature["observed_tests"] is None or _strings(signature["observed_tests"]))
             for path, signature in discovery.items()
         )
     )
 
 
 def _strings(value: object) -> bool:
+    """
+    Recognize a decoded JSON list whose items are all strings.
+    """
     return isinstance(value, list) and all(isinstance(item, str) for item in value)

@@ -24,9 +24,10 @@ from engtest.worker_coverage import WorkerShards
 _collector: CoverageCollector | None = None
 
 
-def _start_worker_coverage(
-    root: pathlib.Path, target: str | None, cache_prefix: str | None
-) -> None:
+def _start_worker_coverage(root: pathlib.Path, target: str | None, cache_prefix: str | None) -> None:
+    """
+    Start a process-local collector using the parent's import cache prefix.
+    """
     global _collector
     sys.pycache_prefix = cache_prefix
     _collector = CoverageCollector(root, target)
@@ -68,27 +69,19 @@ def run_parallel(
     pool = ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
-        initializer=functools.partial(
-            _start_worker_coverage, root, target, sys.pycache_prefix
-        )
+        initializer=functools.partial(_start_worker_coverage, root, target, sys.pycache_prefix)
         if coverage is not None
         else None,
     )
     try:
-        results, errors, worker_error = _collect_worker_results(
-            pool, root, discovery.target, ordered, shards
-        )
+        results, errors, worker_error = _collect_worker_results(pool, root, discovery.target, ordered, shards)
     finally:
         pool.shutdown(cancel_futures=True)
 
     if worker_error is not None:
-        errors.append(
-            DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}")
-        )
+        errors.append(DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}"))
     if coverage is not None and [r.id for r in results] != [t.id for t in ordered]:
-        coverage.partial_reason = (
-            coverage.partial_reason or "Missing or mismatched worker Test Results"
-        )
+        coverage.partial_reason = coverage.partial_reason or "Missing or mismatched worker Test Results"
     return ExecutionResult(results, errors)
 
 
@@ -99,6 +92,9 @@ def _collect_worker_results(
     ordered: list[TestCase],
     shards: WorkerShards | None,
 ) -> tuple[list[TestResult], list[DiscoveryError], str | None]:
+    """
+    Collect worker results in dispatch order and checkpoint completed coverage.
+    """
     results: list[TestResult] = []
     pending = deque()
     worker_error = None
@@ -133,6 +129,9 @@ def _run_worker_test(
     test_id: str,
     target: Target,
 ) -> tuple[int, TestResult | DiscoveryError, RunCoverage | None]:
+    """
+    Recreate and run one assigned Test Case, then drain its worker coverage.
+    """
     pid = os.getpid()
     tests, errors = _collect_worker_file(root, path, target)
     test = tests.get(test_id)
@@ -152,6 +151,9 @@ def _run_worker_test(
 def _collect_worker_file(
     root: pathlib.Path, path: pathlib.Path, target: Target
 ) -> tuple[dict[str, TestCase], dict[str, DiscoveryError]]:
+    """
+    Collect the assigned Test File in the worker's Discovery coverage context.
+    """
     # Recreate functions and parameter values locally. A worker only imports
     # files containing cases it is assigned, and only once per file.
     discovery = Discovery(target=target)
