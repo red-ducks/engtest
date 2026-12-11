@@ -7,24 +7,27 @@
 [![Built with uv](https://img.shields.io/badge/built%20with-uv-DE5FE9?logo=uv)](https://docs.astral.sh/uv/)
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](https://github.com/red-ducks/engtest/blob/main/LICENSE)
 
+Engtest runs Python functions named `test_*` in `test_*.py` files.
+Use plain `assert` statements, stack `@param` for multiple inputs and
+replay failures with the reported seed. Requires Python 3.11+.
+
 ## Installation
 
-```sh
-uv add engtest
-```
+From a uv project, choose the version that matches your guide.
+
+| Version | Install |
+| --- | --- |
+| [PyPI 0.1.1](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md) | `uv add --dev engtest==0.1.1` |
+| [Development version](https://red-ducks.github.io/engtest/) | `uv add --dev git+https://github.com/red-ducks/engtest.git@main` |
 
 ## Documentation
 
-Start with the [documentation](https://red-ducks.github.io/engtest/),
-or go directly to the [user guide](https://red-ducks.github.io/engtest/user/quickstart.html)
-or [developer guide](https://red-ducks.github.io/engtest/dev/setup.html).
-
-When writing tests, use the [test-writing guide](https://red-ducks.github.io/engtest/user/features/write-tests.html)
-to choose parameters, file inputs, and writable workspaces.
+- [Run your first test](https://red-ducks.github.io/engtest/user/quickstart.html)
+- [Choose inputs and writable workspaces](https://red-ducks.github.io/engtest/user/features/write-tests.html)
+- [Set up a development checkout](https://red-ducks.github.io/engtest/dev/setup.html)
 
 ## About engtest
 
-Engtest discovers and runs ordinary Python test functions in `test_*.py` files.
-Write tests with plain `assert` statements, run them with several inputs using
-`@param`, and reuse a run's seed to investigate order-dependent failures.
-Engtest requires Python 3.11 or newer and uses Coverage.py to record per-test line and branch coverage in serial and parallel runs.
+On `main`, `uv run engtest` selects affected tests when possible.
+Use `uv run engtest --all` for the full suite and `uv run engtest coverage`
+to inspect the latest run. On 0.1.1, `uv run engtest` runs the suite.

@@ -2,31 +2,44 @@
 title: Run your first test
 ---
 
-Use Python 3.11 or newer. These guides follow engtest's development version.
-With access to the GitHub repository, run this from your uv project's root.
+Use **Python 3.11+** with assertions enabled. From your
+[uv](https://docs.astral.sh/uv/getting-started/installation/) project root,
+choose one installation.
 
-```sh
-uv add --dev engtest
-```
+| Version | Command |
+| --- | --- |
+| GitHub `main` (this guide) | `uv add --dev git+https://github.com/red-ducks/engtest.git@main` |
+| [PyPI 0.1.1 guide](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md) | `uv add --dev engtest==0.1.1` |
 
-In an engtest checkout, run `uv sync --locked`. The PyPI release, available
-with `uv add --dev engtest`, has different selection and reporting behavior.
+Both builds can report version `0.1.1`. Check the source in `uv.lock`
+to tell them apart.
 
-Save this as `test_math.py`.
+Working in the Engtest repository? Use [checkout setup](../dev/01-setup.md).
+
+## Run one test
+
+Save as `test_math.py`.
 
 ```python
 def test_addition():
+    """
+    Check a simple sum.
+    """
     assert 1 + 2 == 3
 ```
 
-Run it with `uv run engtest test_math.py`. A passing run prints one line.
-
-```text
-PASS: 1 test passed in 0.00s
+```sh
+uv run engtest test_math.py
 ```
 
-Test functions must be defined in the test file, start with `test_`, and be
-synchronous and non-generator functions. Run Python with assertions enabled.
+Expect one passing test. The duration varies.
+
+```text
+PASS: 1 test passed in 0.03s
+```
+
+On `main`, run `uv run engtest --all` for the full suite. On 0.1.1,
+use `uv run engtest`.
 
 [Write Engtest tests](02-features/00-write-tests.md) ·
 [Select tests](02-features/01-select-tests.md) ·
