@@ -2,21 +2,26 @@
 title: Build the documentation
 ---
 
-Install [Quarto](https://quarto.org/docs/get-started/) 1.9.18 or newer and
-make sure `quarto --version` works. Run the build and preview commands from
-the repository root.
+Install [Quarto](https://quarto.org/docs/get-started/) and check
+`quarto --version`. Use 1.11.9 to match the Pages workflow.
+
+## Build and preview
+
+From the repository root, build the site, then start the local preview.
 
 ```sh
 uv run --locked --group docs great-docs build
 uv run --locked --group docs great-docs preview
 ```
 
-The build writes HTML to `docs/_site/`. The preview command serves the
-site locally and prints its URL.
+Find the HTML in `docs/_site/`. Open the URL printed by the preview command.
 
-Give each task its own Markdown page and update the guide's `README.md`.
-Numbered filenames set the page order. Link to the Markdown source so links
-work on GitHub and in the compiled site. Aim for under a minute per page.
-Add new user-facing features under `docs/user/02-features/`.
+## Add a page
+
+1. Give one task its own numbered Markdown file. Numbers set the order.
+   Put user features in `docs/user/02-features/`.
+2. Lead with the action and expected result. Aim for under a minute to read.
+3. Update the guide's `README.md`. Link to Markdown files so links work on
+   GitHub and in the site. Check both destinations after building.
 
 [Start of the user guide](../user/01-quickstart.md)

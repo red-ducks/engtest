@@ -1,6 +1,6 @@
 # Developer guide
 
-- [Set up a development checkout](01-setup.md)
-- [Run the checks](02-checks.md)
-- [Follow a test run through the code](03-runner.md)
-- [Build the documentation](04-build-docs.md)
+Start with [checkout setup](01-setup.md), then [run the checks](02-checks.md).
+
+- [Trace a test run through the code](03-runner.md)
+- [Build and preview the documentation](04-build-docs.md)

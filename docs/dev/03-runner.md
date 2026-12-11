@@ -2,25 +2,18 @@
 title: Follow a test run through the code
 ---
 
-The runner lives in `src/engtest`.
+Start at `src/engtest/cli.py`. The CLI routes `lint` and `coverage` to
+separate commands. A test run follows these steps.
 
-1. `cli.py` handles the Target, reads project settings through
-   `configuration.py`, and chooses a Seed when shuffling is enabled.
-2. `discovery.py` loads Test Files and collects Test Cases. Valid Parameter
-   Rows become individual Test Cases. Explicit rows have numeric labels,
-   and rows generated from Test Data use file or directory labels.
-3. `execution.py` sorts Test Cases by Test ID, shuffles them when a Seed is
-   present, and captures a Test Result for each invocation. For parallel runs,
-   `parallel.py` dispatches Test Cases to worker processes, where each worker
-   collects the files it needs and invokes the assigned cases.
-4. `line_coverage.py` measures lines and arcs in the parent and workers with
-   Coverage.py. `coverage_branches.py` analyzes the source bytes identified by
-   the export digest. Each worker result carries a coverage checkpoint. `worker_coverage.py` validates
-   these checkpoints and groups the observations by worker.
-5. `diagnostics.py` writes the coverage artifact, run manifest, and JSON traces.
-   `reporting.py` renders the console report from the collected results.
+| Step | Where to look |
+| --- | --- |
+| Parse options | `configuration.py` reads project settings. `cli.py` resolves the seed and run scope. |
+| Discover cases | `discovery.py` imports files and binds rows. Each valid row becomes a test case. |
+| Select work | `git_snapshot.py` captures Git state. After discovery, `selection.py` compares it with the full run baseline when eligible. |
+| Run cases | `execution.py` orders cases by ID, shuffles when seeded and records results. `parallel.py` dispatches work to processes that collect their assigned files. |
+| Measure coverage | `line_coverage.py` tracks discovery and execution. `coverage_branches.py` analyzes exits. `worker_coverage.py` validates worker observations. |
+| Publish results | `diagnostics.py` saves the manifest, traces and available coverage. `cli.py` updates eligible baselines and calls `reporting.py` before evaluating coverage minimums. |
 
-For changes to the output contract, start with the reporting scenarios in
-`integration/cli/test_reporting.py`.
+For console changes, start with `integration/cli/test_reporting.py`.
 
 [Glossary](../GLOSSARY.md) · [Run the checks](02-checks.md)
