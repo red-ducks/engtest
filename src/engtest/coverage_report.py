@@ -20,7 +20,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from engtest.coverage_artifact import Arc, source_label
+from engtest.coverage_artifact import Arc, has_branch_attribution, source_label
 
 
 class SavedFileCoverage(TypedDict):
@@ -304,9 +304,11 @@ def _has_branch_attribution(file: SavedFileCoverage) -> bool:
     """
     Verify that raw and normalized arcs account for every observed context.
     """
-    raw = file.get("observed_arcs", {})
-    attributed = file.get("observed_branches", {})
-    return file["contexts"].keys() <= raw.keys() == attributed.keys() and all(raw.values())
+    return has_branch_attribution(
+        file["contexts"],
+        file.get("observed_arcs", {}),
+        file.get("observed_branches", {}),
+    )
 
 
 def _percentage(covered: int, total: int) -> Text:

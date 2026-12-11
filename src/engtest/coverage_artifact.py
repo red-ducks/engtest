@@ -35,6 +35,17 @@ class RunCoverage:
     partial_reason: str | None = None
 
 
+def has_branch_attribution(
+    contexts: dict[str, list[int]],
+    raw: dict[str, list[Arc]],
+    attributed: dict[str, list[Arc]],
+) -> bool:
+    """
+    Check that every line owner has raw arcs and each raw owner has attribution.
+    """
+    return contexts.keys() <= raw.keys() == attributed.keys() and all(raw.values())
+
+
 def branch_artifact(coverage: RunCoverage) -> dict[str, object]:
     """
     Build the versioned coverage.json payload from engtest observations.
