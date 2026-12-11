@@ -95,6 +95,9 @@ def build_baseline(
 def _coverage_observations(
     files: GitSnapshot, coverage: RunCoverage
 ) -> tuple[dict[str, set[str]], dict[str, set[int]]] | None:
+    """
+    Group coverage by Test Case and Discovery after verifying source digests.
+    """
     hits: dict[str, set[str]] = defaultdict(set)
     discovery: dict[str, set[int]] = defaultdict(set)
     for shard in coverage.shards:
@@ -116,6 +119,9 @@ def _case_dependencies(
     results: list["TestResult"],
     hits: dict[str, set[str]],
 ) -> tuple[dict[str, list[str]], set[str]]:
+    """
+    Record project-visible source and data dependencies for eligible Test Cases.
+    """
     case_paths: dict[str, list[str]] = {}
     test_paths = set()
     results_by_id = {result.id: result for result in results}
@@ -142,6 +148,9 @@ def _discovery_signatures(
     discovery: dict[str, set[int]],
     test_paths: set[str],
 ) -> dict[str, DiscoverySignature] | None:
+    """
+    Save Discovery signatures only for source matching the Git snapshot.
+    """
     signatures = {}
     for path in observed:
         if path not in files or not files[path]["digest"]:
@@ -190,10 +199,16 @@ def save_baseline(root: pathlib.Path, baseline: Baseline | None) -> None:
 
 
 def _path(root: pathlib.Path) -> pathlib.Path:
+    """
+    Locate the persisted full-run selection baseline beneath the project root.
+    """
     return root / ".engtest" / "selection-baseline.json"
 
 
 def _valid_baseline(data: object) -> bool:
+    """
+    Validate the saved baseline version, record shapes, and file references.
+    """
     if not isinstance(data, dict) or data.get("version") != BASELINE_VERSION:
         return False
     files, cases, discovery = (data.get(key) for key in ("files", "cases", "discovery"))
@@ -230,4 +245,7 @@ def _valid_baseline(data: object) -> bool:
 
 
 def _strings(value: object) -> bool:
+    """
+    Recognize a decoded JSON list whose items are all strings.
+    """
     return isinstance(value, list) and all(isinstance(item, str) for item in value)

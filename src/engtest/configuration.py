@@ -71,6 +71,9 @@ def read_engtest_settings(path: pathlib.Path) -> dict[str, Any]:
 
 
 def _coverage_thresholds(engtest: dict[str, Any]) -> CoverageThresholds | None:
+    """
+    Validate enabled thresholds and their project-relative production directory.
+    """
     table = engtest.get("coverage", {})
     if not isinstance(table, dict):
         raise TypeError("tool.engtest.coverage must be a TOML table")
@@ -92,6 +95,9 @@ def _coverage_thresholds(engtest: dict[str, Any]) -> CoverageThresholds | None:
 
 
 def _minimum(table: dict[str, Any], name: str) -> Decimal | None:
+    """
+    Read an optional finite percentage, preserving decimal precision.
+    """
     value = table.get(name)
     if value is None:
         return None

@@ -61,6 +61,9 @@ class Target:
 
     @classmethod
     def parse(cls, text: str | None) -> "Target | DiscoveryError":
+        """
+        Parse a Target and validate its optional function pattern and row label.
+        """
         if text is None:
             return cls()
         path, separator, function = text.partition("::")
@@ -189,6 +192,9 @@ def _collect_function(
     path: pathlib.Path,
     discovery: Discovery,
 ) -> None:
+    """
+    Reject unsupported Test Functions and collect their selected cases.
+    """
     if (
         inspect.iscoroutinefunction(function)
         or inspect.isasyncgenfunction(function)
@@ -260,6 +266,9 @@ def _bind_parameter_rows(
     path: pathlib.Path,
     discovery: Discovery,
 ) -> None:
+    """
+    Bind selected rows to the signature and report ambiguous labels once.
+    """
     location = (function.__code__.co_filename, function.__code__.co_firstlineno)
     row_label = discovery.target.row_label
     duplicates = {

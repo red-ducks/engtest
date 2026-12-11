@@ -27,6 +27,9 @@ _collector: CoverageCollector | None = None
 def _start_worker_coverage(
     root: pathlib.Path, target: str | None, cache_prefix: str | None
 ) -> None:
+    """
+    Start a process-local collector using the parent's import cache prefix.
+    """
     global _collector
     sys.pycache_prefix = cache_prefix
     _collector = CoverageCollector(root, target)
@@ -99,6 +102,9 @@ def _collect_worker_results(
     ordered: list[TestCase],
     shards: WorkerShards | None,
 ) -> tuple[list[TestResult], list[DiscoveryError], str | None]:
+    """
+    Collect worker results in dispatch order and checkpoint completed coverage.
+    """
     results: list[TestResult] = []
     pending = deque()
     worker_error = None
@@ -133,6 +139,9 @@ def _run_worker_test(
     test_id: str,
     target: Target,
 ) -> tuple[int, TestResult | DiscoveryError, RunCoverage | None]:
+    """
+    Recreate and run one assigned Test Case, then drain its worker coverage.
+    """
     pid = os.getpid()
     tests, errors = _collect_worker_file(root, path, target)
     test = tests.get(test_id)
@@ -152,6 +161,9 @@ def _run_worker_test(
 def _collect_worker_file(
     root: pathlib.Path, path: pathlib.Path, target: Target
 ) -> tuple[dict[str, TestCase], dict[str, DiscoveryError]]:
+    """
+    Collect the assigned Test File in the worker's Discovery coverage context.
+    """
     # Recreate functions and parameter values locally. A worker only imports
     # files containing cases it is assigned, and only once per file.
     discovery = Discovery(target=target)

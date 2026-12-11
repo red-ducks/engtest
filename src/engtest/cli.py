@@ -70,6 +70,9 @@ def main() -> ExitCode:
 
 
 def _coverage_command(argv: list[str]) -> ExitCode:
+    """
+    Parse the coverage Target and render the latest saved observations.
+    """
     parser = argparse.ArgumentParser(
         prog="engtest coverage",
         description="Show coverage from the latest test run.",
@@ -85,6 +88,9 @@ def _coverage_command(argv: list[str]) -> ExitCode:
 
 
 def _test_parser() -> argparse.ArgumentParser:
+    """
+    Build the test-run parser with mutually exclusive Target and full-run options.
+    """
     parser = argparse.ArgumentParser(
         description="Run ordinary Python test functions.",
         epilog="Use 'engtest coverage' to view saved coverage or "
@@ -111,6 +117,9 @@ def _test_parser() -> argparse.ArgumentParser:
 
 
 def _run_command(parser: argparse.ArgumentParser) -> ExitCode:
+    """
+    Prepare the run from CLI options and publish the resulting diagnostics.
+    """
     args = parser.parse_args()
 
     if not __debug__:
@@ -157,6 +166,9 @@ def _run_command(parser: argparse.ArgumentParser) -> ExitCode:
 def _threshold_sources(
     root: pathlib.Path, settings: CoverageThresholds | None, target: str | None
 ) -> dict[str, str] | str:
+    """
+    Capture source digests before an untargeted coverage-threshold run.
+    """
     if settings is None or target is not None:
         return "run without a Target to check project coverage"
     try:
@@ -171,6 +183,9 @@ def _initial_selection(
     snapshot: GitSnapshot | None,
     snapshot_error: str,
 ) -> Selection | None:
+    """
+    Resolve explicit run scopes before attempting automatic affected-test selection.
+    """
     if args.target is not None:
         return Selection("target", "explicit Target")
     if args.all:
@@ -191,6 +206,9 @@ def _execute(
     environment: str,
     selection: Selection | None,
 ) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection]:
+    """
+    Collect Test Cases and measure serial or parallel execution.
+    """
     collector = CoverageCollector(root, target)
     cache = fresh_import_cache() if snapshot is not None else contextlib.nullcontext()
     with prepend_import_path(root), cache:
@@ -234,6 +252,9 @@ def _finish_run(
     thresholds: CoverageThresholds | None,
     sources: dict[str, str] | str,
 ) -> ExitCode:
+    """
+    Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
+    """
     exit_code = _exit_code(run)
     try:
         paths = write_diagnostics(run, coverage)
@@ -255,6 +276,9 @@ def _finish_run(
 
 
 def _snapshot(root: pathlib.Path, target: str | None) -> tuple[GitSnapshot | None, str]:
+    """
+    Read Git state for untargeted runs and retain any reason it is unavailable.
+    """
     if target is not None:
         return None, ""
     try:
@@ -270,6 +294,9 @@ def _automatic_selection(
     environment: str,
     coverage_error: str | None,
 ) -> Selection:
+    """
+    Select affected Test Cases when Discovery and the Git snapshot support it.
+    """
     if discovery.errors or not discovery.tests:
         return Selection("full", "Discovery did not collect a complete suite")
     if coverage_error:
@@ -292,6 +319,9 @@ def _refresh_baseline(
     environment: str,
     exit_code: ExitCode,
 ) -> None:
+    """
+    Replace a baseline only with evidence from a stable successful full run.
+    """
     baseline = None
     if (
         exit_code == ExitCode.SUCCESS
@@ -308,6 +338,9 @@ def _refresh_baseline(
 
 
 def _parse_workers(value: str) -> WorkerCount:
+    """
+    Accept the automatic setting or a non-negative worker count from the CLI.
+    """
     if value == "auto":
         return "auto"
     try:
@@ -320,6 +353,9 @@ def _parse_workers(value: str) -> WorkerCount:
 
 
 def _exit_code(run: RunResult) -> ExitCode:
+    """
+    Map discovery errors, failures, and empty runs to their CLI status.
+    """
     if run.discovery_errors:
         return ExitCode.DISCOVERY_ERROR
     if any(result.failure is not None for result in run.tests):
@@ -336,6 +372,9 @@ def _threshold_exit_code(
     coverage: RunCoverage,
     exit_code: ExitCode,
 ) -> ExitCode:
+    """
+    Evaluate coverage thresholds while preserving any earlier failure code.
+    """
     reason = coverage.unavailable or coverage.partial_reason
     if exit_code != ExitCode.SUCCESS:
         reason = reason or "a successful run with Test Cases is required"

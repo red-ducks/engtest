@@ -58,6 +58,9 @@ def read_git_snapshot(root: pathlib.Path) -> GitSnapshot:
 
 
 def _index(root: pathlib.Path) -> dict[str, str]:
+    """
+    Read staged blob identities and reject unmerged or unsupported entries.
+    """
     result = {}
     entries = _git(root, "ls-files", "--stage", "-z")
     for entry in filter(None, entries.split(b"\0")):
@@ -73,6 +76,9 @@ def _index(root: pathlib.Path) -> dict[str, str]:
 
 
 def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
+    """
+    Combine the staged identity with the current file digest or deletion state.
+    """
     path = root / name
     try:
         if path.resolve() != path:
@@ -99,6 +105,9 @@ def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
 
 
 def _git(root: pathlib.Path, *args: str) -> bytes:
+    """
+    Run a bounded Git query and surface failures as snapshot errors.
+    """
     try:
         result = subprocess.run(
             ["git", *args],

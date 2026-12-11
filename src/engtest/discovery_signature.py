@@ -84,6 +84,9 @@ def is_standalone_test_file(source: bytes) -> bool:
 def _digest(
     module: ast.Module, cold: set[str], observed_tests: list[str] | None
 ) -> str:
+    """
+    Hash the module's Discovery-visible code after masking verified cold bodies.
+    """
     if observed_tests is not None:
         known = cold.union(observed_tests)
         module.body = [
@@ -111,6 +114,9 @@ def _digest(
 
 
 def _plain_test(node: ast.stmt) -> TypeGuard[ast.FunctionDef]:
+    """
+    Recognize a standalone Test Function that can be declared without inputs.
+    """
     # A new standalone declaration needs no import-time evaluation.
     return (
         isinstance(node, ast.FunctionDef)
@@ -125,6 +131,9 @@ def _plain_test(node: ast.stmt) -> TypeGuard[ast.FunctionDef]:
 
 
 def _inert_declaration(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """
+    Check whether defining a function can occur without evaluating user code.
+    """
     args = node.args
     return (
         not node.decorator_list
@@ -146,4 +155,7 @@ def _inert_declaration(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _module_statements(module: ast.Module) -> list[ast.stmt]:
+    """
+    Return module statements after its optional leading docstring.
+    """
     return module.body[1:] if ast.get_docstring(module) is not None else module.body

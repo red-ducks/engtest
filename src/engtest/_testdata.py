@@ -64,6 +64,9 @@ _temporary_directories: ContextVar[_TemporaryDirectories | None] = ContextVar(
 
 @contextlib.contextmanager
 def test_data_context(module: pathlib.Path | None) -> Generator[dict[str, None]]:
+    """
+    Set the active Test File and return its ordered record of accessed data.
+    """
     files: dict[str, None] = {}
     module_token = _active_module.set(module)
     files_token = _accessed_files.set(files)
@@ -78,6 +81,9 @@ def test_data_context(module: pathlib.Path | None) -> Generator[dict[str, None]]
 
 @contextlib.contextmanager
 def temporary_data_context() -> Generator[None]:
+    """
+    Keep temporary Test Data directories alive until the current Test Case ends.
+    """
     with contextlib.ExitStack() as cleanup:
         directories = _TemporaryDirectories(cleanup)
         token = _temporary_directories.set(directories)
@@ -90,6 +96,9 @@ def temporary_data_context() -> Generator[None]:
 
 
 def record_data_file(path: pathlib.Path) -> None:
+    """
+    Add a resolved path to the active Test Data dependency record, if present.
+    """
     files = _accessed_files.get()
     if files is not None:
         files[str(path)] = None
@@ -98,12 +107,18 @@ def record_data_file(path: pathlib.Path) -> None:
 def _data_error(
     requested: _DataPath, resolved: pathlib.Path, reason: str
 ) -> TestDataError:
+    """
+    Include the requested name and resolved location in a Test Data error.
+    """
     return TestDataError(
         f"Test data {str(requested)!r} resolved to {str(resolved)!r}: {reason}"
     )
 
 
 def _resolve(requested: _DataPath, location: pathlib.Path) -> pathlib.Path:
+    """
+    Resolve a data location and attribute resolution failures to the request.
+    """
     try:
         return location.resolve()
     except (OSError, RuntimeError, ValueError) as exc:
@@ -111,6 +126,9 @@ def _resolve(requested: _DataPath, location: pathlib.Path) -> pathlib.Path:
 
 
 def _relative_path(requested: _DataPath, directory: pathlib.Path) -> pathlib.Path:
+    """
+    Reject anchored paths and parent traversal before accessing Test Data.
+    """
     path = pathlib.Path(requested)
     if path.anchor or ".." in path.parts:
         raise _data_error(
@@ -122,6 +140,9 @@ def _relative_path(requested: _DataPath, directory: pathlib.Path) -> pathlib.Pat
 
 
 def _checked_root(requested: _DataPath, directory: pathlib.Path) -> pathlib.Path:
+    """
+    Require the resolved Test Data root to be an existing directory.
+    """
     root = _resolve(requested, directory)
     try:
         mode = root.stat().st_mode
@@ -139,6 +160,9 @@ def _checked_root(requested: _DataPath, directory: pathlib.Path) -> pathlib.Path
 def _within_root(
     requested: _DataPath, location: pathlib.Path, root: pathlib.Path
 ) -> pathlib.Path:
+    """
+    Resolve a data location and require it to stay within the canonical root.
+    """
     path = _resolve(requested, location)
     if not path.is_relative_to(root):
         raise _data_error(
@@ -150,6 +174,9 @@ def _within_root(
 def _copy_data(
     requested: _DataPath, source: pathlib.Path, destination: pathlib.Path
 ) -> None:
+    """
+    Recursively copy regular Test Data and record each source file dependency.
+    """
     entry = source.lstat()
     mode = entry.st_mode
     junction_tag = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", None)
@@ -179,6 +206,9 @@ class _DataDirectory(ABC):
         """
 
     def _resolve_path(self, name: _DataPath) -> pathlib.Path:
+        """
+        Resolve a named entry inside this loader's Test Data directory.
+        """
         directory = self._root(name)
         relative = _relative_path(name, directory)
         root = _checked_root(name, directory)
@@ -237,6 +267,9 @@ class _DataDirectory(ABC):
 
     @contextlib.contextmanager
     def _read_path(self, name: _DataPath) -> Generator[pathlib.Path]:
+        """
+        Supply a checked path and attribute read or decode errors to its data name.
+        """
         path = self.path(name)
         try:
             yield path
@@ -249,6 +282,9 @@ class _DataDirectory(ABC):
 
 
 def _read_csv(path: pathlib.Path, encoding: str) -> list[dict[str, str]]:
+    """
+    Read records keyed by unique CSV headers and reject mismatched row widths.
+    """
     with path.open(encoding=encoding, newline="") as file:
         reader = csv.reader(file, strict=True)
         header = next(reader, None)
@@ -278,10 +314,16 @@ class Case(_DataDirectory):
     directory: pathlib.Path
 
     def _root(self, requested: _DataPath) -> pathlib.Path:
+        """
+        Use the explicit directory supplied to this data loader.
+        """
         return self.directory
 
 
 def _test_file(requested: _DataPath) -> pathlib.Path:
+    """
+    Identify the active Test File or raise an error for this data request.
+    """
     module = _active_module.get()
     if module is None:
         raise TestDataError(
@@ -292,6 +334,9 @@ def _test_file(requested: _DataPath) -> pathlib.Path:
 
 class _SharedData(_DataDirectory):
     def _root(self, requested: _DataPath) -> pathlib.Path:
+        """
+        Locate shared Test Data relative to the nearest enclosing tests directory.
+        """
         module = _test_file(requested)
         for parent in module.parents:
             if parent.name == "tests":
@@ -320,6 +365,9 @@ class _DataGlob:
     kind: Literal["file", "directory"]
 
     def entries(self, module: pathlib.Path) -> list[tuple[str, pathlib.Path]]:
+        """
+        Expand a local data glob into sorted Parameter Row labels and paths.
+        """
         directory = module.parent / "testdata"
         pattern = _relative_path(self.pattern, directory)
         root = _checked_root(self.pattern, directory)
@@ -371,6 +419,9 @@ class _LocalData(_DataDirectory):
     shared = _SharedData()
 
     def _root(self, requested: _DataPath) -> pathlib.Path:
+        """
+        Locate local Test Data alongside the active Test File.
+        """
         return _test_file(requested).parent / "testdata"
 
     def tempdir(self, source: _DataPath | None = None) -> pathlib.Path:
@@ -395,6 +446,9 @@ class _LocalData(_DataDirectory):
             return directory
 
     def _copy_into_tempdir(self, source: _DataPath, directory: pathlib.Path) -> None:
+        """
+        Copy data into an isolated directory and reject recursive self-copy.
+        """
         path = self._resolve_path(source)
         if directory.is_relative_to(path):
             raise _data_error(source, path, "temporary directory is inside the source")
@@ -422,6 +476,9 @@ class _LocalData(_DataDirectory):
 
 
 def _no_temporary_directory_context() -> TestDataError:
+    """
+    Describe why a temporary directory cannot be created outside a Test Case.
+    """
     return TestDataError("data.tempdir() requires an executing Engtest Test Case")
 
 
