@@ -23,7 +23,7 @@ from engtest.coverage_artifact import (
     missing_case_source,
     source_label,
 )
-from engtest.coverage_branches import analyze_branches
+from engtest.coverage_branches import BranchAnalyzer
 
 if TYPE_CHECKING:
     from engtest.discovery import TestCase
@@ -48,6 +48,7 @@ class CoverageCollector:
         self.reason: str | None = None
         self._coverage: Coverage | None = None
         self._trace = None
+        self._branches = BranchAnalyzer()
 
     @contextlib.contextmanager
     def collect(self, initial_context: str = "discovery") -> Generator[None]:
@@ -183,7 +184,7 @@ class CoverageCollector:
             )
         if not files or not has_arcs:
             return files
-        if reason := analyze_branches(sources, files):
+        if reason := self._branches.analyze(sources, files):
             result.partial_reason = result.partial_reason or reason
         return files
 
