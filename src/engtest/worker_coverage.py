@@ -160,15 +160,18 @@ def _validate_contexts(name: str, file: FileCoverage, allowed: set[str]) -> None
             raise ValueError(f"invalid observations for {name}")
     for field in ("observed_arcs", "observed_branches"):
         for owner, arcs in file[field].items():
-            if owner not in allowed or not _valid_arcs(arcs):
+            if owner not in allowed or not _valid_arcs(arcs, raw=field == "observed_arcs"):
                 raise ValueError(f"invalid {field} for {name}")
 
 
-def _valid_arcs(arcs: object) -> bool:
+def _valid_arcs(arcs: object, *, raw: bool = False) -> bool:
     """
-    Recognize a list of arc pairs with nonzero line coordinates.
+    Only raw Coverage.py arcs can mark entry to or exit from an empty module at line zero.
     """
     return isinstance(arcs, list) and all(
-        isinstance(arc, tuple) and len(arc) == 2 and all(type(line) is int and line != 0 for line in arc)
+        isinstance(arc, tuple)
+        and len(arc) == 2
+        and all(type(line) is int for line in arc)
+        and (0 not in arc or (raw and arc in ((-1, 0), (0, -1))))
         for arc in arcs
     )
