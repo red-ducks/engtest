@@ -3,7 +3,6 @@ Build and store coverage evidence from a successful full run.
 """
 
 import hashlib
-import importlib.metadata
 import json
 import os
 import pathlib
@@ -37,6 +36,8 @@ def environment_signature(workers: "WorkerCount | None") -> str:
     """
     Fingerprint the interpreter, imports, and process settings without storing secrets.
     """
+    import importlib.metadata
+
     packages = sorted((dist.name or "", dist.version) for dist in importlib.metadata.distributions())
     settings = {
         "python": [sys.version, sys.executable, sys.platform, sys.path],

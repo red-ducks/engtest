@@ -2,42 +2,28 @@
 Command-line entry point for engtest.
 """
 
+from __future__ import annotations
+
 import contextlib
 import dataclasses
 import enum
-import importlib.metadata
 import pathlib
-import secrets
 import sys
 import time
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
-from coverage.exceptions import CoverageException
 from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
 
-from engtest.capture import CapturedOutput, capture_output
-from engtest.configuration import (
-    CoverageThresholds,
-    WorkerCount,
-    load_configuration,
-)
-from engtest.coverage_artifact import RunCoverage
-from engtest.coverage_thresholds import source_digests, unmet_thresholds
-from engtest.diagnostics import TracePaths, write_diagnostics
-from engtest.discovery import Discovery, discover
-from engtest.execution import ExecutionResult, RunResult, run_tests
-from engtest.git_snapshot import GitSnapshot, SnapshotError, read_git_snapshot
-from engtest.line_coverage import CoverageCollector
-from engtest.module_loading import fresh_import_cache, prepend_import_path
-from engtest.parallel import run_parallel, worker_count
+from engtest.configuration import CoverageThresholds, WorkerCount, load_configuration
 from engtest.reporting import report
-from engtest.selection import Selection, select
-from engtest.selection_baseline import (
-    build_baseline,
-    environment_signature,
-    load_baseline,
-    save_baseline,
-)
+
+if TYPE_CHECKING:
+    from engtest.capture import CapturedOutput
+    from engtest.coverage_artifact import RunCoverage
+    from engtest.discovery import Discovery
+    from engtest.execution import ExecutionResult, RunResult
+    from engtest.git_snapshot import GitSnapshot
+    from engtest.selection import Selection
 
 
 class ExitCode(enum.IntEnum):
@@ -89,6 +75,8 @@ def _version_command() -> ExitCode:
     """
     Show the installed engtest version.
     """
+    import importlib.metadata
+
     print(importlib.metadata.version("engtest"))
     return ExitCode.SUCCESS
 
@@ -197,6 +185,11 @@ def _run_tests(target: str | None, full: bool, seed: int | None, workers: Worker
         print(f"{config_path}: {exc}", file=sys.stderr)
         return ExitCode.DISCOVERY_ERROR
 
+    import secrets
+
+    from engtest.execution import RunResult
+    from engtest.selection_baseline import environment_signature
+
     sources = _threshold_sources(root, config.coverage, target)
 
     if seed is None and config.random_order:
@@ -232,6 +225,8 @@ def _threshold_sources(
     """
     if settings is None or target is not None:
         return "run without a Target to check project coverage"
+    from engtest.coverage_thresholds import source_digests
+
     try:
         return source_digests(root, settings.source)
     except (OSError, ValueError, RuntimeError) as exc:
@@ -248,6 +243,8 @@ def _initial_selection(
     """
     Resolve explicit run scopes before attempting automatic affected-test selection.
     """
+    from engtest.selection import Selection
+
     if target is not None:
         return Selection("target", "explicit Target")
     if full:
@@ -271,6 +268,13 @@ def _execute(
     """
     Collect Test Cases and measure serial or parallel execution.
     """
+    from engtest.capture import capture_output
+    from engtest.discovery import discover
+    from engtest.execution import run_tests
+    from engtest.line_coverage import CoverageCollector
+    from engtest.module_loading import fresh_import_cache, prepend_import_path
+    from engtest.parallel import run_parallel, worker_count
+
     collector = CoverageCollector(root, target)
     cache = fresh_import_cache() if snapshot is not None else contextlib.nullcontext()
     with prepend_import_path(root), cache:
@@ -311,6 +315,8 @@ def _finish_run(
     """
     Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
     """
+    from engtest.diagnostics import TracePaths, write_diagnostics
+
     exit_code = _exit_code(run)
     try:
         paths = write_diagnostics(run, coverage)
@@ -333,6 +339,8 @@ def _snapshot(root: pathlib.Path, target: str | None) -> tuple[GitSnapshot | Non
     """
     if target is not None:
         return None, ""
+    from engtest.git_snapshot import SnapshotError, read_git_snapshot
+
     try:
         return read_git_snapshot(root), ""
     except SnapshotError as exc:
@@ -349,6 +357,9 @@ def _automatic_selection(
     """
     Select affected Test Cases when Discovery and the Git snapshot support it.
     """
+    from engtest.selection import Selection, select
+    from engtest.selection_baseline import load_baseline
+
     if discovery.errors or not discovery.tests:
         return Selection("full", "Discovery did not collect a complete suite")
     if coverage_error:
@@ -374,6 +385,8 @@ def _refresh_baseline(
     """
     Publish a usable full-run baseline or discard the previous baseline.
     """
+    from engtest.selection_baseline import build_baseline, environment_signature, save_baseline
+
     baseline = None
     stable_source = exit_code == ExitCode.SUCCESS and snapshot == _snapshot(run.root, None)[0]
     if stable_source and environment == environment_signature(run.workers):
@@ -414,6 +427,10 @@ def _threshold_exit_code(
         return _threshold_error(reason or sources, exit_code)
     if reason:
         return _threshold_error(reason, exit_code)
+
+    from coverage.exceptions import CoverageException
+
+    from engtest.coverage_thresholds import unmet_thresholds
 
     try:
         missed = unmet_thresholds(root, settings, sources, coverage)
