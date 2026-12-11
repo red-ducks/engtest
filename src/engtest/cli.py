@@ -359,15 +359,22 @@ def _threshold_exit_code(
     if exit_code != ExitCode.SUCCESS:
         reason = reason or "a successful run with Test Cases is required"
     if isinstance(sources, str):
-        reason = reason or sources
-    elif not reason:
-        try:
-            missed = unmet_thresholds(root, settings, sources, coverage)
-        except (CoverageException, OSError, RuntimeError, ValueError) as exc:
-            reason = str(exc)
-        else:
-            for message in missed:
-                print(f"ERROR {message}", file=sys.stderr)
-            return ExitCode.TEST_FAILURE if missed else exit_code
+        return _threshold_error(reason or sources, exit_code)
+    if reason:
+        return _threshold_error(reason, exit_code)
+
+    try:
+        missed = unmet_thresholds(root, settings, sources, coverage)
+    except (CoverageException, OSError, RuntimeError, ValueError) as exc:
+        return _threshold_error(str(exc), exit_code)
+    for message in missed:
+        print(f"ERROR {message}", file=sys.stderr)
+    return ExitCode.TEST_FAILURE if missed else exit_code
+
+
+def _threshold_error(reason: str, exit_code: ExitCode) -> ExitCode:
+    """
+    Report unavailable thresholds without masking an earlier failure.
+    """
     print(f"ERROR Coverage thresholds could not be evaluated: {reason}", file=sys.stderr)
     return ExitCode.DISCOVERY_ERROR if exit_code == ExitCode.SUCCESS else exit_code

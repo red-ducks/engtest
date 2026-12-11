@@ -7,6 +7,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol, cast, get_type_hints, overload
 
+from libcst.metadata import CodePosition
+
 from engtest.failures import AssertionDetails, describe_assertion
 from engtest.lint._source import Block, Function, IfHeader, SourceObject, source_objects
 
@@ -105,30 +107,34 @@ def _check_rules(rules: Iterable[LintRule], source: str, path: str, errors: list
 
     violations = []
     for subject, position in source_objects(source, path):
-        name = subject.name if isinstance(subject, Function) else ""
         for lint_rule in selected.get(type(subject), ()):
-            try:
-                # Each selected rule is registered for this subject type.
-                cast(Callable[[SourceObject], None], lint_rule)(subject)
-            except AssertionError as exc:
-                violations.append(
-                    Violation(
-                        lint_rule.__name__,
-                        path,
-                        position.line,
-                        position.column + 1,
-                        name,
-                        describe_assertion(exc),
-                        str(exc),
-                    )
-                )
-            except (Exception, SystemExit) as exc:
-                if errors is None:
-                    raise
-                location = f"{path}:{position.line}:{position.column + 1}"
-                label = f" ({name})" if name else ""
-                errors.append(f"{location}: {lint_rule.__name__}{label}: {type(exc).__name__}: {exc}")
+            violation = _apply_rule(lint_rule, subject, path, position, errors)
+            if violation is not None:
+                violations.append(violation)
     return violations
+
+
+def _apply_rule(
+    lint_rule: LintRule, subject: SourceObject, path: str, position: CodePosition, errors: list[str] | None
+) -> Violation | None:
+    """
+    Turn assertions into violations and let CLI callers collect unexpected rule errors.
+    """
+    name = subject.name if isinstance(subject, Function) else ""
+    try:
+        # Each selected rule is registered for this subject type.
+        cast(Callable[[SourceObject], None], lint_rule)(subject)
+    except AssertionError as exc:
+        return Violation(
+            lint_rule.__name__, path, position.line, position.column + 1, name, describe_assertion(exc), str(exc)
+        )
+    except (Exception, SystemExit) as exc:
+        if errors is None:
+            raise
+        location = f"{path}:{position.line}:{position.column + 1}"
+        label = f" ({name})" if name else ""
+        errors.append(f"{location}: {lint_rule.__name__}{label}: {type(exc).__name__}: {exc}")
+    return None
 
 
 def _is_rule(value: object) -> bool:

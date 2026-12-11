@@ -8,7 +8,7 @@ import libcst
 
 from engtest.lint import Function, rule
 
-_LIMIT = 22
+_LIMIT = 15
 
 
 @rule

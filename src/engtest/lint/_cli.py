@@ -172,6 +172,13 @@ def _source_files(target: Path, excluded: tuple[Path, ...], errors: list[str]) -
         errors.append(f"{target}: expected a Python file or directory")
         return
 
+    yield from _walk_sources(target, excluded, errors)
+
+
+def _walk_sources(target: Path, excluded: tuple[Path, ...], errors: list[str]) -> Iterator[Path]:
+    """
+    Prune excluded directories before inspecting Python files in the tree.
+    """
     for dirname, subdirs, files in os.walk(target, onerror=lambda exc: errors.append(str(exc))):
         directory = Path(dirname)
         if directory != target and "pyvenv.cfg" in files:

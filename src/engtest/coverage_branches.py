@@ -113,16 +113,23 @@ def _record_observed_branches(
             file = files[name]
             try:
                 record = observed[pathlib.Path(path).name]
-                taken = set(_arcs(record["executed_branches"]))
-                missing = set(_arcs(record["missing_branches"]))
-                possible = set(file["possible_branches"] or ())
-                if record["summary"]["num_branches"] != len(possible) or not possible <= taken | missing:
-                    raise ValueError("incomplete observed branch list")
-                # Coverage.py can report taken arcs into excluded suites.
-                file["observed_branches"][owner] = sorted(taken & possible)
+                file["observed_branches"][owner] = _observed_exits(record, file["possible_branches"])
             except (KeyError, TypeError, ValueError) as exc:
                 reason = reason or f"Branch attribution unavailable for {name}: {exc}"
     return reason
+
+
+def _observed_exits(record: dict, branches: list[Arc] | None) -> list[Arc]:
+    """
+    Verify that the report accounts for every possible exit and keep only those taken.
+    """
+    taken = set(_arcs(record["executed_branches"]))
+    missing = set(_arcs(record["missing_branches"]))
+    possible = set(branches or ())
+    if record["summary"]["num_branches"] != len(possible) or not possible <= taken | missing:
+        raise ValueError("incomplete observed branch list")
+    # Coverage.py can report taken arcs into excluded suites.
+    return sorted(taken & possible)
 
 
 def _prepare_branch_files(

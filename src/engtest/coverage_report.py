@@ -171,6 +171,22 @@ def _read_report_source(source: pathlib.Path, label: str, observations: list[Sav
     return content
 
 
+def _branch_annotations(exits: tuple[set[Arc], set[Arc]] | None) -> dict[int, list[Text]]:
+    """
+    Group branch outcomes by source line, listing line destinations before exits.
+    """
+    if exits is None:
+        return {}
+    annotations: dict[int, list[Text]] = defaultdict(list)
+    possible, observed = exits
+    for start, end in sorted(possible, key=lambda arc: (arc[0], arc[1] < 0, arc[1])):
+        hit = (start, end) in observed
+        status = "hit" if hit else "missed"
+        destination = f"line {end}" if end > 0 else f"exit (line {-end})"
+        annotations[start].append(Text(f"{status} -> {destination}", "green" if hit else "red"))
+    return annotations
+
+
 def _source_listing(
     title: Text,
     code: str,
@@ -181,15 +197,7 @@ def _source_listing(
     """
     Annotate highlighted source with executed and missed lines and branch exits.
     """
-    annotations: dict[int, list[Text]] = defaultdict(list)
-    if exits is not None:
-        possible, observed = exits
-        for start, end in sorted(possible, key=lambda arc: (arc[0], arc[1] < 0, arc[1])):
-            hit = (start, end) in observed
-            status = "hit" if hit else "missed"
-            destination = f"line {end}" if end > 0 else f"exit (line {-end})"
-            annotations[start].append(Text(f"{status} -> {destination}", "green" if hit else "red"))
-
+    annotations = _branch_annotations(exits)
     listing = Table.grid(padding=(0, 1))
     listing.add_column(justify="right", style="dim", no_wrap=True)
     listing.add_column(no_wrap=True)
