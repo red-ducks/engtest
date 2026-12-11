@@ -30,7 +30,7 @@ class CliResult:
     stderr: str
 
 
-def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
+def run_engtest(root: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> CliResult:
     """
     Launch the installed CLI in the fixture project and capture its result.
     """
@@ -38,6 +38,7 @@ def run_engtest(root: pathlib.Path, *args: str) -> CliResult:
     result = subprocess.run(
         [str(executable), *args],
         cwd=root,
+        env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

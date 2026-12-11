@@ -3,6 +3,8 @@ Read saved coverage through the installed command.
 """
 
 import json
+import os
+import re
 import shutil
 from pathlib import Path
 
@@ -38,7 +40,7 @@ def test_coverage_without_a_saved_run() -> None:
 @param("2")
 def test_coverage_reports_saved_line_and_branch_percentages(workers: str) -> None:
     """
-    Show separate percentages from a saved serial or parallel run.
+    Show separate plain and coloured percentages from a saved serial or parallel run.
     """
     root = data.tempdir()
     app = root / "app"
@@ -49,10 +51,15 @@ def test_coverage_reports_saved_line_and_branch_percentages(workers: str) -> Non
     run = run_engtest(root, "-n", workers)
     assert run.returncode == 0, run.stderr
     manifests = set(root.glob(".engtest/runs/*/run.json"))
+    plain_env = dict(os.environ, FORCE_COLOR="", TTY_COMPATIBLE="0")
+    colour_env = dict(plain_env, FORCE_COLOR="1", TTY_COMPATIBLE="1", TERM="xterm-256color", COLORTERM="truecolor")
+    colour_env.pop("NO_COLOR", None)
 
-    result = run_engtest(root, "coverage")
+    result = run_engtest(root, "coverage", env=plain_env)
+    coloured = run_engtest(root, "coverage", env=colour_env)
     manifests_after_summary = set(root.glob(".engtest/runs/*/run.json"))
-    unobserved = run_engtest(root, "coverage", "app/unimported.py")
+    unobserved = run_engtest(root, "coverage", "app/unimported.py", env=plain_env)
+    coloured_row = next((row for row in coloured.stdout.splitlines() if "app/production.py" in row), "")
 
     assert result.returncode == 0, result.stderr
     assert "Line" in result.stdout and "Branch" in result.stdout
@@ -60,6 +67,11 @@ def test_coverage_reports_saved_line_and_branch_percentages(workers: str) -> Non
         "100.0%",
         "50.0%",
     )
+    assert coloured.returncode == 0, coloured.stderr + coloured.stdout
+    # Rich uses native console capabilities to choose a colour mode on Windows.
+    if os.name != "nt":
+        assert re.search(r"\x1b\[38;2;0;138;0m *100\.0%\x1b\[0m", coloured_row), coloured.stdout
+        assert re.search(r"\x1b\[33m *50\.0%\x1b\[0m", coloured_row), coloured.stdout
     assert "unimported.py" not in result.stdout
     assert manifests_after_summary == manifests
     assert unobserved.returncode == 0, unobserved.stderr
