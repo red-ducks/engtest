@@ -166,7 +166,7 @@ def _read_report_source(
     source: pathlib.Path, label: str, observations: list[SavedFileCoverage]
 ) -> bytes | Text:
     """
-    Read the source bytes only when every shard measured the same revision.
+    Return source bytes matching every saved digest, or a display error.
     """
     digest = observations[0]["sha256_at_export"]
     try:
@@ -190,7 +190,7 @@ def _source_listing(
     exits: tuple[set[Arc], set[Arc]] | None,
 ) -> Group:
     """
-    Mark executed lines and branch exits next to highlighted source.
+    Annotate highlighted source with executed and missed lines and branch exits.
     """
     annotations: dict[int, list[Text]] = defaultdict(list)
     if exits is not None:
