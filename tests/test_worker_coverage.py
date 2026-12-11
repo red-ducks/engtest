@@ -93,5 +93,5 @@ def test_empty_module_markers_are_not_observed_branches() -> None:
 
     run = _accept(file)
 
-    assert run.partial_reason
+    assert run.partial_reason == "worker-1: invalid observed_branches for pkg/__init__.py"
     assert not run.shards
