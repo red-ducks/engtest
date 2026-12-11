@@ -3,14 +3,13 @@ Select Test Cases using positive dependencies from a full run.
 """
 
 import dataclasses
-import hashlib
 import pathlib
 from typing import Literal
 
 from engtest.coverage_artifact import source_label
 from engtest.discovery import TestCase
 from engtest.discovery_signature import is_standalone_test_file, matches_discovery
-from engtest.git_snapshot import GitSnapshot
+from engtest.git_snapshot import GitSnapshot, read_snapshot_bytes
 from engtest.selection_baseline import Baseline
 
 
@@ -95,13 +94,14 @@ def _global_change(
     ).name == "__init__.py":
         return f"import or discovery impact is uncertain: {path}"
     state = files.get(path)
+    source = read_snapshot_bytes(root / path, state["digest"] if state else None)
     try:
-        source = (root / path).read_bytes()
-        if state is not None and hashlib.sha256(source).hexdigest() == state["digest"]:
+        if source is not None:
             if new_test_file and is_standalone_test_file(source):
                 return None
             if signature and matches_discovery(source, signature):
                 return None
     except OSError:
+        # Parsing bytes can invoke a project-supplied source codec.
         pass
     return f"import or discovery code changed: {path}"

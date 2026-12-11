@@ -21,12 +21,7 @@ def discovery_signature(
     Preserve module code, signatures, decorators, and bodies used in Discovery.
     """
     module = ast.parse(source)
-    functions = [
-        node
-        for node in module.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    ]
-    counts = Counter(node.name for node in functions)
+    functions = _top_level_functions(module)
     # For a lazy import, case-level coverage cannot distinguish initialization
     # from later calls. Allow body-only edits in declaration-only modules.
     bodies_may_change = lines is not None or all(
@@ -36,20 +31,22 @@ def discovery_signature(
     )
     cold = [
         node.name
-        for node in functions
+        for node in _unique_undecorated_functions(functions)
         if bodies_may_change
-        and counts[node.name] == 1
-        and not node.decorator_list
         and not any(
             statement.lineno <= line <= (statement.end_lineno or statement.lineno)
             for statement in node.body
             for line in lines or ()
         )
     ]
-    observed = [node.name for node in functions if node.name not in cold]
-    observed_tests = observed if test_file else None
+    cold_names = set(cold)
+    observed_tests = (
+        [node.name for node in functions if node.name not in cold_names]
+        if test_file
+        else None
+    )
     return {
-        "digest": _digest(module, set(cold), observed_tests),
+        "digest": _digest(module, cold_names, observed_tests),
         "cold_functions": cold,
         "observed_tests": observed_tests,
     }
@@ -91,23 +88,32 @@ def _digest(
             for node in module.body
             if not (_plain_test(node) and node.name not in known)
         ]
-    counts = Counter(
-        node.name
-        for node in module.body
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    )
-    for node in module.body:
-        if (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name in cold
-            and counts[node.name] == 1
-            and not node.decorator_list
-        ):
+    for node in _unique_undecorated_functions(_top_level_functions(module)):
+        if node.name in cold:
             doc = ast.get_docstring(node, clean=False)
             node.body = ([] if doc is None else [ast.Expr(ast.Constant(doc))]) + [
                 ast.Pass()
             ]
     return hashlib.sha256(ast.dump(module).encode()).hexdigest()
+
+
+def _top_level_functions(
+    module: ast.Module,
+) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    return [
+        node
+        for node in module.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+
+
+def _unique_undecorated_functions(
+    functions: list[ast.FunctionDef | ast.AsyncFunctionDef],
+) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    counts = Counter(node.name for node in functions)
+    return [
+        node for node in functions if counts[node.name] == 1 and not node.decorator_list
+    ]
 
 
 def _plain_test(node: ast.stmt) -> TypeGuard[ast.FunctionDef]:

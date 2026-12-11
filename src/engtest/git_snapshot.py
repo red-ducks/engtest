@@ -29,6 +29,19 @@ class FileState(TypedDict):
 GitSnapshot = dict[str, FileState]
 
 
+def read_snapshot_bytes(path: pathlib.Path, digest: str | None) -> bytes | None:
+    """
+    Read the file only if its bytes can be verified against the snapshot digest.
+    """
+    if digest is None:
+        return None
+    try:
+        source = path.read_bytes()
+    except OSError:
+        return None
+    return source if hashlib.sha256(source).hexdigest() == digest else None
+
+
 def read_git_snapshot(root: pathlib.Path) -> GitSnapshot:
     """
     Snapshot a Git worktree root, including unstaged and staged deletions.
