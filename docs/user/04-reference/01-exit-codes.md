@@ -4,11 +4,23 @@ aliases:
   - ../exit-codes.html
 ---
 
-| Code | Meaning |
-| --- | --- |
-| 0 | Help was shown, all selected cases passed, or an automatic selection found zero affected cases. Lint runs use 0 for a clean check. Test runs also require successful Discovery, saved diagnostics, and any configured coverage minimums to be met. |
-| 1 | A Test Case failed without Discovery Errors, or complete coverage fell below a configured minimum, or lint found violations. |
-| 2 | A Discovery Error, invalid arguments or project configuration, Python optimization, or a diagnostics write error or unevaluable coverage minimum after an otherwise successful run. Lint runs use 2 for configuration, source, or rule errors. |
-| 5 | No Test Cases were collected and Discovery reported no errors. |
+| Code | Test run | `engtest lint` |
+| --- | --- | --- |
+| **0** | Tests and required checks passed, or automatic selection found no affected cases | Clean |
+| **1** | A case failed or coverage fell below a minimum | Violations |
+| **2** | Discovery, configuration or command error, or required diagnostics or coverage unavailable after a pass | Configuration, source, rule or command error |
+| **5** | Discovery finished without errors but collected no cases | Unused |
 
-[Select tests](../02-features/01-select-tests.md) · [Read and replay failures](../02-features/05-read-failures.md) · [Enforce coverage minimums](../02-features/09-coverage-thresholds.md) · [Lint Python source](../02-features/10-lint-python-source.md)
+- **0 vs 5** — Skipping all known cases succeeds. A valid pattern that matches
+  nothing exits 5. A missing target exits 2.
+- **Multiple problems** — Discovery errors take precedence over failures.
+  A diagnostics write error or an unevaluable minimum preserves an existing
+  nonzero test result.
+- **Assertions** — Tests and lint reject optimized Python (`-O`) with code 2.
+- **Reports** — Help and valid `engtest coverage` requests exit 0, even
+  when coverage is unavailable.
+
+[Select tests](../02-features/01-select-tests.md) ·
+[Read and replay failures](../02-features/05-read-failures.md) ·
+[Coverage minimums](../02-features/09-coverage-thresholds.md) ·
+[Lint Python source](../02-features/10-lint-python-source.md)

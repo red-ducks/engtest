@@ -4,46 +4,45 @@ aliases:
   - ../select-tests.html
 ---
 
-These examples use the project root as the working directory. A Target can
-be a directory, a Test File, or a Test File with a `::` function pattern
-and optional row label.
+Run from the project root. Choose **one target** or `--all`.
 
-```sh
-uv run engtest
-uv run engtest --all
-uv run engtest tests/unit
-uv run engtest test_math.py
-uv run engtest test_math.py::test_addition
-uv run engtest 'test_math.py::test_add*'
-uv run engtest 'test_math.py::test_addition[0]'
-```
+| Run | Command |
+| --- | --- |
+| Affected cases when possible | `uv run engtest` |
+| Entire suite | `uv run engtest --all` |
+| Directory and its subdirectories | `uv run engtest tests/unit` |
+| [Quickstart](../01-quickstart.md) file | `uv run engtest test_math.py` |
+| One function | `uv run engtest test_math.py::test_addition` |
+| Functions starting with `test_add` | `uv run engtest 'test_math.py::test_add*'` |
+| First [parameter row](03-parameterize-tests.md) of `test_add` | `uv run engtest 'test_math.py::test_add[0]'` |
 
-With no Target, engtest discovers tests in the working directory. At the Git
-worktree root, it compares tracked and non-ignored untracked files with the
-last successful full run. This includes committed, staged, and unstaged edits,
-deleted files, and both sides of a rename. A full run can record local edits.
+Quote patterns and brackets. Function names are case-sensitive. `*` matches
+zero or more characters. Omit `[label]` for all rows. A label must match exactly.
 
-Engtest runs Test Cases that reached changed source files, cases from edited
-Test Files, and new cases or cases with uncertain evidence. The report gives
-the selection count, and the run manifest records the reason for each included
-Test ID. Zero affected cases is a successful result.
+## What gets skipped?
 
-Engtest runs the full suite when history is unavailable or the change could
-affect the suite broadly. Examples include configuration and data edits, new
-modules with import-time setup, and changes to code executed during Discovery.
-Configured coverage minimums also require a full run.
-Use `--all` to run the whole suite deliberately. A Target always runs the cases
-it matches.
+Directory searches skip nested hidden directories, virtual environments,
+`__pycache__`, `testdata` and directory symlinks. Target a skipped directory
+directly to search it.
 
-Directory searches find `test_*.py` files recursively and skip nested hidden
-directories, virtual environments, `__pycache__`, `testdata` directories,
-and directory symlinks. You can select a skipped directory explicitly.
+## When does automatic selection run fewer tests?
 
-In a function pattern, `*` matches zero or more characters. Matching is
-case-sensitive. Quote Targets containing `*` so your shell passes them through.
-For a matching parameterized function, Engtest runs every valid row by
-default. Append `[label]` to select an exact row. Quote targets containing
-brackets as well.
+At the Git worktree root, Engtest discovers the suite and compares files
+with a [full run baseline](../../GLOSSARY.md). It includes cases that previously ran
+code in a changed file, even in a different function. Cases in edited test
+files and new or uncertain cases also run.
+**Zero affected cases is success.** See `selection` in
+[run.json](06-run-diagnostics.md) for reasons.
 
-[Run tests in parallel](02-parallel-execution.md) ·
-[Run a test with several inputs](03-parameterize-tests.md)
+The comparison covers committed, staged and unstaged changes, deletions,
+renames and non-ignored untracked files. It skips untracked root `.engtest/`,
+`__pycache__` and `*.pyc` files.
+
+A passing full suite with complete observations and stable files and
+environment can refresh `.engtest/selection-baseline.json`.
+
+Expect a full run without a usable baseline, outside the Git root, with
+coverage minimums, or after changes to the environment, configuration,
+data or import-time code.
+
+[Run tests in parallel](02-parallel-execution.md)
