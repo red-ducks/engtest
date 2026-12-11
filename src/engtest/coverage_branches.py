@@ -25,9 +25,7 @@ _REPORT_ERRORS = (
 )
 
 
-def analyze_branches(
-    sources: dict[str, bytes], files: dict[str, FileCoverage]
-) -> str | None:
+def analyze_branches(sources: dict[str, bytes], files: dict[str, FileCoverage]) -> str | None:
     """
     Report against exactly the source bytes identified by the export digests.
     """
@@ -38,9 +36,7 @@ def analyze_branches(
         return f"Branch analysis unavailable: {exc}"
 
 
-def _analyze(
-    directory: pathlib.Path, sources: dict[str, bytes], files: dict[str, FileCoverage]
-) -> str | None:
+def _analyze(directory: pathlib.Path, sources: dict[str, bytes], files: dict[str, FileCoverage]) -> str | None:
     # This Coverage instance only analyzes source snapshots. It never traces code.
     analysis = Coverage(data_file=None, config_file=False, branch=True)
     # Ignore user pragmas that suppress missed exits, retaining Coverage.py's
@@ -62,9 +58,7 @@ def _analyze(
 
     report_path = directory / "report.json"
     reason = _record_possible_branches(analysis, report_path, paths, files)
-    attribution_error = _record_observed_branches(
-        analysis, report_path, paths, paths_by_owner, files
-    )
+    attribution_error = _record_observed_branches(analysis, report_path, paths, paths_by_owner, files)
     return reason or attribution_error
 
 
@@ -80,10 +74,7 @@ def _record_possible_branches(
         try:
             record = static[pathlib.Path(path).name]
             branches = _arcs(record["missing_branches"])
-            if (
-                record["executed_branches"]
-                or len(branches) != record["summary"]["num_branches"]
-            ):
+            if record["executed_branches"] or len(branches) != record["summary"]["num_branches"]:
                 raise ValueError("incomplete possible branch list")
             files[name]["possible_branches"] = branches
         except (KeyError, TypeError, ValueError) as exc:
@@ -110,9 +101,7 @@ def _record_observed_branches(
         if not branch_files:
             continue
         try:
-            observed = _report(
-                analysis, report_path, branch_files, r"\A" + re.escape(owner) + r"\Z"
-            )
+            observed = _report(analysis, report_path, branch_files, r"\A" + re.escape(owner) + r"\Z")
         except _REPORT_ERRORS as exc:
             reason = reason or f"Branch attribution unavailable for {owner}: {exc}"
             continue
@@ -124,10 +113,7 @@ def _record_observed_branches(
                 taken = set(_arcs(record["executed_branches"]))
                 missing = set(_arcs(record["missing_branches"]))
                 possible = set(file["possible_branches"] or ())
-                if (
-                    record["summary"]["num_branches"] != len(possible)
-                    or not possible <= taken | missing
-                ):
+                if record["summary"]["num_branches"] != len(possible) or not possible <= taken | missing:
                     raise ValueError("incomplete observed branch list")
                 # Coverage.py can report taken arcs into excluded suites.
                 file["observed_branches"][owner] = sorted(taken & possible)
@@ -136,14 +122,10 @@ def _record_observed_branches(
     return reason
 
 
-def _report(
-    analysis: Coverage, outfile: pathlib.Path, paths: list[str], context: str
-) -> dict:
+def _report(analysis: Coverage, outfile: pathlib.Path, paths: list[str], context: str) -> dict:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", CoverageWarning)
-        analysis.json_report(
-            morfs=paths, outfile=str(outfile), contexts=[context], ignore_errors=True
-        )
+        analysis.json_report(morfs=paths, outfile=str(outfile), contexts=[context], ignore_errors=True)
     report = json.loads(outfile.read_text(encoding="utf-8"))
     if report["meta"]["format"] != 3 or report["meta"]["branch_coverage"] is not True:
         raise ValueError("incompatible Coverage.py JSON branch report")

@@ -1,0 +1,25 @@
+if (
+    enabled
+):
+    pass
+elif fallback:
+    use(
+        fallback,
+    )
+elif (extra
+      ):
+    pass
+
+class Sample:
+    def method(self):
+        if enabled \
+           and extra:
+            pass
+        if fallback: use(
+            fallback,
+        )
+        choice = (
+            extra
+            if enabled
+            else fallback
+        )

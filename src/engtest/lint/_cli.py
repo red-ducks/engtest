@@ -18,7 +18,7 @@ from libcst import ParserSyntaxError
 
 from engtest.capture import capture_output
 from engtest.configuration import read_engtest_settings
-from engtest.lint import Rule, Violation, _check_rules, _is_rule
+from engtest.lint import LintRule, Violation, _check_rules, _is_rule
 from engtest.module_loading import load_module_from_path, prepend_import_path
 from engtest.reporting import assertion_lines, source_location
 
@@ -42,9 +42,7 @@ def run_lint(argv: list[str]) -> int:
             raise TypeError("tool.engtest.lint must be a TOML table")
         if unknown := settings.keys() - {"rules", "paths", "exclude"}:
             raise ValueError(f"unknown setting tool.engtest.lint.{min(unknown)}")
-        references = (
-            _strings("rules", settings["rules"]) if "rules" in settings else None
-        )
+        references = _strings("rules", settings["rules"]) if "rules" in settings else None
         if references == []:
             raise ValueError("configure at least one rule in tool.engtest.lint.rules")
         paths = _strings("paths", settings.get("paths", ["."]))
@@ -72,9 +70,7 @@ def run_lint(argv: list[str]) -> int:
     return 2 if errors else int(bool(violations))
 
 
-def _check_file(
-    root: Path, file: Path, rules: list[Rule], errors: list[str]
-) -> list[Violation]:
+def _check_file(root: Path, file: Path, rules: list[LintRule], errors: list[str]) -> list[Violation]:
     label = source_location(root, str(file), None)
     try:
         content = file.read_bytes()
@@ -89,16 +85,12 @@ def _check_file(
 
 
 def _strings(name: str, value: object) -> list[str]:
-    if isinstance(value, list) and all(
-        isinstance(item, str) and item for item in value
-    ):
+    if isinstance(value, list) and all(isinstance(item, str) and item for item in value):
         return value
     raise TypeError(f"tool.engtest.lint.{name} must be an array of non-empty strings")
 
 
-def _load_rules(
-    root: Path, references: list[str] | None, errors: list[str]
-) -> list[Rule]:
+def _load_rules(root: Path, references: list[str] | None, errors: list[str]) -> list[LintRule]:
     if references is None:
         return _discover_rules(root, errors)
 
@@ -117,7 +109,7 @@ def _load_rules(
     return rules
 
 
-def _discover_rules(root: Path, errors: list[str]) -> list[Rule]:
+def _discover_rules(root: Path, errors: list[str]) -> list[LintRule]:
     rule_file = "lint/rules.py"
     path = root / rule_file
     try:
@@ -126,9 +118,7 @@ def _discover_rules(root: Path, errors: list[str]) -> list[Rule]:
             rules = dict.fromkeys(
                 value
                 for value in vars(module).values()
-                if inspect.isfunction(value)
-                and value.__module__ == module.__name__
-                and _is_rule(value)
+                if inspect.isfunction(value) and value.__module__ == module.__name__ and _is_rule(value)
             )
             if rules:
                 return sorted(rules, key=lambda function: function.__name__)
@@ -136,15 +126,11 @@ def _discover_rules(root: Path, errors: list[str]) -> list[Rule]:
         errors.append(f"{rule_file}: {type(exc).__name__}: {exc}")
         return []
 
-    errors.append(
-        f"no lint rules found in {rule_file}. Add a rule or configure tool.engtest.lint.rules"
-    )
+    errors.append(f"no lint rules found in {rule_file}. Add a rule or configure tool.engtest.lint.rules")
     return []
 
 
-def _source_files(
-    target: Path, excluded: tuple[Path, ...], errors: list[str]
-) -> Iterator[Path]:
+def _source_files(target: Path, excluded: tuple[Path, ...], errors: list[str]) -> Iterator[Path]:
     target = Path(os.path.abspath(target))
     if _excluded(target, excluded):
         return
@@ -155,9 +141,7 @@ def _source_files(
         errors.append(f"{target}: expected a Python file or directory")
         return
 
-    for dirname, subdirs, files in os.walk(
-        target, onerror=lambda exc: errors.append(str(exc))
-    ):
+    for dirname, subdirs, files in os.walk(target, onerror=lambda exc: errors.append(str(exc))):
         directory = Path(dirname)
         if directory != target and "pyvenv.cfg" in files:
             subdirs.clear()
@@ -165,17 +149,11 @@ def _source_files(
         subdirs[:] = [
             name
             for name in subdirs
-            if not name.startswith(".")
-            and name != "__pycache__"
-            and not _excluded(directory / name, excluded)
+            if not name.startswith(".") and name != "__pycache__" and not _excluded(directory / name, excluded)
         ]
         for name in files:
             file = directory / name
-            if (
-                file.suffix == ".py"
-                and not _excluded(file, excluded)
-                and file.is_file()
-            ):
+            if file.suffix == ".py" and not _excluded(file, excluded) and file.is_file():
                 yield file
 
 
@@ -185,9 +163,8 @@ def _excluded(path: Path, excluded: tuple[Path, ...]) -> bool:
 
 def _report(violations: list[Violation], errors: list[str], file_count: int) -> None:
     for item in violations:
-        print(
-            f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column} ({item.function})"
-        )
+        label = f" ({item.function})" if item.function else ""
+        print(f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column}{label}")
         if item.assertion is not None:
             print("\n".join(assertion_lines(item.assertion, item.message)))
         elif item.message:

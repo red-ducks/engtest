@@ -62,9 +62,7 @@ def test_function_selection_reports_only_the_selected_failure() -> None:
 
 @param("*", ["test_math.py::test_addition", "test_math.py::test_success"])
 @param("*add*tion", ["test_math.py::test_addition"])
-def test_function_pattern_supports_leading_and_multiple_wildcards(
-    pattern: str, expected: list[str]
-) -> None:
+def test_function_pattern_supports_leading_and_multiple_wildcards(pattern: str, expected: list[str]) -> None:
     """
     A pattern can match the whole file or constrain parts of a name.
     """

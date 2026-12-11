@@ -24,9 +24,7 @@ from engtest.worker_coverage import WorkerShards
 _collector: CoverageCollector | None = None
 
 
-def _start_worker_coverage(
-    root: pathlib.Path, target: str | None, cache_prefix: str | None
-) -> None:
+def _start_worker_coverage(root: pathlib.Path, target: str | None, cache_prefix: str | None) -> None:
     global _collector
     sys.pycache_prefix = cache_prefix
     _collector = CoverageCollector(root, target)
@@ -68,27 +66,19 @@ def run_parallel(
     pool = ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
-        initializer=functools.partial(
-            _start_worker_coverage, root, target, sys.pycache_prefix
-        )
+        initializer=functools.partial(_start_worker_coverage, root, target, sys.pycache_prefix)
         if coverage is not None
         else None,
     )
     try:
-        results, errors, worker_error = _collect_worker_results(
-            pool, root, discovery.target, ordered, shards
-        )
+        results, errors, worker_error = _collect_worker_results(pool, root, discovery.target, ordered, shards)
     finally:
         pool.shutdown(cancel_futures=True)
 
     if worker_error is not None:
-        errors.append(
-            DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}")
-        )
+        errors.append(DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}"))
     if coverage is not None and [r.id for r in results] != [t.id for t in ordered]:
-        coverage.partial_reason = (
-            coverage.partial_reason or "Missing or mismatched worker Test Results"
-        )
+        coverage.partial_reason = coverage.partial_reason or "Missing or mismatched worker Test Results"
     return ExecutionResult(results, errors)
 
 

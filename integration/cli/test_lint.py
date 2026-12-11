@@ -49,9 +49,7 @@ def test_lint_explicit_rules_select_and_order_rules_for_a_target() -> None:
     root = discovery_project()
     shutil.copyfile(root / "src/subject.py", root / "outside.py")
     with (root / "pyproject.toml").open("a", encoding="utf-8") as config:
-        config.write(
-            'rules = ["lint.rules:z_allowed_name", "lint.helpers:from_elsewhere"]\n'
-        )
+        config.write('rules = ["lint.rules:z_allowed_name", "lint.helpers:from_elsewhere"]\n')
 
     result = run_engtest(root, "lint", "--json", "outside.py")
 
@@ -101,6 +99,36 @@ def test_lint_reports_unavailable_default_rules(layout: str, message: str) -> No
     assert message in report["errors"][0]
 
 
+def test_lint_rejects_split_if_headers() -> None:
+    """
+    Report the keyword for split headers and allow multiline bodies.
+    """
+    root = data.tempdir()
+    test_dir = Path(__file__).resolve().parent
+    fixture = test_dir / "data/if-headers/subject.py.txt"
+    repo = test_dir.parents[1]
+    shutil.copyfile(repo / "pyproject.toml", root / "pyproject.toml")
+    for name in ("lint", "src", "tests", "integration/cli/data"):
+        (root / name).mkdir(parents=True)
+    for name in ("__init__.py", "rules.py"):
+        shutil.copyfile(repo / "lint" / name, root / "lint" / name)
+    shutil.copyfile(fixture, root / "src/subject.py")
+    shutil.copyfile(fixture, root / "integration/cli/data/excluded.py")
+
+    result = run_engtest(root, "lint", "--json")
+
+    assert result.returncode == 1, result.stderr
+    report = json.loads(result.stdout)
+    assert report["errors"] == []
+    assert {entry["path"] for entry in report["violations"]} == {"src/subject.py"}
+    findings = [(entry["rule_name"], entry["line"], entry["column"]) for entry in report["violations"]]
+    assert findings == [
+        ("single_line_if_header", 1, 1),
+        ("single_line_if_header", 9, 1),
+        ("single_line_if_header", 15, 9),
+    ]
+
+
 def test_lint_reports_all_source_violations() -> None:
     """
     Report both violating files without importing them or walking exclusions.
@@ -145,9 +173,7 @@ def test_lint_reports_errors_alongside_violations() -> None:
     report = json.loads(result.stdout)
     assert len(report["errors"]) == 2
     assert report["errors"][0].startswith("src/invalid.py:2:")
-    assert (
-        report["errors"][1] == "src/rule_error.py:5:1: one_line (abort): SystemExit: 0"
-    )
+    assert report["errors"][1] == "src/rule_error.py:5:1: one_line (abort): SystemExit: 0"
     assert [item["function"] for item in report["violations"]] == [
         "before",
         "after",

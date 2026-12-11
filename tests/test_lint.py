@@ -86,9 +86,7 @@ WITH_PHASE_COMMENTS = (
 
 
 @param(VALID, None)
-@param(
-    "def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", None
-)
+@param("def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", None)
 @param(
     "def test_direct(value):\n    assert(value > 0)\n    assert value < 10\n",
     None,
@@ -113,9 +111,7 @@ WITH_PHASE_COMMENTS = (
     VALID.replace("assert result == 15", "print(result)"),
     "assert blocks[-1].contains_assertion",
 )
-@param(
-    VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)"
-)
+@param(VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)")
 @param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), None)
 @param(WITH_MULTILINE_EXPRESSION, None)
 @param(WITH_CONDITIONAL_ASSERTION, None)
@@ -200,9 +196,7 @@ class Example:
 
     violations = check(require_short_function, source, path="scopes.py")
 
-    assert [
-        (item.function, item.path, item.line, item.column) for item in violations
-    ] == [
+    assert [(item.function, item.path, item.line, item.column) for item in violations] == [
         ("method", "scopes.py", 2, 5),
         ("nested", "scopes.py", 3, 9),
     ]

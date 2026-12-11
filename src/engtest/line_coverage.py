@@ -137,9 +137,7 @@ class CoverageCollector:
             result.unavailable = str(exc)
         return result
 
-    def _files(
-        self, data: CoverageData, result: RunCoverage
-    ) -> dict[str, FileCoverage]:
+    def _files(self, data: CoverageData, result: RunCoverage) -> dict[str, FileCoverage]:
         files: dict[str, FileCoverage] = {}
         sources: dict[str, bytes] = {}
         has_arcs = data.has_arcs()
@@ -181,9 +179,7 @@ class CoverageCollector:
         return files
 
 
-def _observed_arcs(
-    data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]
-) -> dict[str, list[Arc]]:
+def _observed_arcs(data: CoverageData, filename: str, owners_by_line: dict[int, list[str]]) -> dict[str, list[Arc]]:
     owners = {owner for names in owners_by_line.values() for owner in names}
     # A frame can exit without a line event. Those arcs have no positive
     # endpoint to associate with an owner through contexts_by_lineno.

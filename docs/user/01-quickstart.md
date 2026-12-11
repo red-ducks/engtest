@@ -28,4 +28,6 @@ PASS: 1 test passed in 0.00s
 Test functions must be defined in the test file, start with `test_`, and be
 synchronous and non-generator functions. Run Python with assertions enabled.
 
-[Select tests](02-features/01-select-tests.md) · [Test concepts](03-concepts/01-test-concepts.md)
+[Write Engtest tests](02-features/00-write-tests.md) ·
+[Select tests](02-features/01-select-tests.md) ·
+[Test concepts](03-concepts/01-test-concepts.md)

@@ -67,9 +67,7 @@ def load_test_module(path: pathlib.Path) -> types.ModuleType:
     return module
 
 
-def load_module_from_path(
-    path: pathlib.Path, *, name: str | None = None
-) -> types.ModuleType:
+def load_module_from_path(path: pathlib.Path, *, name: str | None = None) -> types.ModuleType:
     """
     Load a file directly with the given name or a path-derived standalone name.
     """
