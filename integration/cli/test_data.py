@@ -159,31 +159,30 @@ def test_valid():
     assert reason in message
 
 
-def test_duplicate_labels_are_reported_without_running_ambiguous_cases() -> None:
+@param(None, ["unique.json"], 1)
+@param("repeated.json", [], 1)
+@param("unique.json", ["unique.json"], 0)
+def test_duplicate_labels_are_reported_without_running_ambiguous_cases(
+    target: str | None, labels: list[str], error_count: int
+) -> None:
     """
-    Report colliding row labels once while still running the uniquely named row.
+    Report one error for an ambiguous label when selected, and run unique rows.
     """
     root = data.tempdir()
-    write(
-        root,
-        "test_data.py",
-        """from engtest import data, param
-
-@param(data.files("left/*.json"))
-@param(data.files("right/*.json"))
-def test_parse(path):
-    assert path.name == "unique.json"
-""",
-    )
+    fixture = Path(__file__).parent / "data" / "duplicate_rows.py.txt"
+    shutil.copyfile(fixture, root / "test_data.py")
     write(root, "testdata/left/repeated.json", "1")
     write(root, "testdata/right/repeated.json", "2")
     write(root, "testdata/right/unique.json", "3")
+    write(root, "testdata/third/repeated.json", "4")
+    test_id = "test_data.py::test_parse"
+    args = [] if target is None else [f"{test_id}[{target}]"]
 
-    result = run_engtest(root)
+    result = run_engtest(root, *args)
 
-    assert result.returncode == 2, result.stderr + result.stdout
-    assert executed_ids(root) == ["test_data.py::test_parse[unique.json]"]
-    assert "test_parse[repeated.json]: Duplicate parameter row label" in result.stderr
+    assert result.returncode == (2 if error_count else 0), result.stderr + result.stdout
+    assert executed_ids(root) == [f"{test_id}[{label}]" for label in labels]
+    assert result.stderr.count("test_parse[repeated.json]: Duplicate parameter row label") == error_count
 
 
 @param("json", '{"broken": }')
