@@ -2,30 +2,30 @@
 title: Run tests in parallel
 ---
 
-By default, Engtest chooses a worker count based on the available CPUs and
-the number of selected Test Cases. When it uses multiple workers, each
-worker imports the test files it needs. Module globals are local to each
-process.
+Engtest defaults to automatic worker selection. Use `-n` or `--workers`
+to override it for one run.
 
-```sh
-uv run engtest -n 0
-uv run engtest -n 4 tests/unit
-```
+| Command | Execution |
+| --- | --- |
+| `uv run engtest -n 0` | Serial, in the original process |
+| `uv run engtest -n 4 tests/unit` | Up to four workers for this directory |
+| `uv run engtest -n auto` | Choose based on available CPUs and selected cases |
 
-Use `-n 0` to run one Test Case at a time in the original process. Use
-`-n 4` to request up to four worker processes for the selected tests.
+Engtest caps workers at the number of selected cases and at 61 on Windows.
+Zero or one runs in the original process. With multiple workers, each
+process imports the test files it needs and has its own module globals.
 
-To run serially by default, add the worker setting to the `pyproject.toml`
-in the working directory.
+## Set a project default
+
+In the working directory's `pyproject.toml`, add `workers` to the existing
+table or create it.
 
 ```toml
 [tool.engtest]
 workers = 0
 ```
 
-If `[tool.engtest]` already exists, add `workers` to that table.
-`-n` (also `--workers`) overrides the project setting. Use `-n auto` to
-restore automatic worker selection for a run. When the resolved count is one
-or zero, tests run in the original process.
+Use `"auto"` or a nonnegative integer. Changing this setting can trigger
+a [full run](01-select-tests.md).
 
 [Configure test order](07-configure-test-order.md)

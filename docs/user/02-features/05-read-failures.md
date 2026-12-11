@@ -4,36 +4,43 @@ aliases:
   - ../read-failures.html
 ---
 
-For test failures and Discovery Errors, the report starts with counts and
-replay instructions. Each failed Test Case has its own block.
+Start with **Location** and **Assertion**. Copy **Replay** to repeat the run,
+or use the test ID after **FAIL** to isolate one case.
 
 ```text
-FAIL: 127 passed, 1 failed in 1.32s
+FAIL: 0 passed, 1 failed in 0.03s
 Seed: 48291
-Replay: engtest --seed 48291
-FAIL tests/test_cart.py::test_apply_discount
-  Location: tests/test_cart.py:42
+Replay: engtest --seed 48291 -- test_cart.py
+FAIL test_cart.py::test_apply_discount
+  Location: test_cart.py:3
   Assertion: assert total == 90
   Expected: 90
   Actual: 100
-  Trace: .engtest/runs/run-abc123/f001.json
+  Trace: .engtest/runs/run-t58hreus/f001.json
 ```
 
-With uv, run `uv run engtest --seed 48291` for this example. Keep the original
-selection, working directory, Python version, and set of Test IDs to reproduce
-the order in the report. That order also determines dispatch in a parallel run,
-but worker timing can vary. To replay with a fixed execution order, use the
-same Seed with `-n 0`. In `Replay argv`, the first item is the command. Pass
-each remaining item as a separate argument.
+| Goal | Command for this example |
+| --- | --- |
+| Replay the file | `uv run engtest --seed 48291 -- test_cart.py` |
+| Run just the failure | `uv run engtest test_cart.py::test_apply_discount` |
 
-To replay an automatic selection, keep the same checkout contents and
-Full Run Baseline. To replay an individual failure, pass its Test ID as a
-Target.
+For `Replay argv`, use the first item as the command and pass each remaining
+item as a separate argument.
 
-For simple equality assertions, engtest shows operands when it can recover
-them from source literals or bound names. When both values are dictionaries,
-lists, or sets of the same built-in type, the report can also show a Structural
-Diff.
+## Reproduce the order
+
+Keep the working directory, Python version, test IDs and seed unchanged.
+For automatic selection, keep the checkout, baseline, environment and
+worker setting too. Switching to `-n 0` can trigger a full run.
+
+The seed fixes dispatch and report order. Worker timing varies. Use
+`-n 0` with a fixed target or `--all` to investigate serial execution.
+
+## Read a collection diff
+
+Engtest can recover equality operands from literals and bound names.
+For two dictionaries, lists or sets of the same built-in type, look for
+changes by key, index or member.
 
 ```text
   Diff:
@@ -43,12 +50,11 @@ Diff.
     ['currency']: missing key with expected value 'GBP'
 ```
 
-Paths follow dictionary keys and list indices. List diffs align matching items
-across insertions and deletions. A missing item uses its expected index. Extra
-items and replacements use their actual indices. A large diff is abbreviated in
-the console, and its entries are available in the JSON failure trace.
+List diffs align matching items. Missing items use expected indices.
+Extras and replacements use actual indices. The console shows up to ten
+entries. Open **Trace** for the rest.
 
-A failure in a helper can also show where the test called it. Discovery Errors
-appear on stderr, and collected Test Cases still run.
+**Called from** points back to a helper's caller. Discovery errors go to
+stderr. Valid cases still run.
 
 [Inspect run diagnostics](06-run-diagnostics.md) · [Check exit codes](../04-reference/01-exit-codes.md)

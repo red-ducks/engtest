@@ -4,21 +4,24 @@ aliases:
   - ../configure-test-order.html
 ---
 
-engtest shuffles Test Cases by default. To dispatch and report them in
-ascending Test ID order, add this to `pyproject.toml` in the directory where
-you run engtest.
+Engtest shuffles cases by default. Use `uv run engtest --seed 42` to
+repeat the dispatch and report order for the same test IDs and Python version.
+
+## Run in ascending test ID order
+
+In the working directory's `pyproject.toml`, add `random_order` to the
+existing table or create it.
 
 ```toml
 [tool.engtest]
 random_order = false
 ```
 
-If `[tool.engtest]` already exists, add `random_order` to that table. Set it
-to `true` or remove the key to restore the default. The working directory's
-configuration also applies when you pass a Target in another directory.
+- Use `uv run engtest --all -n 0` with this setting to execute the full suite
+  in sorted order. Parallel workers can finish out of order.
+- An explicit `--seed` overrides the setting and shuffles for that run.
+- Set `random_order = true` or remove the key to restore the default.
 
-An explicit `--seed` shuffles Test Cases for that run. To replay a sorted
-run, use the original working directory and keep `random_order = false`.
-Use `-n 0` to execute each case in order in a single process.
+The same configuration applies to targets outside the working directory.
 
 [Read and replay failures](05-read-failures.md)
