@@ -51,10 +51,7 @@ def test_line_and_branch_minimums(workers: str, line: str, branch: str, code: in
     result = run_engtest(root, "-n", workers)
 
     assert result.returncode == code, result.stderr + result.stdout
-    if message:
-        assert result.stderr.startswith(f"ERROR {message}"), result.stderr
-    else:
-        assert not result.stderr
+    assert result.stderr.startswith(f"ERROR {message}") if message else not result.stderr, result.stderr
     run = read_run(root)
     assert run["coverage"]["status"] == "complete"
     assert run["coverage"]["workers"] == int(workers)

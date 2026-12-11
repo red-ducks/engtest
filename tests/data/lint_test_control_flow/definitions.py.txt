@@ -1,0 +1,64 @@
+def test_try():
+    try:
+        work()
+    except ValueError:
+        recover()
+
+
+def test_finally():
+    try:
+        work()
+    finally:
+        cleanup()
+
+
+def test_except_star():
+    try:
+        work()
+    except* ValueError:
+        recover()
+
+
+def test_nested_else():
+    for item in items:
+        if item:
+            work()
+        else:
+            recover()
+
+
+def test_loop_else():
+    for item in items:
+        work(item)
+    else:
+        cleanup()
+
+
+def helper():
+    try:
+        work()
+    except ValueError:
+        recover()
+
+
+def test_allowed_constructs():
+    """A try or else clause in a string is permitted."""
+    # A literal else: in a comment is also permitted.
+    label = "try:" if ready else "else:"
+    if ready:
+        work(label)
+    elif retry:
+        recover()
+
+    def test_nested_helper():
+        try:
+            work()
+        finally:
+            cleanup()
+
+    class Helper:
+        def test_method(self):
+            if ready:
+                work()
+            else:
+                recover()
