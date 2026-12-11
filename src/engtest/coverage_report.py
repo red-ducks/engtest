@@ -53,6 +53,9 @@ def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) 
 def _saved_coverage(
     root: pathlib.Path,
 ) -> tuple[str, dict[str, list[SavedFileCoverage]]] | None:
+    """
+    Load observations from the latest published run and describe its scope.
+    """
     manifest = _latest_manifest(root / ".engtest" / "runs")
     if manifest is None:
         return None
@@ -90,6 +93,9 @@ def _coverage_table(
     files: dict[str, list[SavedFileCoverage]],
     encoding: str,
 ) -> Table:
+    """
+    Summarize coverage without combining observations from different source revisions.
+    """
     table = Table(title=title, box=box.ROUNDED, header_style="bold cyan")
     table.add_column("File", overflow="fold")
     table.add_column("Line", justify="right", no_wrap=True)
@@ -117,6 +123,9 @@ def _source_report(
     files: dict[str, list[SavedFileCoverage]],
     encoding: str,
 ) -> Group | Text:
+    """
+    Render annotated source if the current bytes match the saved observations.
+    """
     try:
         source = (root / path).resolve()
     except (OSError, RuntimeError):
@@ -129,17 +138,9 @@ def _source_report(
     if observations is None:
         return Text(f"No saved coverage for {label}")
 
-    digest = observations[0]["sha256_at_export"]
-    try:
-        if not source.is_file():
-            return Text(f"Source unavailable: {label}")
-        content = source.read_bytes()
-    except OSError:
-        return Text(f"Source unavailable: {label}")
-    if hashlib.sha256(content).hexdigest() != digest or any(
-        file["sha256_at_export"] != digest for file in observations
-    ):
-        return Text(f"Source differs from the saved run: {label}")
+    content = _read_report_source(source, label, observations)
+    if isinstance(content, Text):
+        return content
 
     try:
         source_encoding, _ = tokenize.detect_encoding(BytesIO(content).readline)
@@ -161,6 +162,26 @@ def _source_report(
     )
 
 
+def _read_report_source(
+    source: pathlib.Path, label: str, observations: list[SavedFileCoverage]
+) -> bytes | Text:
+    """
+    Return source bytes matching every saved digest, or a display error.
+    """
+    digest = observations[0]["sha256_at_export"]
+    try:
+        if not source.is_file():
+            return Text(f"Source unavailable: {label}")
+        content = source.read_bytes()
+    except OSError:
+        return Text(f"Source unavailable: {label}")
+    if hashlib.sha256(content).hexdigest() != digest or any(
+        file["sha256_at_export"] != digest for file in observations
+    ):
+        return Text(f"Source differs from the saved run: {label}")
+    return content
+
+
 def _source_listing(
     title: Text,
     code: str,
@@ -168,6 +189,9 @@ def _source_listing(
     missing: set[int],
     exits: tuple[set[Arc], set[Arc]] | None,
 ) -> Group:
+    """
+    Annotate highlighted source with executed and missed lines and branch exits.
+    """
     annotations: dict[int, list[Text]] = defaultdict(list)
     if exits is not None:
         possible, observed = exits
@@ -204,10 +228,16 @@ def _source_listing(
 
 
 def _terminal_text(value: str, encoding: str) -> str:
+    """
+    Preserve printable terminal output by escaping unencodable characters.
+    """
     return value.encode(encoding, errors="backslashreplace").decode(encoding)
 
 
 def _latest_manifest(runs: pathlib.Path) -> pathlib.Path | None:
+    """
+    Select the newest regular run manifest by modification time.
+    """
     candidates = []
     for path in runs.glob("run-*/run.json"):
         try:
@@ -227,6 +257,9 @@ def _line_percentage(
     digest: str,
     files: list[SavedFileCoverage],
 ) -> Text:
+    """
+    Measure line coverage from a verified copy of the source on disk.
+    """
     try:
         if not source.is_file():
             return _percentage(0, 0)
@@ -245,6 +278,9 @@ def _analyze_lines(
     content: bytes,
     files: list[SavedFileCoverage],
 ) -> tuple[set[int], set[int]]:
+    """
+    Analyze a source snapshot with line observations from all its workers.
+    """
     snapshot.write_bytes(content)
     lines = {
         line for file in files for hits in file["contexts"].values() for line in hits
@@ -255,6 +291,9 @@ def _analyze_lines(
 
 
 def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
+    """
+    Measure covered branch exits across the supplied observations.
+    """
     exits = _branch_exits(files)
     if exits is None:
         return _percentage(0, 0)
@@ -263,6 +302,9 @@ def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
 
 
 def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] | None:
+    """
+    Combine possible and observed exits when the shards agree on attribution.
+    """
     branches = files[0].get("possible_branches")
     if branches is None or any(
         file.get("possible_branches") != branches for file in files
@@ -283,6 +325,9 @@ def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] |
 
 
 def _has_branch_attribution(file: SavedFileCoverage) -> bool:
+    """
+    Verify that raw and normalized arcs account for every observed context.
+    """
     raw = file.get("observed_arcs", {})
     attributed = file.get("observed_branches", {})
     return file["contexts"].keys() <= raw.keys() == attributed.keys() and all(
@@ -291,6 +336,9 @@ def _has_branch_attribution(file: SavedFileCoverage) -> bool:
 
 
 def _percentage(covered: int, total: int) -> Text:
+    """
+    Format a coverage ratio with a dash when there are no opportunities.
+    """
     if not total:
         return Text("-", style="dim")
     value = 100 * covered / total

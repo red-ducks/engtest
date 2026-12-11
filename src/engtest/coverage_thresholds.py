@@ -31,6 +31,9 @@ def source_digests(root: pathlib.Path, source: pathlib.Path) -> dict[str, str]:
         raise ValueError(f"expected a regular production directory: {source}")
 
     def walk_error(error: OSError) -> None:
+        """
+        Abort the walk so a directory read failure cannot reduce the denominator.
+        """
         raise error
 
     digests = {}
@@ -90,6 +93,9 @@ def _line_counts(
     sources: dict[str, str],
     observations: dict[str, list[FileCoverage]],
 ) -> tuple[int, int]:
+    """
+    Aggregate executable and observed statement counts over production sources.
+    """
     analysis = Coverage(data_file=None, config_file=False)
     paths = {
         str(root / name): {
@@ -114,6 +120,9 @@ def _branch_counts(
     sources: dict[str, str],
     observations: dict[str, list[FileCoverage]],
 ) -> tuple[int, int]:
+    """
+    Count possible and observed exits, including branches in unexecuted sources.
+    """
     unobserved: dict[str, FileCoverage] = {
         name: FileCoverage(
             sha256_at_export=digest,
@@ -153,6 +162,9 @@ def _branch_counts(
 
 
 def _compare(metric: str, covered: int, total: int, minimum: Decimal) -> str:
+    """
+    Compare a coverage fraction to the minimum without rounding the percentage.
+    """
     if not total:
         raise ValueError(f"no measurable {metric.lower()} opportunities")
     if covered == 0:
@@ -170,4 +182,7 @@ def _compare(metric: str, covered: int, total: int, minimum: Decimal) -> str:
 
 
 def _digest(path: pathlib.Path) -> str:
+    """
+    Identify the current contents of a coverage source.
+    """
     return hashlib.sha256(path.read_bytes()).hexdigest()

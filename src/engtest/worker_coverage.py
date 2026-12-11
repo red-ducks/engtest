@@ -17,6 +17,9 @@ from engtest.discovery import TestCase
 
 class WorkerShards:
     def __init__(self, run: RunCoverage):
+        """
+        Track source digests and static branches already established by the run.
+        """
         self.run = run
         self.by_id: dict[str, CoverageShard] = {}
         self.digests = {
@@ -32,6 +35,9 @@ class WorkerShards:
         }
 
     def accept(self, pid: int, test: TestCase | None, part: RunCoverage | None) -> None:
+        """
+        Validate a worker contribution and merge it into that worker's saved shard.
+        """
         worker = f"worker-{pid}"
         try:
             shard = self._validate(worker, test, part)
@@ -76,6 +82,9 @@ class WorkerShards:
     def _validate(
         self, worker: str, test: TestCase | None, part: RunCoverage | None
     ) -> CoverageShard:
+        """
+        Verify shard compatibility and retain valid file records from this worker.
+        """
         if part is None or len(part.shards) != 1 or part.unavailable:
             raise ValueError((part and part.unavailable) or "missing coverage shard")
         shard = part.shards[0]
@@ -114,6 +123,9 @@ class WorkerShards:
     def _validate_observations(
         self, name: str, file: FileCoverage, allowed: set[str], part: RunCoverage
     ) -> FileCoverage:
+        """
+        Check per-file attribution and degrade conflicting branch data to partial.
+        """
         for owner, lines in file["contexts"].items():
             if (
                 owner not in allowed
@@ -154,6 +166,9 @@ class WorkerShards:
 
 
 def _valid_arcs(arcs: object) -> bool:
+    """
+    Recognize a list of arc pairs with nonzero line coordinates.
+    """
     return isinstance(arcs, list) and all(
         isinstance(arc, tuple)
         and len(arc) == 2

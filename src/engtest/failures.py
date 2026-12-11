@@ -38,6 +38,9 @@ class Failure:
 
     @classmethod
     def from_traceback(cls, trace: traceback.TracebackException) -> "Failure":
+        """
+        Capture a serializable failure and choose its explicit or innermost location.
+        """
         filename = getattr(trace, "filename", None)
         location = None
         if filename is not None:
@@ -168,6 +171,9 @@ def _assertion_at(source: str, line: int, column: int | None) -> ast.Assert | No
 
 
 def _operand_value(node: ast.expr, frame: types.FrameType) -> object:
+    """
+    Recover a bound name or literal without evaluating arbitrary operands.
+    """
     if isinstance(node, ast.Name):
         for bindings in (frame.f_locals, frame.f_globals):
             if node.id in bindings:
@@ -202,6 +208,9 @@ def _exception_data(trace: traceback.TracebackException) -> list[dict[str, objec
     records: list[dict[str, object]] = []
 
     def index_of(other: traceback.TracebackException | None) -> int | None:
+        """
+        Assign stable indices to exception links as the trace graph is traversed.
+        """
         if other is None:
             return None
         if id(other) not in indices:

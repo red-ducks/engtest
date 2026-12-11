@@ -97,4 +97,7 @@ def test_snapshot_requires_the_git_working_tree_root() -> None:
 
 
 def _git(root: pathlib.Path, *args: str) -> None:
+    """
+    Run a checked Git command inside the snapshot fixture.
+    """
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)

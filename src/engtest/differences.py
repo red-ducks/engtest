@@ -49,6 +49,9 @@ def collection_differences(actual: object, expected: object) -> tuple[Difference
 def _differences(
     actual: object, expected: object, path: str, ancestors: set[tuple[int, int]]
 ) -> Iterator[Difference]:
+    """
+    Compare compatible collections recursively while avoiding ancestor cycles.
+    """
     pair = (id(actual), id(expected))
     if actual is expected or pair in ancestors:
         return
@@ -78,6 +81,9 @@ def _dict_differences(
     path: str,
     ancestors: set[tuple[int, int]],
 ) -> Iterator[Difference]:
+    """
+    Report changed, extra, and missing dictionary entries at their key paths.
+    """
     for key, value in actual.items():
         key_path = f"{path}[{safe_repr(key)}]"
         if key in expected:
@@ -97,6 +103,9 @@ def _list_differences(
     path: str,
     ancestors: set[tuple[int, int]],
 ) -> Iterator[Difference]:
+    """
+    Pair replacements and report unpaired items in the unmatched list ranges.
+    """
     for actual_indices, expected_indices in unmatched_ranges(actual, expected):
         paired = min(len(actual_indices), len(expected_indices))
         for actual_index, expected_index in zip(actual_indices, expected_indices):
@@ -117,6 +126,9 @@ def _list_differences(
 
 
 def safe_repr(value: object) -> str:
+    """
+    Render a value for diagnostics even when its repr raises.
+    """
     try:
         return repr(value)
     except (Exception, SystemExit):  # noqa: BLE001 - Diagnostics must survive broken repr.
