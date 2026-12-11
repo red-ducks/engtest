@@ -29,5 +29,6 @@ From a uv project, choose the version that matches your guide.
 ## About engtest
 
 On `main`, `uv run engtest` selects affected tests when possible.
-Use `uv run engtest --all` for the full suite and `uv run engtest coverage`
-to inspect the latest run. On 0.1.1, `uv run engtest` runs the suite.
+Use `uv run engtest --all` for the full suite. For the latest run, use
+`uv run engtest times` to list cases from slowest to fastest or
+`uv run engtest coverage` to inspect coverage. On 0.1.1, `uv run engtest` runs the suite.

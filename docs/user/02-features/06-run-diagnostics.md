@@ -4,6 +4,24 @@ aliases:
   - ../run-diagnostics.html
 ---
 
+## Find the slowest tests
+
+Run `uv run engtest times` from the same directory as your last run.
+It lists each case that ran, including failures and individual parameter rows,
+from slowest to fastest.
+
+```text
+1.500 min  test_export.py::test_archive
+2.314 s  test_sync.py::test_fetch
+12.345 ms  test_math.py::test_add[0]
+```
+
+Times switch to seconds at one second and minutes at 60 seconds.
+For the whole suite, run `uv run engtest --all` first. To run tests in
+a directory named `times`, use `uv run engtest ./times`.
+
+## Inspect saved files
+
 Open the report's **Trace** path from the working directory. Each run has
 its own folder under `.engtest/runs/`. Start with `run.json` for the whole run.
 

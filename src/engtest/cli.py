@@ -66,7 +66,25 @@ def main() -> ExitCode:
     if sys.argv[1:2] == ["coverage"]:
         return _coverage_command(sys.argv[2:])
 
+    if sys.argv[1:2] == ["times"]:
+        return _times_command(sys.argv[2:])
+
     return _run_command(_test_parser())
+
+
+def _times_command(argv: list[str]) -> ExitCode:
+    """
+    Display durations from the latest saved run.
+    """
+    parser = argparse.ArgumentParser(
+        prog="engtest times",
+        description="List the latest run's test times from slowest to fastest.",
+    )
+    parser.parse_args(argv)
+    from engtest.times_report import report_saved_times
+
+    report_saved_times(pathlib.Path.cwd())
+    return ExitCode.SUCCESS
 
 
 def _coverage_command(argv: list[str]) -> ExitCode:
@@ -91,7 +109,10 @@ def _test_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         description="Run ordinary Python test functions.",
-        epilog="Use 'engtest coverage' to view saved coverage or 'engtest lint' to check source structure.",
+        epilog=(
+            "Use 'engtest times' to list the slowest tests first, 'engtest coverage' to view saved coverage "
+            "or 'engtest lint' to check source structure."
+        ),
     )
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument(
