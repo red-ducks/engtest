@@ -20,7 +20,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from engtest.coverage_artifact import Arc, source_label
+from engtest.coverage_artifact import Arc, has_branch_attribution, source_label
 
 
 class SavedFileCoverage(TypedDict):
@@ -283,10 +283,10 @@ def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] |
 
 
 def _has_branch_attribution(file: SavedFileCoverage) -> bool:
-    raw = file.get("observed_arcs", {})
-    attributed = file.get("observed_branches", {})
-    return file["contexts"].keys() <= raw.keys() == attributed.keys() and all(
-        raw.values()
+    return has_branch_attribution(
+        file["contexts"],
+        file.get("observed_arcs", {}),
+        file.get("observed_branches", {}),
     )
 
 

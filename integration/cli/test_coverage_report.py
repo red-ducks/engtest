@@ -2,6 +2,7 @@
 Read saved coverage through the installed command.
 """
 
+import json
 import shutil
 from pathlib import Path
 
@@ -134,6 +135,37 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     assert (
         source.stdout.strip() == "Source differs from the saved run: app/production.py"
     )
+
+
+@param(("observed_arcs", "observed_branches"), False)
+@param(("observed_branches",), False)
+@param((), True)
+def test_coverage_reports_incomplete_branch_attribution(
+    remove_owner_from: tuple[str, ...], empty_raw_arcs: bool
+) -> None:
+    """
+    Show line coverage when a saved file cannot attribute its branch exits.
+    """
+    root = data.tempdir()
+    app = root / "app"
+    app.mkdir()
+    shutil.copy(FIXTURES / "production.py", app)
+    shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
+    assert run_engtest(root, "-n", "0").returncode == 0
+    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+    payload = json.loads(artifact.read_bytes())
+    file = payload["shards"][0]["files"]["app/production.py"]
+    owner = next(iter(file["contexts"]))
+    for field in remove_owner_from:
+        del file[field][owner]
+    if empty_raw_arcs:
+        file["observed_arcs"][owner] = []
+    artifact.write_text(json.dumps(payload), encoding="utf-8")
+
+    report = run_engtest(root, "coverage")
+
+    assert report.returncode == 0, report.stderr
+    assert coverage_percentages(report.stdout, "app/production.py") == ("100.0%", "-")
 
 
 def test_coverage_reads_line_only_runs() -> None:

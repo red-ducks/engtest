@@ -10,6 +10,7 @@ from engtest.coverage_artifact import (
     CoverageShard,
     FileCoverage,
     RunCoverage,
+    has_branch_attribution,
     missing_case_source,
 )
 from engtest.discovery import TestCase
@@ -131,11 +132,8 @@ class WorkerShards:
             raise ValueError(f"invalid possible branches for {name}")
         raw = file["observed_arcs"]
         normalized = file["observed_branches"]
-        if (
-            branches is None
-            or not file["contexts"].keys() <= raw.keys()
-            or raw.keys() != normalized.keys()
-            or any(not arcs for arcs in raw.values())
+        if branches is None or not has_branch_attribution(
+            file["contexts"], raw, normalized
         ):
             part.partial_reason = (
                 part.partial_reason or f"incomplete branches for {name}"
