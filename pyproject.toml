@@ -55,6 +55,7 @@ ban-relative-imports = "all"
 [tool.engtest.lint]
 rules = [
     "lint.rules:arrange_act_assert",
+    "lint.rules:no_try_or_else_in_tests",
     "lint.rules:function_length",
     "lint.complexity:function_complexity",
     "lint.rules:managed_tempdir",
