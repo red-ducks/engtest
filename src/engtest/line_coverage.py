@@ -160,17 +160,11 @@ class CoverageCollector:
         sources: dict[str, bytes] = {}
         has_arcs = data.has_arcs()
         for filename in sorted(data.measured_files()):
-            owners_by_line = data.contexts_by_lineno(filename)
-            if has_arcs:
-                arcs = _observed_arcs(data, filename, owners_by_line)
-                if not arcs:
-                    continue
-                contexts = _lines_from_arcs(arcs)
-            else:
-                if not owners_by_line:
-                    continue
-                arcs = {}
-                contexts = _contexts_from_lines(owners_by_line)
+            observations = _file_observations(data, filename, has_arcs)
+            if observations is None:
+                continue
+            contexts, arcs = observations
+            if not has_arcs:
                 result.partial_reason = "Coverage.py did not collect arcs"
             path = pathlib.Path(filename)
             try:
@@ -192,6 +186,23 @@ class CoverageCollector:
         if reason := analyze_branches(sources, files):
             result.partial_reason = result.partial_reason or reason
         return files
+
+
+def _file_observations(
+    data: CoverageData, filename: str, has_arcs: bool
+) -> tuple[dict[str, list[int]], dict[str, list[Arc]]] | None:
+    """
+    Prefer arc destinations for line attribution and skip files with no observations.
+    """
+    owners_by_line = data.contexts_by_lineno(filename)
+    if has_arcs:
+        arcs = _observed_arcs(data, filename, owners_by_line)
+        if not arcs:
+            return None
+        return _lines_from_arcs(arcs), arcs
+    if owners_by_line:
+        return _contexts_from_lines(owners_by_line), {}
+    return None
 
 
 def _contexts_from_lines(owners_by_line: dict[int, list[str]]) -> dict[str, list[int]]:

@@ -6,7 +6,7 @@ import hashlib
 import os
 import pathlib
 import stat
-from collections import defaultdict
+from collections.abc import Iterator
 from decimal import MAX_EMAX, MIN_EMIN, Decimal, localcontext
 
 from coverage import Coverage
@@ -27,13 +27,20 @@ def source_digests(root: pathlib.Path, source: pathlib.Path) -> dict[str, str]:
     if omitted or directory.resolve(strict=True) != directory or not directory.is_dir():
         raise ValueError(f"expected a regular production directory: {source}")
 
+    return {path.relative_to(root).as_posix(): _digest(path) for path in _production_files(directory)}
+
+
+def _production_files(directory: pathlib.Path) -> Iterator[pathlib.Path]:
+    """
+    Yield regular Python files outside virtual environments and omitted directories.
+    """
+
     def walk_error(error: OSError) -> None:
         """
         Abort the walk so a directory read failure cannot reduce the denominator.
         """
         raise error
 
-    digests = {}
     for parent, dirs, names in os.walk(directory, onerror=walk_error):
         if "pyvenv.cfg" in names:
             dirs.clear()
@@ -42,8 +49,7 @@ def source_digests(root: pathlib.Path, source: pathlib.Path) -> dict[str, str]:
         for name in sorted(names):
             path = pathlib.Path(parent) / name
             if path.suffix == ".py" and not name.startswith(".") and stat.S_ISREG(path.lstat().st_mode):
-                digests[path.relative_to(root).as_posix()] = _digest(path)
-    return digests
+                yield path
 
 
 def unmet_thresholds(
@@ -55,14 +61,7 @@ def unmet_thresholds(
     """
     Compare covered and reportable opportunities. Raise if either metric is unknown.
     """
-    observations: dict[str, list[FileCoverage]] = defaultdict(list)
-    for shard in coverage.shards:
-        for name, file in shard["files"].items():
-            if name in sources:
-                if file["sha256_at_export"] != sources[name]:
-                    raise ValueError(f"source changed during the run: {name}")
-                observations[name].append(file)
-
+    observations = _source_observations(coverage, sources)
     missed = []
     if settings.min_line is not None:
         covered, total = _line_counts(root, sources, observations)
@@ -75,6 +74,21 @@ def unmet_thresholds(
     if source_digests(root, settings.source) != sources:
         raise ValueError("production source scope changed during the run")
     return missed
+
+
+def _source_observations(coverage: RunCoverage, sources: dict[str, str]) -> dict[str, list[FileCoverage]]:
+    """
+    Include every source, even unexecuted files, and verify each observed digest.
+    """
+    observations: dict[str, list[FileCoverage]] = {name: [] for name in sources}
+    for shard in coverage.shards:
+        for name, file in shard["files"].items():
+            if name not in sources:
+                continue
+            if file["sha256_at_export"] != sources[name]:
+                raise ValueError(f"source changed during the run: {name}")
+            observations[name].append(file)
+    return observations
 
 
 def _line_counts(
@@ -107,6 +121,24 @@ def _branch_counts(
     """
     Count possible and observed exits, including branches in unexecuted sources.
     """
+    unobserved = _unobserved_files(root, sources, observations)
+    covered = total = 0
+    for name in sources:
+        files = observations[name] or [unobserved[name]]
+        branches = files[0]["possible_branches"]
+        if branches is None or any(file["possible_branches"] != branches for file in files):
+            raise ValueError(f"incompatible branch analysis for {name}")
+        total += len(branches)
+        covered += len({arc for file in files for arcs in file["observed_branches"].values() for arc in arcs})
+    return covered, total
+
+
+def _unobserved_files(
+    root: pathlib.Path, sources: dict[str, str], observations: dict[str, list[FileCoverage]]
+) -> dict[str, FileCoverage]:
+    """
+    Analyze unexecuted sources so their exits count toward the branch total.
+    """
     unobserved: dict[str, FileCoverage] = {
         name: FileCoverage(
             sha256_at_export=digest,
@@ -122,16 +154,7 @@ def _branch_counts(
         reason = analyze_branches({name: (root / name).read_bytes() for name in unobserved}, unobserved)
         if reason:
             raise ValueError(reason)
-
-    covered = total = 0
-    for name in sources:
-        files = observations[name] or [unobserved[name]]
-        branches = files[0]["possible_branches"]
-        if branches is None or any(file["possible_branches"] != branches for file in files):
-            raise ValueError(f"incompatible branch analysis for {name}")
-        total += len(branches)
-        covered += len({arc for file in files for arcs in file["observed_branches"].values() for arc in arcs})
-    return covered, total
+    return unobserved
 
 
 def _compare(metric: str, covered: int, total: int, minimum: Decimal) -> str:

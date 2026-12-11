@@ -304,11 +304,10 @@ def _expand_parameter_rows(
         except TestDataError as exc:
             errors.append(str(exc))
             continue
-        for label, entry in entries:
-            if source.kind == "file":
-                parameter_rows.append(_ParameterRow(label, (entry,), entry))
-            else:
-                parameter_rows.append(_ParameterRow(label, (Case(entry),)))
+        if source.kind == "file":
+            parameter_rows.extend(_ParameterRow(label, (entry,), entry) for label, entry in entries)
+        else:
+            parameter_rows.extend(_ParameterRow(label, (Case(entry),)) for label, entry in entries)
 
     return parameter_rows, errors
 

@@ -33,7 +33,7 @@ The same command checks Arrange, Act, Assert in the test suite. Arrange is
 optional. Leave one blank line between phases. Direct assertions can share
 a single block when the test needs no separate Act.
 
-The cognitive complexity check reports functions scoring above 22. Decisions
+The cognitive complexity check reports functions scoring above 15. Decisions
 cost more inside branches and loops. Alternate branches, loop jumps, boolean
 operator runs, and additional comprehension generators or filters also add to
 the score. A simple leading return or raise guard costs only the decisions in
