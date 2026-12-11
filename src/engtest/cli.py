@@ -2,16 +2,18 @@
 Command-line entry point for engtest.
 """
 
-import argparse
 import contextlib
 import dataclasses
 import enum
+import importlib.metadata
 import pathlib
 import secrets
 import sys
 import time
+from typing import Annotated
 
 from coverage.exceptions import CoverageException
+from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
 
 from engtest.capture import CapturedOutput, capture_output
 from engtest.configuration import (
@@ -42,7 +44,7 @@ class ExitCode(enum.IntEnum):
     """
     Process exit codes for a completed run.
 
-    Argparse also uses code 2 for invalid command-line arguments.
+    The CLI also uses code 2 for invalid command-line arguments.
     """
 
     SUCCESS = 0
@@ -51,101 +53,165 @@ class ExitCode(enum.IntEnum):
     NO_TESTS = 5
 
 
+app = App(
+    name="engtest",
+    usage="Usage: engtest [OPTIONS] [TARGET]\n       engtest COMMAND [OPTIONS] [PATH]",
+    help_format="plaintext",
+    help_epilogue=(
+        "Examples\n"
+        "  engtest --all -n 4\n"
+        "  engtest --seed 42 tests/\n"
+        "  engtest 'tests/test_math.py::test_add[0]'\n"
+        "  engtest 'tests/test_math.py::test_*'"
+    ),
+    group_parameters="Execution",
+    version_flags=(),
+    default_parameter=Parameter(negative=False, show_default=False, show_choices=False, allow_repeating=True),
+    result_action="return_value",
+    exit_on_error=False,
+)
+selection_group = Group("Selection", sort_key=0, validator=validators.MutuallyExclusive())
+
+
 def main() -> ExitCode:
     """
-    Run the selected tests from the current working directory and report the
-    results.
-
-    Discovery errors take precedence over test failures in the exit code.
+    Map Cyclopts usage errors to the engtest command error status.
     """
-    if sys.argv[1:2] == ["lint"]:
-        from engtest.lint._cli import run_lint
-
-        return ExitCode(run_lint(sys.argv[2:]))
-
-    if sys.argv[1:2] == ["coverage"]:
-        return _coverage_command(sys.argv[2:])
-
-    return _run_command(_test_parser())
+    try:
+        return app() or ExitCode.SUCCESS
+    except CycloptsError:
+        return ExitCode.DISCOVERY_ERROR
 
 
-def _coverage_command(argv: list[str]) -> ExitCode:
+# Cyclopts' built-in version flag also matches literal targets after --.
+@app.command(name="--version")
+def _version_command() -> ExitCode:
     """
-    Render the latest coverage, optionally annotating one source file.
+    Show the installed engtest version.
     """
-    parser = argparse.ArgumentParser(
-        prog="engtest coverage",
-        description="Show coverage from the latest test run.",
-    )
-    parser.add_argument("file", nargs="?", type=pathlib.Path, help="show annotated source")
-    args = parser.parse_args(argv)
-    from engtest.coverage_report import report_saved_coverage
-
-    report_saved_coverage(pathlib.Path.cwd(), args.file)
+    print(importlib.metadata.version("engtest"))
     return ExitCode.SUCCESS
 
 
-def _test_parser() -> argparse.ArgumentParser:
+@app.command(
+    name="lint",
+    usage="Usage: engtest lint [-h] [--json] [TARGET]",
+    group_parameters="Output",
+    help_epilogue="Examples\n  engtest lint src/\n  engtest lint --json src/math.py",
+)
+def _lint_command(target: pathlib.Path | None = None, /, *, json: bool = False) -> ExitCode:
     """
-    Build the test-run parser with mutually exclusive Target and full-run options.
+    Check Python source with project lint rules.
+
+    Args:
+        target: Python file or directory. Defaults to the configured paths.
+        json: Write violations and errors as JSON.
     """
-    parser = argparse.ArgumentParser(
-        description="Run ordinary Python test functions.",
-        epilog="Use 'engtest coverage' to view saved coverage or 'engtest lint' to check source structure.",
-    )
-    scope = parser.add_mutually_exclusive_group()
-    scope.add_argument(
-        "target",
-        metavar="DIR | FILE[::FUNCTION_PATTERN[ROW]]",
-        nargs="?",
-        help="directory to search recursively or test file with an optional "
-        "function pattern using '*' and exact parameter row label",
-    )
-    scope.add_argument("--all", action="store_true", help="run the full test suite")
-    parser.add_argument("--seed", type=int, help="shuffle tests with this seed")
-    parser.add_argument(
-        "-n",
-        "--workers",
-        type=_parse_workers,
-        metavar="auto | N",
-        help="number of worker processes (defaults to auto, with 0 for serial execution)",
-    )
-    return parser
+    from engtest.lint._cli import run_lint
+
+    return ExitCode(run_lint(target, json))
 
 
-def _run_command(parser: argparse.ArgumentParser) -> ExitCode:
+@app.command(
+    name="coverage",
+    usage="Usage: engtest coverage [-h] [FILE]",
+    help_epilogue="Examples\n  engtest coverage\n  engtest coverage src/math.py",
+)
+def _coverage_command(file: pathlib.Path | None = None, /) -> ExitCode:
     """
-    Prepare the run from CLI options and publish the resulting diagnostics.
-    """
-    args = parser.parse_args()
+    Show coverage from the latest test run.
 
+    Args:
+        file: Annotate this source file. Omit it for the project summary.
+    """
+    from engtest.coverage_report import report_saved_coverage
+
+    report_saved_coverage(pathlib.Path.cwd(), file)
+    return ExitCode.SUCCESS
+
+
+def _parse_seed(_: object, tokens: tuple[Token, ...]) -> int:
+    """
+    Require a decimal integer without rounding fractional seeds.
+    """
+    try:
+        return int(tokens[0].value)
+    except ValueError:
+        raise ValueError("expected an integer seed") from None
+
+
+def _parse_workers(_: object, tokens: tuple[Token, ...]) -> WorkerCount:
+    """
+    Accept automatic selection or a non-negative worker count.
+    """
+    value = tokens[0].value
+    if value == "auto":
+        return "auto"
+    try:
+        count = int(value)
+    except ValueError:
+        count = -1
+    if count < 0:
+        raise ValueError('expected "auto" or a non-negative integer')
+    return count
+
+
+@app.default
+def _run_command(
+    target: Annotated[str | None, Parameter(group=selection_group)] = None,
+    /,
+    *,
+    full: Annotated[bool, Parameter(name="--all", group=selection_group)] = False,
+    seed: Annotated[int | None, Parameter(converter=_parse_seed)] = None,
+    workers: Annotated[WorkerCount | None, Parameter(alias="-n", converter=_parse_workers)] = None,
+) -> ExitCode:
+    """
+    Run affected tests when possible, otherwise run the full suite.
+
+    Args:
+        target: DIR | FILE[::FUNCTION_PATTERN[ROW]].
+            A directory to search recursively or a test file.
+            Use * in function patterns and an exact row label.
+        full: Run the full suite. Cannot be combined with a target.
+        seed: Shuffle tests with this integer seed to replay a run.
+        workers: Use auto (default) to choose based on available CPUs.
+            0 or 1 runs serially. N >= 2 starts up to N workers.
+    """
+    return _run_tests(target, full, seed, workers)
+
+
+def _run_tests(target: str | None, full: bool, seed: int | None, workers: WorkerCount | None) -> ExitCode:
+    """
+    Apply project settings, execute the selected tests and publish diagnostics.
+    """
     if not __debug__:
-        parser.error("Python optimization disables assert statements")
+        print("Python optimization disables assert statements", file=sys.stderr)
+        return ExitCode.DISCOVERY_ERROR
 
     start = time.perf_counter()
     root = pathlib.Path.cwd()
     config_path = root / "pyproject.toml"
     try:
-        config = load_configuration(config_path, workers_override=args.workers)
+        config = load_configuration(config_path, workers_override=workers)
     except (OSError, TypeError, ValueError) as exc:
-        parser.error(f"{config_path}: {exc}")
+        print(f"{config_path}: {exc}", file=sys.stderr)
+        return ExitCode.DISCOVERY_ERROR
 
-    sources = _threshold_sources(root, config.coverage, args.target)
+    sources = _threshold_sources(root, config.coverage, target)
 
-    seed = args.seed
     if seed is None and config.random_order:
         seed = secrets.randbits(64)
-    snapshot, snapshot_error = _snapshot(root, args.target)
+    snapshot, snapshot_error = _snapshot(root, target)
     environment = environment_signature(config.workers) if snapshot is not None else ""
-    selection = _initial_selection(args, config.coverage, snapshot, snapshot_error)
+    selection = _initial_selection(target, full, config.coverage, snapshot, snapshot_error)
     discovery, discovery_output, execution, coverage, selection = _execute(
-        root, args.target, config.workers, seed, snapshot, environment, selection
+        root, target, config.workers, seed, snapshot, environment, selection
     )
     if coverage.unavailable:
         print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
     run = RunResult(
         root,
-        args.target,
+        target,
         seed,
         time.perf_counter() - start,
         execution.tests,
@@ -153,7 +219,7 @@ def _run_command(parser: argparse.ArgumentParser) -> ExitCode:
         discovery_output,
         config.workers,
         selection,
-        args.all or (snapshot is not None and selection.mode == "full"),
+        full or (snapshot is not None and selection.mode == "full"),
     )
     return _finish_run(run, discovery, coverage, snapshot, environment, config.coverage, sources)
 
@@ -173,7 +239,8 @@ def _threshold_sources(
 
 
 def _initial_selection(
-    args: argparse.Namespace,
+    target: str | None,
+    full: bool,
     thresholds: CoverageThresholds | None,
     snapshot: GitSnapshot | None,
     snapshot_error: str,
@@ -181,9 +248,9 @@ def _initial_selection(
     """
     Resolve explicit run scopes before attempting automatic affected-test selection.
     """
-    if args.target is not None:
+    if target is not None:
         return Selection("target", "explicit Target")
-    if args.all:
+    if full:
         return Selection("full", "--all")
     if thresholds is not None:
         return Selection("full", "coverage minimums require a full run")
@@ -315,21 +382,6 @@ def _refresh_baseline(
         save_baseline(run.root, baseline)
     except OSError as exc:
         print(f"WARNING Could not update the full-run baseline: {exc}", file=sys.stderr)
-
-
-def _parse_workers(value: str) -> WorkerCount:
-    """
-    Accept the automatic setting or a non-negative worker count from the CLI.
-    """
-    if value == "auto":
-        return "auto"
-    try:
-        count = int(value)
-    except ValueError:
-        count = -1
-    if count < 0:
-        raise argparse.ArgumentTypeError('expected "auto" or a non-negative integer')
-    return count
 
 
 def _exit_code(run: RunResult) -> ExitCode:

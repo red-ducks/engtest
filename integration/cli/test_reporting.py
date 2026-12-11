@@ -2,10 +2,12 @@
 Report command usage, replay seeds, and test execution failures.
 """
 
+import importlib.metadata
 import json
 import re
 import shlex
 import shutil
+from pathlib import Path
 
 from engtest import data, param
 from integration.cli_support import (
@@ -28,6 +30,10 @@ def test_help_lists_directory_targets() -> None:
     assert result.returncode == 0, result.stderr
     assert "DIR | FILE[::FUNCTION_PATTERN[ROW]]" in result.stdout
     assert "directory to search recursively" in result.stdout
+    assert "lint" in result.stdout
+    assert "coverage" in result.stdout
+    assert "0 or 1" in result.stdout
+    assert "up to N workers" in result.stdout
 
 
 def test_reported_seed_replays_execution_order() -> None:
@@ -67,16 +73,25 @@ def test_reported_seed_replays_execution_order() -> None:
     assert trace_path.is_file()
 
 
-def test_non_integer_seed_exits_with_a_usage_error() -> None:
+@param(("--seed", "abc"), "--seed")
+@param(("--seed", "2.5"), "--seed")
+@param(("--workers", "-1"), "--workers")
+@param(("-n", "0.5"), "-n")
+@param(("--all", "tests"), "--all")
+@param(("lint", "--seed", "1"), "--seed")
+@param(("coverage", "--json"), "--json")
+def test_usage_error_identifies_option(args: tuple[str, ...], option: str) -> None:
     """
-    A non-integer seed is a usage error, so stderr identifies --seed.
+    Invalid arguments identify the offending option before any tests run.
     """
     root = data.tempdir()
 
-    result = run_engtest(root, "--seed", "abc")
+    result = run_engtest(root, *args)
 
     assert result.returncode == 2, result.stderr + result.stdout
-    assert "--seed" in result.stderr
+    assert option in result.stderr
+    assert not result.stdout
+    assert not (root / ".engtest").exists()
 
 
 def test_system_exit_cannot_report_success() -> None:
@@ -323,3 +338,74 @@ def test_exception_summary_identifies_failure_and_call_site() -> None:
     cause = trace["exceptions"][trace["exceptions"][0]["cause"]]
     assert cause["type"] == "KeyError"
     assert cause["frames"][-1]["locals"]["payload"] == "{}"
+
+
+def _invalid_project() -> Path:
+    """
+    Create a project that would fail if the command loaded its settings.
+    """
+    root = data.tempdir()
+    shutil.copyfile(Path(__file__).parent / "data/invalid-pyproject.toml.txt", root / "pyproject.toml")
+    return root
+
+
+def test_version_reports_installed_release() -> None:
+    """
+    Version works without a valid project and leaves no run diagnostics.
+    """
+    root = _invalid_project()
+
+    result = run_engtest(root, "--version")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.stdout.strip() == importlib.metadata.version("engtest")
+    assert not result.stderr
+    assert not (root / ".engtest").exists()
+
+
+@param(("-h",), "--workers", "engtest --all")
+@param(("--help",), "--workers", "engtest --all")
+@param(("lint", "-h"), "--json", "engtest lint src")
+@param(("lint", "--help"), "--json", "engtest lint src")
+@param(("coverage", "-h"), "FILE", "engtest coverage src")
+@param(("coverage", "--help"), "FILE", "engtest coverage src")
+def test_command_help(args: tuple[str, ...], option: str, example: str) -> None:
+    """
+    Help shows command-specific arguments and examples without loading the project.
+    """
+    root = _invalid_project()
+
+    result = run_engtest(root, *args)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert option in result.stdout
+    assert example in result.stdout
+    assert not result.stderr
+    assert not (root / ".engtest").exists()
+
+
+def test_version_after_delimiter_selects_directory() -> None:
+    """
+    Replay treats --version after the delimiter as a literal Target.
+    """
+    root = data.tempdir()
+    write(root, "--version/test_math.py", ADDITION_TEST)
+
+    result = run_engtest(root, "--seed", "42", "--", "--version")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert executed_ids(root) == ["--version/test_math.py::test_addition"]
+
+
+def test_repeated_options_use_last_value() -> None:
+    """
+    A caller can override worker and seed defaults supplied by a wrapper.
+    """
+    root = data.tempdir()
+    write(root, "test_math.py", ADDITION_TEST)
+
+    result = run_engtest(root, "--all", "--all", "-n", "auto", "--workers", "0", "--seed", "1", "--seed", "2")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_run(root)["workers"] == 0
+    assert read_run(root)["seed"] == 2
