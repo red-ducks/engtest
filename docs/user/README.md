@@ -15,6 +15,7 @@
 - [Inspect per-test coverage](02-features/08-line-coverage.md)
 - [Enforce coverage minimums](02-features/09-coverage-thresholds.md)
 - [Lint Python source](02-features/10-lint-python-source.md)
+- [Test for an exception](02-features/11-expect-errors.md)
 
 ## Concepts & Philosophy
 
