@@ -2,7 +2,6 @@
 Find test files and collect the functions they define.
 """
 
-import collections
 import collections.abc
 import dataclasses
 import fnmatch
@@ -262,28 +261,21 @@ def _bind_parameter_rows(
 ) -> None:
     location = (function.__code__.co_filename, function.__code__.co_firstlineno)
     row_label = discovery.target.row_label
-    duplicates = {
-        label
-        for label, count in collections.Counter(
-            row.label for row in parameter_rows
-        ).items()
-        if count > 1
-    }
-    reported_duplicates: set[str] = set()
+    rows_by_label: dict[str, _ParameterRow | None] = {}
     for row in parameter_rows:
-        if row_label is not None and row.label != row_label:
-            continue
-        row_id = f"{test_id}[{row.label}]"
-        if row.label in duplicates:
-            if row.label not in reported_duplicates:
-                discovery.errors.append(
-                    DiscoveryError(
-                        row_id,
-                        "Duplicate parameter row label; use distinct glob patterns or names",
-                        location=location,
-                    )
+        label = row.label
+        if row_label is None or label == row_label:
+            rows_by_label[label] = None if label in rows_by_label else row
+    for label, row in rows_by_label.items():
+        row_id = f"{test_id}[{label}]"
+        if row is None:
+            discovery.errors.append(
+                DiscoveryError(
+                    row_id,
+                    "Duplicate parameter row label; use distinct glob patterns or names",
+                    location=location,
                 )
-                reported_duplicates.add(row.label)
+            )
             continue
         try:
             signature.bind(*row.args)

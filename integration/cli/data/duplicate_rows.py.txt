@@ -1,0 +1,8 @@
+from engtest import data, param
+
+
+@param(data.files("left/*.json"))
+@param(data.files("right/*.json"))
+@param(data.files("third/*.json"))
+def test_parse(path):
+    assert path.name == "unique.json"
