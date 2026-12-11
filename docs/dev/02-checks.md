@@ -20,6 +20,11 @@ physical lines. The count includes decorators, signatures, docstrings,
 comments, and blank lines within the function. Python fixture directories
 are excluded.
 
+Every function definition in the lint scope needs a nonblank Python docstring.
+This includes private, async, and nested functions, methods, tests, overloads,
+and interface stubs. Describe the function's contract or the test's intended
+behavior. Start the text on the line after the opening triple quotes.
+
 The same command checks Arrange, Act, Assert in the test suite. Arrange is
 optional. Leave one blank line between phases. Direct assertions can share
 a single block when the test needs no separate Act.

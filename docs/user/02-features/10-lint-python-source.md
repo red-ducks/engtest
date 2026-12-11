@@ -108,7 +108,9 @@ exceptions other than assertion failures propagate to the caller.
 
 ## Source objects
 
-- `Function` exposes `name`, `line_count`, `blocks`, `source`, and `path`.
+- `Function` exposes `name`, `line_count`, `blocks`, `source`, `path`, and
+  `docstring`. The docstring is the original string value, or `None` when
+  the function has no docstring.
   Its source includes decorators and the docstring. The path is the displayed
   filename or the label supplied to `check`.
 - `Block` exposes `statements` as a tuple of Python source strings,

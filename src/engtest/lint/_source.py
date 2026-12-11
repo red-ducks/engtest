@@ -33,6 +33,7 @@ class Function:
     blocks: tuple[Block, ...]
     source: str
     path: str = field(default="<string>", kw_only=True, compare=False, repr=False)
+    docstring: str | None = field(default=None, kw_only=True, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -89,9 +90,17 @@ class _Functions(libcst.CSTVisitor):
         position = self.positions[node].start
         start = CodePosition(self._start(node).line, 0)
         source = self._text(start, self.whitespace[node].end)
-        blocks = self._blocks(node)
+        docstring = node.get_docstring(clean=False)
+        blocks = self._blocks(node.body, has_docstring=docstring is not None)
         name = unicodedata.normalize("NFKC", node.name.value)
-        function = Function(name, _line_count(source), blocks, source, path=self.path)
+        function = Function(
+            name,
+            _line_count(source),
+            blocks,
+            source,
+            path=self.path,
+            docstring=docstring,
+        )
         self.functions.append((function, position))
 
     def _start(self, node: libcst.CSTNode) -> CodePosition:
@@ -102,12 +111,14 @@ class _Functions(libcst.CSTVisitor):
             return self.positions[node.decorators[0]].start
         return self.positions[node].start
 
-    def _blocks(self, node: libcst.FunctionDef) -> tuple[Block, ...]:
+    def _blocks(
+        self, suite: libcst.BaseSuite, *, has_docstring: bool
+    ) -> tuple[Block, ...]:
         """
         Group immediate non-docstring statements by their surrounding blank lines.
         """
-        statements = self._statements(node.body)
-        if node.get_docstring(clean=False) is not None:
+        statements = self._statements(suite)
+        if has_docstring:
             next(statements)
         groups: list[list[_Statement]] = []
         for statement in statements:
