@@ -2,20 +2,23 @@
 title: Test concepts
 ---
 
-During **Discovery**, Engtest finds **Test Files** that match `test_*.py` and
-collects the **Test Functions** defined in them. A **Target** narrows that
-selection to a directory, a file, a function pattern, or a specific row.
+A **test function** is what you write. A **test case** is one call that
+Engtest collects. Three valid parameter rows give one function three cases.
 
-A **Test Function** is the Python function you write. A **Test Case** is one
-collected call to that function. A function with no parameterization yields
-one case. A function with three valid **Parameter Rows** yields three cases
-when all three rows are selected. Each case has its own inputs.
+## Read a test ID
 
-The **Test ID** identifies a case in the report and can select it on the
-command line. For example, `tests/test_math.py::test_add[0]` identifies
-the first numbered row of `test_add` in that file. Rows collected from files
-or directories use path labels, such as `test_parser[basic.json]`.
-Shuffling changes the order of those cases while their IDs stay the same.
+In `tests/test_math.py::test_add[0]` each part identifies what to run.
 
-[Glossary](../../GLOSSARY.md) ·
-[Select tests](../02-features/01-select-tests.md)
+| Part | Meaning |
+| --- | --- |
+| `tests/test_math.py` | Test file |
+| `::test_add` | Function defined in that file |
+| `[0]` | First explicit parameter row |
+
+File and directory rows use labels such as `[basic.json]`. A function
+without rows has one case and no bracketed label. Shuffling preserves IDs.
+
+During **discovery**, Engtest finds `test_*.py` files and collects their
+`test_*` functions. Supply a test ID as a **target** to run just that case.
+
+[Glossary](../../GLOSSARY.md) · [Select tests](../02-features/01-select-tests.md)

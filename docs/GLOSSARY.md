@@ -5,66 +5,43 @@ navbar:
   after: Developer Guide
 ---
 
-**Test File**. A Python file matching `test_*.py`.
+## Tests and inputs
 
-**Test Function**. A synchronous, non-generator function defined in a Test
-File under a name starting with `test_`.
+| Term | Meaning |
+| --- | --- |
+| **Test File** | A Python file matching `test_*.py`. |
+| **Test Function** | A synchronous, non-generator function defined in a Test File under a module-level name starting with `test_`. |
+| **Test Case** | One collected call to a Test Function. |
+| **Parameter Row** | One set of positional arguments for a Test Case. |
+| **Test Data** | Files used as inputs or expected outputs. Local files belong to one test directory. Shared files belong to its enclosing tests tree. |
+| **Data Case** | A directory of related Test Data supplied as one Parameter Row. |
+| **Test ID** | The identifier for one Test Case, such as `test_math.py::test_add[0]`. Paths outside the working directory are absolute. |
 
-**Parameter Row**. One set of positional arguments for a Test Function.
+## Selection and order
 
-**Test Data**. File-based inputs and expected outputs used by a Test Case.
-Local Test Data belongs to a Test File's directory. Shared Test Data belongs
-to its tests tree.
+| Term | Meaning |
+| --- | --- |
+| **Target** | A directory, Test File, or Test File with a function pattern and optional row label. Relative paths start at the working directory. |
+| **Discovery** | Finding and loading Test Files and collecting Test Cases within the requested scope. |
+| **Discovery Error** | A collection problem such as a failed import, invalid Target or invalid Parameter Row. |
+| **Full Run Baseline** | Evidence from a full suite with passing tests and complete coverage observations, tied to project files and the execution environment. |
+| **Affected Test Case** | A Test Case whose Test File changed or whose observed dependencies include a changed file. |
+| **Seed** | An integer that determines shuffled dispatch and report order for the same Test IDs and Python version. |
 
-**Data Case**. A directory of related Test Data used together as a
-Parameter Row.
+## Results and coverage
 
-**Target**. An optional CLI selection. It accepts a directory, Test File, or
-Test File with a `::` function pattern and optional row label. Relative paths
-start at the working directory.
+| Term | Meaning |
+| --- | --- |
+| **Test Result** | A Test Case outcome with its ID, duration and, on failure, traceback. |
+| **Structural Diff** | Differences by dictionary key, list index or set member in a failed equality assertion. |
+| **Run Diagnostics** | Saved details of selection, order, settings, results, output and traces. |
+| **Branch Exit** | One possible transition from a line with multiple destinations, including a possible function exit. |
+| **Observed Arc** | A recorded line transition, including entry to or exit from a code object. |
 
-**Discovery**. Finding and loading Test Files, then collecting Test Cases.
-A Target can narrow which functions are collected.
+## Linting
 
-**Discovery Error**. A problem during Discovery, such as a failed import,
-invalid Target or Parameter Row, or unsupported function type.
-
-**Test Case**. One collected call to a Test Function, with one Parameter Row
-if parameterized.
-
-**Test ID**. A Test Case identifier, written as `path::function` or
-`path::function[label]`. Paths inside the working directory are relative to
-it. Other paths are absolute.
-
-**Seed**. An integer used to shuffle Test Cases. Reusing it with the same
-Test IDs and Python version reproduces their dispatch and report order.
-
-**Test Result**. A Test Case outcome, including its ID and duration. Failures
-also include a traceback.
-
-**Structural Diff**. A failure detail that identifies changes by dictionary
-key, list index, or set member in a collection equality assertion.
-
-**Run Diagnostics**. A structured record of the Target, optional Seed,
-worker setting, Test Case order, captured output, and failure traces.
-
-**Branch Exit**. A possible transition from a source line that can continue
-in more than one direction. The destination can be the end of a function.
-
-**Observed Arc**. A source line transition seen during execution, including
-entry to or exit from a code object.
-
-**Full Run Baseline**. Evidence from a successful run of every Test Case in
-the working directory, tied to the project files and execution environment.
-
-**Affected Test Case**. A Test Case with an observed dependency on a changed
-file or whose own Test File changed.
-
-**Lint Rule**. An annotated Python function that asserts properties of a
-source object.
-
-**Block**. A group of consecutive statements in the immediate body of a
-function, separated from adjacent groups by blank lines.
-
-**Lint Violation**. A failed assertion from applying a Lint Rule to a source
-object.
+| Term | Meaning |
+| --- | --- |
+| **Lint Rule** | An annotated function that asserts properties of a source object. |
+| **Block** | Consecutive statements in a function's immediate body, separated from other groups by blank lines. |
+| **Lint Violation** | A failed assertion when applying a Lint Rule to a source object. |

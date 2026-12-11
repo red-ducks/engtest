@@ -2,20 +2,16 @@
 title: Engtest philosophy
 ---
 
-**Write tests as Python.** A test is a function with ordinary `assert`
-statements. Use Python helpers to share setup and make inputs explicit with
-parameter rows or test data files.
+**Write tests as Python.** Use functions and plain `assert` statements.
+Share setup with helpers. Keep inputs visible with parameter rows or
+[test data files](../02-features/04-load-test-data.md).
 
-**Make failures inspectable.** The console report identifies the failed case
-and shows the assertion when available. When Engtest can recover values from
-an equality assertion, it can show the expected and actual values, including
-where collections differ. Saved traces give you more detail, including
-captured output and the test data paths used by a failed case.
+**Make failures inspectable.** Start with the failing case and assertion.
+For supported equality checks, Engtest shows expected and actual values
+and where collections differ. [Saved traces](../02-features/06-run-diagnostics.md)
+include captured output and test data paths.
 
-**Make run order reproducible.** Engtest shuffles cases by default so that
-order-dependent failures can surface. Reusing a run's Seed under the same
-conditions reproduces its dispatch and report order. Use serial execution
-when the investigation also needs a fixed execution order.
-
-[Read and replay failures](../02-features/05-read-failures.md) ·
-[Inspect run diagnostics](../02-features/06-run-diagnostics.md)
+**Reproduce the order.** Engtest shuffles cases to expose dependencies
+between tests. [Replay the failure](../02-features/05-read-failures.md)
+with the same seed, test IDs and Python version to repeat dispatch and
+report order. Run serially when execution order matters.
