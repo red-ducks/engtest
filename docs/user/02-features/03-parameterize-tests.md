@@ -4,8 +4,8 @@ aliases:
   - ../parameterize-tests.html
 ---
 
-Add one `@param(...)` decorator for each set of positional arguments.
-For example, save this in `test_math.py`.
+Stack one `@param` per set of positional arguments. Each row gets its own
+result. Save this as `test_math.py`.
 
 ```python
 from engtest import param
@@ -15,21 +15,23 @@ from engtest import param
 @param(2, 3, 5)
 @param(0, 0, 0)
 def test_add(a: int, b: int, expected: int):
+    """
+    Check each sum.
+    """
     assert a + b == expected
 ```
 
-Run `uv run engtest test_math.py::test_add` to run all three rows. Run
-`uv run engtest 'test_math.py::test_add[0]'` to select the first row.
+| Command | Rows |
+| --- | --- |
+| `uv run engtest test_math.py::test_add` | All three |
+| `uv run engtest 'test_math.py::test_add[0]'` | Only `(1, 2, 3)` |
 
-Test IDs number rows from top to bottom, starting at zero. Here,
-`test_math.py::test_add[0]` always identifies `@param(1, 2, 3)`, the top
-decorator. Changing the Seed can change execution order while the IDs stay
-the same.
+Explicit rows use the decorator's position, starting at zero from the top.
+Shuffling preserves IDs. [File and directory rows](04-load-test-data.md)
+use path labels.
 
-If a row cannot bind to the function signature, engtest reports a Discovery
-Error for that row and still runs valid rows. A function without `@param`
-runs once with no arguments and uses the `path::function` ID.
-
-[Generate rows from files or directories](04-load-test-data.md)
+A duplicate label or arguments that don't fit the signature cause a discovery
+error. Other valid rows still run. Without `@param`, Engtest calls the
+function once with no arguments and gives it no row label.
 
 [Read and replay failures](05-read-failures.md)

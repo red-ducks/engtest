@@ -4,130 +4,102 @@ aliases:
   - ../load-test-data.html
 ---
 
-Put local data in a `testdata/` directory beside the Test File. Put common
-data in `tests/testdata/` and load it through `data.shared`.
-
-```text
-tests/
-    parser/
-        test_parser.py
-        testdata/
-            users.json
-            valid/
-                basic.json
-                unicode.json
-            cases/
-                nested/
-                    input.json
-                    expected.json
-    testdata/
-        shared_users.json
-```
+Put files in **`testdata/` beside the test file**. For example, save
+`{"enabled": true}` in `testdata/settings.json` and this in `test_settings.py`.
 
 ```python
-from engtest import data
+from engtest import data, param
 
 
-def test_users():
-    users = data.json("users.json")
-    assert isinstance(users, list)
-    assert len(users) == 5
-
-
-def test_shared_users():
-    assert data.shared.json("shared_users.json") == ["Ada", "Grace"]
+def test_defaults():
+    """
+    Check the saved default.
+    """
+    assert data.json("settings.json") == {"enabled": True}
 ```
 
-Local lookup starts at the directory beside the active Test File, even
-when a helper calls the loader or you run Engtest from a different directory.
-Shared lookup uses the nearest ancestor named `tests`. Each lookup uses
-exactly one directory. Pass paths relative to that directory. Paths that
-escape it cause a `TestDataError`.
+Run `uv run engtest test_settings.py`. The examples below can go in the same file.
+
+## Choose a loader
 
 | Method | Returns |
 | --- | --- |
-| `path(name)` | An absolute `Path` for an existing file |
-| `text(name)` | A string, decoded as UTF-8 by default |
-| `bytes(name)` | The raw file contents as `bytes` |
-| `json(name)` | A parsed JSON value |
-| `csv(name)` | A list of dictionaries mapping headers to string values |
-| `toml(name)` | A dictionary of parsed TOML values |
+| `path(name)` | Absolute `Path` to an existing file |
+| `text(name)` | String |
+| `bytes(name)` | Raw bytes |
+| `json(name)` | Parsed JSON value |
+| `csv(name)` | List of dictionaries keyed by header, with string values |
+| `toml(name)` | Parsed TOML dictionary |
 
-The method determines how the file is read. For example,
-`data.json("response.payload")` parses a JSON payload with a custom extension.
-`text` and `csv` also accept an `encoding` keyword argument. CSV uses the
-first row as the header and requires unique, nonempty column names and
-matching record widths.
+- **Local** — `data.text("input.txt")` uses the active test file's
+  `testdata/`, even inside a helper.
+- **Shared** — `data.shared.text("input.txt")` uses `testdata/` under
+  the nearest enclosing `tests/` directory.
+- **Paths** — Use relative names without `..`. Each lookup stays in its
+  own directory. Invalid paths raise `TestDataError`.
+- **Format** — The method determines the parser, regardless of extension.
+  Text and CSV default to UTF-8 and accept `encoding=`. CSV requires unique,
+  nonempty headers and matching row widths.
+
+## Work in a temporary directory
+
+Treat checked-in files as read-only. Edit a copy during the test.
+
+```python
+def test_edit_settings():
+    """
+    Keep the original settings intact.
+    """
+    copy = data.tempdir("settings.json") / "settings.json"
+
+    copy.write_text('{"enabled": false}', encoding="utf-8")
+
+    assert copy.read_text(encoding="utf-8") == '{"enabled": false}'
+    assert data.json("settings.json") == {"enabled": True}
+```
+
+Each call returns a fresh writable `Path`. With no argument, the directory
+is empty. A local file keeps its name. A local directory contributes its
+contents directly. Copied trees must contain only regular files and directories.
+Engtest cleans up after each case, even on failure.
 
 ## Run one Test Case per file
 
 ```python
-from pathlib import Path
-
-from engtest import data, param
-
-
-@param(data.files("valid/*.json"))
-def test_parser(path: Path):
-    assert parse(path.read_text(encoding="utf-8")).is_valid
+@param(data.files("*.json"))
+def test_json_file(path):
+    """
+    Check that each JSON file has content.
+    """
+    assert path.read_bytes().strip()
 ```
 
-Each match is a separate Test Case, such as `test_parser[basic.json]`.
-Add a file under `valid/` to add a case. Select one by its exact label.
+Each match supplies a `Path`. Select one by its exact label.
 
 ```sh
-uv run engtest 'tests/parser/test_parser.py::test_parser[basic.json]'
+uv run engtest 'test_settings.py::test_json_file[settings.json]'
 ```
-
-Globs are relative to the local `testdata/` directory. A trailing `**`
-matches entries recursively below that point. Each glob expands in sorted
-path order during Discovery. Labels use the part of the path
-below the fixed prefix of the glob. For `valid/**/*.json`, for example,
-`valid/nested/basic.json` has the label `nested/basic.json`. A glob
-without an entry of the requested kind produces a Discovery Error.
 
 ## Run one Test Case per directory
 
+Put `{"enabled": true}` in `testdata/cases/basic/settings.json`.
+With the imports above, this collects `test_settings_group[basic]`.
+
 ```python
-from engtest import Case, data, param
-
-
 @param(data.directories("cases/*"))
-def test_transform(case: Case):
-    result = transform(case.json("input.json"))
-    assert result == case.json("expected.json")
+def test_settings_group(case):
+    """
+    Check each group's settings.
+    """
+    assert case.json("settings.json")["enabled"] is True
 ```
 
-A `Case` offers the same six loaders as `data`, all relative to its
-matched directory. The example collects `test_transform[nested]`.
-Supply each glob as the sole argument to its `@param` decorator. If
-you stack decorators, each resulting row needs a distinct label.
+Each `Case` offers the six loaders relative to its directory.
 
-The loaders open files for reading. On failure, the saved trace under
-`.engtest/runs/` lists the resolved paths used by the Test Case in
-`data_files`. This includes a file supplied by `data.files()` and
-files resolved through a loader during the test.
+**Glob rules** apply to both examples. Pass the glob alone to `@param`.
+Engtest sorts local matches during discovery. Labels omit the fixed prefix,
+so `valid/**/*.json` can produce `nested/basic.json`. A trailing `**`
+searches recursively. Duplicate labels or no matches of the requested kind
+cause discovery errors.
 
-## Work in a temporary directory
-
-```python
-from engtest import data
-
-
-def test_project():
-    root = data.tempdir("projects/sample")
-    config = root / "config.toml"
-    config.write_text("enabled = true\n", encoding="utf-8")
-    assert config.is_file()
-```
-
-Each call returns a fresh, writable `Path`. Use `data.tempdir()` for an
-empty directory. A source is relative to the local `testdata/` directory.
-A file keeps its name. A directory's contents go directly into the new
-root. Entries inside a copied tree must be regular files or directories.
-Failure traces list the original files.
-
-Call `data.tempdir()` while a Test Case is running. Engtest removes every
-directory it created for that case when the case ends, even on failure.
-
-[Inspect run diagnostics](06-run-diagnostics.md)
+[Run diagnostics](06-run-diagnostics.md) list original file paths in `data_files`.
