@@ -2,138 +2,91 @@
 title: Lint Python source
 ---
 
-Write structural and formatting checks as ordinary Python functions. Engtest
-reads the source without importing the files under inspection.
+Define a rule in **`lint/rules.py`**, then run **`uv run engtest lint`**
+from the project root. Engtest imports the rules and parses the files under
+inspection as source.
 
 ```python
-# lint/rules.py
-import io
-import tokenize
-
 from engtest.lint import Function, rule
 
 
 @rule
-def arrange_act_assert(function: Function) -> None:
-    if not function.name.startswith("test_"):
-        return
-
-    blocks = function.blocks
-    assert len(blocks) in (1, 2, 3)
-    if len(blocks) == 1:
-        assert all(is_assertion(statement) for statement in blocks[0].statements)
-        return
-
-    for block in blocks[1:]:
-        assert block.blank_lines_before == 1
-    assert blocks[-1].contains_assertion
-
-
-def is_assertion(statement: str) -> bool:
-    first_token = next(tokenize.generate_tokens(io.StringIO(statement).readline))
-    return first_token.string == "assert"
+def require_docstring(function: Function) -> None:
+    """
+    Require a nonblank docstring on each function.
+    """
+    assert function.docstring and function.docstring.strip(), "Add a docstring"
 ```
 
-This test passes the three-phase layout check.
-
-```python
-def test_addition():
-    number = 10
-    increment = 5
-
-    result = add(number, increment)
-
-    assert result == 15
-```
-
-Arrange is optional. Put one blank line between Act and Assert when they
-are separate. A direct check can use a single block of `assert` statements.
-
-```python
-from pathlib import Path
-
-
-def test_file_parameter(path: Path) -> None:
-    assert path.read_text(encoding="utf-8").strip() == path.stem
-```
-
-Give the rule one positional parameter annotated with `Function` or `IfHeader`.
-The annotation selects which source objects the rule checks. Engtest records
-one violation per failing rule and source object, then continues checking
-the rest. Equality assertions comparing variables or literals can include
-expected and actual values.
+Use a synchronous, non-generator function with one positional parameter.
+Annotate it with `Function` or `IfHeader` to select what to inspect.
+A failed assertion records
+one violation for that rule and object. Checking continues.
 
 ## Run from the project root
 
-Define rules in `lint/rules.py` in the working directory and run `engtest lint`.
-By default, Engtest loads this file and runs every `@rule` function defined
-there in function-name order. Imported rules are available through explicit
-`module:function` references.
+| Command | What it checks |
+| --- | --- |
+| `uv run engtest lint` | Configured paths, defaulting to `.` |
+| `uv run engtest lint tests/test_math.py` | Only that file, still applying exclusions |
+| `uv run engtest lint --json` | Same scan with `violations` and `errors` as JSON |
 
-Add `rules` to `pyproject.toml` to choose which rules run and in what order.
-The list can reference any importable rule module. An empty list or a default
-search that finds no rules exits with code 2.
+[Exit codes](../04-reference/01-exit-codes.md) are 0 for clean, 1 for
+violations and 2 for errors.
+
+By default, Engtest runs local `@rule` functions from `lint/rules.py` in
+function-name order. To choose rules, including imports, list them in
+execution order in `pyproject.toml`.
 
 ```toml
 [tool.engtest.lint]
-rules = ["lint.rules:arrange_act_assert"]
+rules = ["lint.rules:require_docstring"]
 paths = ["tests"]
 exclude = ["tests/data"]
 ```
 
-Omit `rules` to use discovery with the same paths and exclusions. Paths and
-exclusions are literal file or directory paths, relative to the working
-directory by default. The default scan path is `.`. Recursive scans skip
-hidden directories, virtual environments, and `__pycache__`.
-
-Use `engtest lint tests/test_math.py` to override `paths` for one run.
-Exclusions still apply. Use `engtest lint --json` for structured findings.
-Exit codes are 0 for a clean run, 1 for violations, and 2 for configuration,
-source, or rule errors.
+Omit `rules` for discovery. An empty rule list or no discovered rules is
+an error. Paths and exclusions are literal files or directories, relative
+to the working directory unless absolute. Recursive scans skip nested
+hidden directories, virtual environments and `__pycache__`.
 
 ## Test a rule
 
+Save as `test_rules.py` and run `uv run engtest test_rules.py`.
+
 ```python
 from engtest.lint import check
-from lint.rules import arrange_act_assert
+from lint.rules import require_docstring
 
 
-def test_missing_blank_lines() -> None:
+def test_missing_docstring():
     """
-    Report a test whose phases run together.
+    Report a function without a docstring.
     """
-    source = "def test_addition():\n    result = add(10, 5)\n    assert result == 15\n"
+    source = "def add(a, b): return a + b"
 
-    violations = check(arrange_act_assert, source)
+    violations = check(require_docstring, source, path="maths.py")
 
     assert len(violations) == 1
+    assert violations[0].function == "add"
 ```
 
-`check` returns a list of violations with their rule name, path, function
-name, one-based line and column, optional assertion details, and message.
-Pass `path="example.py"` to label an in-memory example. Parse errors and
-exceptions other than assertion failures propagate to the caller.
+`check` returns violations with rule name, path, function name, one-based
+line and column, message and optional assertion details. Parse errors and
+exceptions other than assertion failures propagate.
 
 ## Source objects
 
-- `Function` exposes `name`, `line_count`, `blocks`, `source`, `path`, and
-  `docstring`. The docstring is the original string value, or `None` when
-  the function has no docstring.
-  Its source includes decorators and the docstring. The path is the displayed
-  filename or the label supplied to `check`.
-- `Block` exposes `statements` as a tuple of Python source strings,
-  `line_count`, `blank_lines_before`, `contains_assertion`, and `source`.
-- `IfHeader` exposes `source`, `line_count`, and `path` for each `if` and
-  `elif` statement. Its source starts at the keyword and ends at the header's
-  colon. Violations point to the keyword and have an empty function name.
+All views are read-only and include `source` and `line_count`.
 
-Source objects are read-only.
+| View | Additional fields and scope |
+| --- | --- |
+| `Function` | `path`, `name`, `docstring` (string or `None`) and `blocks`. Source includes decorators and docstring. |
+| `IfHeader` | `path`. Source spans `if` or `elif` through the colon. Violations point to the keyword with an empty function name. |
+| `Block` | `statements` (tuple of source strings), `blank_lines_before` and `contains_assertion`. Access through `Function.blocks`. |
 
-Blocks group consecutive statements in the immediate body. A blank line
-between statements starts a new block. Blank lines inside multiline
-expressions, strings, or nested statements stay inside their statement.
-Comment-only lines belong to the following statement and count toward the
-block's source length. Only blank lines contribute to `blank_lines_before`,
-which is zero for the first block. A leading docstring is omitted from the
-blocks. An `assert` inside control flow counts for its block. Assertions
-inside nested functions or classes stay in their own scope.
+Blocks omit the leading docstring. Blank lines between immediate statements
+start a block. Blank lines inside a statement stay inside it. Comment-only
+lines belong to the next statement. The first block has zero preceding
+blank lines. Assertions inside control flow count toward their block.
+Nested functions and classes have separate scopes.
