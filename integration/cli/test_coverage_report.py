@@ -13,6 +13,9 @@ FIXTURES = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
 def coverage_percentages(output: str, filename: str) -> tuple[str, str]:
+    """
+    Extract the line and branch percentages for one row of the coverage table.
+    """
     row = next(line for line in output.splitlines() if filename in line)
     _, _, _, lines, _, branches, _ = row.split()
     return lines, branches
@@ -69,9 +72,11 @@ def test_coverage_uses_the_latest_run_even_when_partial() -> None:
     """
     root = data.tempdir()
     write(root, "test_older.py", PASSING_TEST)
-    assert run_engtest(root, "--all").returncode == 0
+    older = run_engtest(root, "--all")
+    assert older.returncode == 0, older.stderr + older.stdout
     write(root, "coverage/test_newer.py", FAILING_TEST)
-    assert run_engtest(root, "./coverage").returncode == 1
+    newer = run_engtest(root, "./coverage")
+    assert newer.returncode == 1, newer.stderr + newer.stdout
     (root / ".engtest/runs/run-unpublished/run.json").mkdir(parents=True)
 
     result = run_engtest(root, "coverage")
@@ -97,7 +102,8 @@ def test_coverage_shows_saved_source_and_branch_exits(workers: str) -> None:
     source = app / "production.py"
     shutil.copy(FIXTURES / "production.py", source)
     shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
-    assert run_engtest(root, "-n", workers).returncode == 0
+    run = run_engtest(root, "-n", workers)
+    assert run.returncode == 0, run.stderr + run.stdout
     manifests = set(root.glob(".engtest/runs/*/run.json"))
 
     result = run_engtest(root, "coverage", str(source))
@@ -123,7 +129,8 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     app.mkdir()
     shutil.copy(FIXTURES / "production.py", app)
     shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
-    assert run_engtest(root, "-n", "0").returncode == 0
+    run = run_engtest(root, "-n", "0")
+    assert run.returncode == 0, run.stderr + run.stdout
     write(root, "app/production.py", "# Source changed after the run.")
 
     result = run_engtest(root, "coverage")
@@ -132,9 +139,7 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     assert result.returncode == 0, result.stderr
     assert coverage_percentages(result.stdout, "app/production.py") == ("-", "50.0%")
     assert source.returncode == 0, source.stderr
-    assert (
-        source.stdout.strip() == "Source differs from the saved run: app/production.py"
-    )
+    assert source.stdout.strip() == "Source differs from the saved run: app/production.py"
 
 
 @param(("observed_arcs", "observed_branches"), False)
@@ -151,7 +156,8 @@ def test_coverage_reports_incomplete_branch_attribution(
     app.mkdir()
     shutil.copy(FIXTURES / "production.py", app)
     shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
-    assert run_engtest(root, "-n", "0").returncode == 0
+    setup = run_engtest(root, "-n", "0")
+    assert setup.returncode == 0, setup.stderr + setup.stdout
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     payload = json.loads(artifact.read_bytes())
     file = payload["shards"][0]["files"]["app/production.py"]
