@@ -110,6 +110,6 @@ def _check_rules(
 
 def _is_rule(value: object) -> bool:
     """
-    Recognize a callable marked by the Function rule decorator.
+    Check whether a value carries the rule decorator's Function marker.
     """
     return getattr(value, "__engtest_lint_source__", None) is Function

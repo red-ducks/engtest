@@ -18,7 +18,7 @@ def test_loads_local_json_and_explicit_shared_data() -> None:
 @param(data.files("files/**/*.txt"))
 def test_file_parameter(path: Path) -> None:
     """
-    Deliver each matched file path under its corresponding Parameter Row label.
+    Read the file supplied by a recursive glob as a Path parameter.
     """
     assert path.read_text(encoding="utf-8").strip() == path.stem
 

@@ -274,7 +274,7 @@ def _copy(root: pathlib.Path, fixture: str, path: str) -> None:
 
 def _git(root: pathlib.Path, *args: str) -> None:
     """
-    Run Git in the fixture project without inheriting the caller's Git settings.
+    Run Git in the fixture project with controlled identity and environment.
     """
     subprocess.run(
         [
