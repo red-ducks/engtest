@@ -47,3 +47,19 @@ use `uv run engtest`.
 [Write Engtest tests](02-features/00-write-tests.md) ·
 [Select tests](02-features/01-select-tests.md) ·
 [Test concepts](03-concepts/01-test-concepts.md)
+
+## Terminal output and tab completion
+
+Test runs use colour automatically in interactive terminals. Redirected
+streams, CI, `NO_COLOR` and recognised agent sessions (including Codex,
+Claude Code and Cursor Agent) get plain text. If an agent uses a terminal
+without identifying itself, set `ENGTEST_OUTPUT=plain` in its environment.
+
+For optional tab completion, run `uv run engtest --install-completion`
+once and restart your shell. Specify `--shell bash`, `--shell zsh` or
+`--shell fish` if detection fails. This installs completion for the
+`engtest` command and may update `.bashrc` or `.zshrc`. Activate your
+virtual environment to use `engtest` directly.
+
+If Zsh completion is not enabled, add `autoload -Uz compinit && compinit`
+to `.zshrc` after the installer’s `fpath` line.
