@@ -11,9 +11,7 @@ from itertools import chain
 _BUILTIN_SCALARS = (str, bytes, int, float, complex, bool, type(None))
 
 
-def unmatched_ranges(
-    actual: Sequence[object], expected: Sequence[object]
-) -> Iterator[tuple[range, range]]:
+def unmatched_ranges(actual: Sequence[object], expected: Sequence[object]) -> Iterator[tuple[range, range]]:
     """
     Yield paired ranges of unmatched items, using indices in the original lists.
     Equal ends are already aligned, even when the same values occur in the middle.
@@ -64,16 +62,12 @@ def _subsequence_gaps(
         elif skip_actual:
             index = start + actual_index
             expected_position = start + expected_index
-            gaps.append(
-                (range(index, index + 1), range(expected_position, expected_position))
-            )
+            gaps.append((range(index, index + 1), range(expected_position, expected_position)))
             actual_index += 1
         else:
             index = start + expected_index
             actual_position = start + actual_index
-            gaps.append(
-                (range(actual_position, actual_position), range(index, index + 1))
-            )
+            gaps.append((range(actual_position, actual_position), range(index, index + 1)))
             expected_index += 1
 
     # Every item on the shorter side must have found a match.
@@ -91,15 +85,13 @@ def _subsequence_gaps(
     return gaps
 
 
-def _sequence_matcher(
-    actual: Sequence[object], expected: Sequence[object]
-) -> difflib.SequenceMatcher[_SequenceItem]:
+def _sequence_matcher(actual: Sequence[object], expected: Sequence[object]) -> difflib.SequenceMatcher[_SequenceItem]:
+    """
+    Align lists with a shared hash policy that preserves cross-type equality.
+    """
     # An unhashable object can compare equal to a scalar. Give both sides a
     # common hash unless all items support the built-in scalar hash contract.
-    hash_items = all(
-        any(type(item) is kind for kind in _BUILTIN_SCALARS)
-        for item in chain(actual, expected)
-    )
+    hash_items = all(any(type(item) is kind for kind in _BUILTIN_SCALARS) for item in chain(actual, expected))
     return difflib.SequenceMatcher(
         a=[_SequenceItem(item, hash_items) for item in actual],
         b=[_SequenceItem(item, hash_items) for item in expected],
@@ -113,17 +105,29 @@ class _SequenceItem:
     """
 
     def __init__(self, value: object, hash_items: bool) -> None:
+        """
+        Cache a compatible hash for this value for the duration of alignment.
+        """
         self.value = value
         self.hash_value = hash(value) if hash_items else 0
 
     def __hash__(self) -> int:
+        """
+        Return the hash selected for this alignment.
+        """
         return self.hash_value
 
     def __eq__(self, other: object) -> bool:
+        """
+        Compare wrapped values using the same equality policy as the diff.
+        """
         return isinstance(other, _SequenceItem) and items_equal(self.value, other.value)
 
 
 def items_equal(actual: object, expected: object) -> bool:
+    """
+    Treat identity as equality and let recursive comparison fail safely.
+    """
     try:
         return actual is expected or bool(actual == expected)
     except RecursionError:

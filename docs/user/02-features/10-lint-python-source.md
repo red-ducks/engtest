@@ -57,15 +57,22 @@ def test_file_parameter(path: Path) -> None:
     assert path.read_text(encoding="utf-8").strip() == path.stem
 ```
 
-Give the rule one positional parameter annotated with `Function`.
-Engtest visits functions, methods, and nested and async functions. On the
-first failed assertion for a function and rule, engtest records a violation
-and continues. Equality assertions comparing variables or literals can
-include expected and actual values.
+Give the rule one positional parameter annotated with `Function` or `IfHeader`.
+The annotation selects which source objects the rule checks. Engtest records
+one violation per failing rule and source object, then continues checking
+the rest. Equality assertions comparing variables or literals can include
+expected and actual values.
 
 ## Run from the project root
 
-Place the rule in an importable module and configure it in `pyproject.toml`.
+Define rules in `lint/rules.py` in the working directory and run `engtest lint`.
+By default, Engtest loads this file and runs every `@rule` function defined
+there in function-name order. Imported rules are available through explicit
+`module:function` references.
+
+Add `rules` to `pyproject.toml` to choose which rules run and in what order.
+The list can reference any importable rule module. An empty list or a default
+search that finds no rules exits with code 2.
 
 ```toml
 [tool.engtest.lint]
@@ -74,14 +81,15 @@ paths = ["tests"]
 exclude = ["tests/data"]
 ```
 
-`engtest lint` checks the configured paths recursively. Paths and exclusions
-are literal file or directory paths, relative to the working directory by
-default. The default scan path is `.`. Recursive scans skip hidden
-directories, virtual environments, and `__pycache__`.
+Omit `rules` to use discovery with the same paths and exclusions. Paths and
+exclusions are literal file or directory paths, relative to the working
+directory by default. The default scan path is `.`. Recursive scans skip
+hidden directories, virtual environments, and `__pycache__`.
 
-Use `engtest lint tests/test_math.py` to select a file or directory, or
-`engtest lint --json` for structured findings. Exit codes are 0 for a clean
-run, 1 for violations, and 2 for configuration, source, or rule errors.
+Use `engtest lint tests/test_math.py` to override `paths` for one run.
+Exclusions still apply. Use `engtest lint --json` for structured findings.
+Exit codes are 0 for a clean run, 1 for violations, and 2 for configuration,
+source, or rule errors.
 
 ## Test a rule
 
@@ -108,12 +116,18 @@ exceptions other than assertion failures propagate to the caller.
 
 ## Source objects
 
-- `Function` exposes `name`, `line_count`, `blocks`, `source`, and `path`.
+- `Function` exposes `name`, `line_count`, `blocks`, `source`, `path`, and
+  `docstring`. The docstring is the original string value, or `None` when
+  the function has no docstring.
   Its source includes decorators and the docstring. The path is the displayed
   filename or the label supplied to `check`.
 - `Block` exposes `statements` as a tuple of Python source strings,
   `line_count`, `blank_lines_before`, `contains_assertion`, and `source`.
-  Both source objects are read-only.
+- `IfHeader` exposes `source`, `line_count`, and `path` for each `if` and
+  `elif` statement. Its source starts at the keyword and ends at the header's
+  colon. Violations point to the keyword and have an empty function name.
+
+Source objects are read-only.
 
 Blocks group consecutive statements in the immediate body. A blank line
 between statements starts a new block. Blank lines inside multiline

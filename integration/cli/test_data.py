@@ -110,9 +110,7 @@ def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
     "2",
     ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
 )
-def test_selects_exact_row_of_each_matching_function(
-    suffix: str, workers: str, expected: list[str]
-) -> None:
+def test_selects_exact_row_of_each_matching_function(suffix: str, workers: str, expected: list[str]) -> None:
     """
     Exact row labels select one row per matching function in either execution mode.
     """
@@ -122,18 +120,17 @@ def test_selects_exact_row_of_each_matching_function(
     result = run_engtest(root, "-n", workers, target)
 
     assert result.returncode == 0, result.stderr + result.stdout
-    assert sorted(executed_ids(root)) == [
-        f"test_parser.py::{name}" for name in expected
-    ]
+    assert sorted(executed_ids(root)) == [f"test_parser.py::{name}" for name in expected]
     assert read_run(root)["target"] == target
 
 
 @param("files", "missing/*.json", "glob matched no file entries")
 @param("directories", "fixture.txt", "glob matched no entries of type directory")
 @param("files", "folder", "glob matched no entries of type file")
-def test_invalid_data_glob_is_a_discovery_error(
-    method: str, pattern: str, reason: str
-) -> None:
+def test_invalid_data_glob_is_a_discovery_error(method: str, pattern: str, reason: str) -> None:
+    """
+    Report invalid globs during Discovery and still run unambiguous Test Cases.
+    """
     root = data.tempdir()
     write(
         root,
@@ -162,36 +159,39 @@ def test_valid():
     assert reason in message
 
 
-def test_duplicate_labels_are_reported_without_running_ambiguous_cases() -> None:
+@param(None, ["unique.json"], 1)
+@param("repeated.json", [], 1)
+@param("unique.json", ["unique.json"], 0)
+def test_duplicate_labels_are_reported_without_running_ambiguous_cases(
+    target: str | None, labels: list[str], error_count: int
+) -> None:
+    """
+    Report one error for an ambiguous label when selected, and run unique rows.
+    """
     root = data.tempdir()
-    write(
-        root,
-        "test_data.py",
-        """from engtest import data, param
-
-@param(data.files("left/*.json"))
-@param(data.files("right/*.json"))
-def test_parse(path):
-    assert path.name == "unique.json"
-""",
-    )
+    fixture = Path(__file__).parent / "data" / "duplicate_rows.py.txt"
+    shutil.copyfile(fixture, root / "test_data.py")
     write(root, "testdata/left/repeated.json", "1")
     write(root, "testdata/right/repeated.json", "2")
     write(root, "testdata/right/unique.json", "3")
+    write(root, "testdata/third/repeated.json", "4")
+    test_id = "test_data.py::test_parse"
+    args = [] if target is None else [f"{test_id}[{target}]"]
 
-    result = run_engtest(root)
+    result = run_engtest(root, *args)
 
-    assert result.returncode == 2, result.stderr + result.stdout
-    assert executed_ids(root) == ["test_data.py::test_parse[unique.json]"]
-    assert "test_parse[repeated.json]: Duplicate parameter row label" in result.stderr
+    assert result.returncode == (2 if error_count else 0), result.stderr + result.stdout
+    assert executed_ids(root) == [f"{test_id}[{label}]" for label in labels]
+    assert result.stderr.count("test_parse[repeated.json]: Duplicate parameter row label") == error_count
 
 
 @param("json", '{"broken": }')
 @param("csv", "name,age\nAda")
 @param("toml", "name = ")
-def test_invalid_contents_include_data_path_and_parser_error(
-    method: str, contents: str
-) -> None:
+def test_invalid_contents_include_data_path_and_parser_error(method: str, contents: str) -> None:
+    """
+    Preserve the data path and invalid-content error in the failure trace.
+    """
     root = data.tempdir()
     write(
         root,
@@ -218,9 +218,10 @@ def test_invalid():
 @param("wrong-directory", "expected a test data directory")
 @param("directory-as-file", "expected a regular file")
 @param("shared-only", "file does not exist")
-def test_path_errors_include_the_requested_name_and_resolved_location(
-    layout: str, reason: str
-) -> None:
+def test_path_errors_include_the_requested_name_and_resolved_location(layout: str, reason: str) -> None:
+    """
+    Include the requested name and resolved location when a data path is unusable.
+    """
     root = data.tempdir()
     write(
         root,
@@ -254,6 +255,9 @@ def test_load():
 
 
 def test_glob_requires_the_local_data_directory() -> None:
+    """
+    Report a missing local Test Data directory even when shared data exists.
+    """
     root = data.tempdir()
     write(
         root,
@@ -278,6 +282,9 @@ def test_parse(path):
 
 
 def test_invalid_encoding_reports_the_data_path() -> None:
+    """
+    Attribute an invalid codec error to the Test Data file being read.
+    """
     root = data.tempdir()
     write(
         root,
@@ -301,6 +308,9 @@ def test_load():
 
 
 def test_relative_paths_cannot_escape_the_data_directory() -> None:
+    """
+    Reject parent traversal even when the resulting Test Data path exists.
+    """
     root = data.tempdir()
     write(
         root,
