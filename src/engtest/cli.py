@@ -123,19 +123,20 @@ def _lint_command(target: pathlib.Path | None = None, /, *, json: bool = False) 
 
 @app.command(
     name="coverage",
-    usage="Usage: engtest coverage [-h] [FILE]",
+    usage="Usage: engtest coverage [-h] [--test TARGET] [FILE]",
     help_epilogue="Examples\n  engtest coverage\n  engtest coverage src/math.py",
 )
-def _coverage_command(file: pathlib.Path | None = None, /) -> ExitCode:
+def _coverage_command(file: pathlib.Path | None = None, /, *, test: str | None = None) -> ExitCode:
     """
     Show saved suite coverage.
 
     Args:
         file: Annotate this source file. Omit it for the project summary.
+        test: Limit coverage to saved Test Cases matching this Target.
     """
     from engtest.coverage_report import report_saved_coverage
 
-    report_saved_coverage(pathlib.Path.cwd(), file)
+    report_saved_coverage(pathlib.Path.cwd(), file, test=test)
     return ExitCode.SUCCESS
 
 

@@ -60,7 +60,7 @@ def _filtered(record: FileCoverage, owners: set[str]) -> FileCoverage:
     )
 
 
-def _retained(files: CoverageByFile, owners: set[str]) -> CoverageByFile:
+def retain_owners(files: CoverageByFile, owners: set[str]) -> CoverageByFile:
     """
     Filter whole contributions without changing observations used by thresholds.
     """
@@ -84,7 +84,7 @@ def verify_snapshot(root: pathlib.Path, files: CoverageByFile, incomplete: bool)
             stale.add(name)
     if stale:
         invalid = _owners({name: files[name] for name in stale})
-        files = _retained(files, _case_owners(files) - invalid)
+        files = retain_owners(files, case_owners(files) - invalid)
     return Snapshot(files, incomplete or bool(stale), stale)
 
 
@@ -147,7 +147,7 @@ def _current(run: "RunResult", coverage: RunCoverage) -> Snapshot:
     return verify_snapshot(run.root, files, incomplete)
 
 
-def _case_owners(files: CoverageByFile) -> set[str]:
+def case_owners(files: CoverageByFile) -> set[str]:
     """
     Separate stable Test IDs from run-specific contexts.
     """
@@ -161,7 +161,7 @@ def update_snapshot(run: "RunResult", coverage: RunCoverage, discovered: set[str
     selected = run.selection is not None and run.selection.mode == "selected"
     expected = {"case:" + test_id for test_id in discovered}
     previous = load_snapshot(run.root) if selected or run.target is not None else None
-    keep = _case_owners(previous.files) if previous else set()
+    keep = case_owners(previous.files) if previous else set()
     if selected and not run.tests and not run.discovery_errors and keep <= expected:
         return
     current = _current(run, coverage)
@@ -188,6 +188,6 @@ def _add_skipped(current: CoverageByFile, previous: CoverageByFile, keep: set[st
     """
     if targeted and current:
         untouched = {name: records for name, records in previous.items() if name not in current}
-        current.update(_retained(untouched, {"discovery", "worker-discovery"}))
-    for name, records in _retained(previous, keep).items():
+        current.update(retain_owners(untouched, {"discovery", "worker-discovery"}))
+    for name, records in retain_owners(previous, keep).items():
         current.setdefault(name, []).extend(records)
