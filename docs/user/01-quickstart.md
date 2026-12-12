@@ -51,7 +51,11 @@ use `uv run engtest`.
 ## Terminal output and tab completion
 
 Test runs and coverage reports use colour automatically in interactive
-terminals. Redirected streams, CI, `NO_COLOR` and recognised agent sessions
+terminals. When both output streams are interactive, a temporary line on
+standard error shows Discovery and selection, then the number of results
+received out of the selected Test Cases.
+
+Redirected streams, CI, `NO_COLOR` and recognised agent sessions
 (including Codex, Claude Code and Cursor Agent) get plain text. If an agent
 uses a terminal without identifying itself, set `ENGTEST_OUTPUT=plain` in its
 environment.

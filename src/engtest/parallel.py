@@ -12,14 +12,18 @@ import sys
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from typing import TYPE_CHECKING
 
 from engtest.capture import capture_output
 from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery import Discovery, DiscoveryError, Target, TestCase, collect_file
-from engtest.execution import ExecutionResult, TestResult, order_tests, run_test
+from engtest.execution import ExecutionResult, TestResult, order_tests, record_result, run_test
 from engtest.line_coverage import CoverageCollector
 from engtest.worker_coverage import WorkerShards
 from engtest.worker_plan import WorkerPlan
+
+if TYPE_CHECKING:
+    from engtest.progress import Progress
 
 _collector: CoverageCollector | None = None
 
@@ -43,6 +47,7 @@ def run_parallel(
     seed: int | None,
     plan: WorkerPlan,
     coverage: RunCoverage | None = None,
+    progress: "Progress | None" = None,
 ) -> ExecutionResult:
     """
     Return completed test results and any discovery errors reported by workers.
@@ -60,7 +65,7 @@ def run_parallel(
             )
             stack.callback(pool.shutdown, cancel_futures=True)
             pools.append(pool)
-        results, errors, worker_error = _collect_worker_results(pools, plan, root, discovery, ordered, shards)
+        results, errors, worker_error = _collect_worker_results(pools, plan, root, discovery, ordered, shards, progress)
 
     if worker_error is not None:
         errors.append(DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}"))
@@ -76,6 +81,7 @@ def _collect_worker_results(
     discovery: Discovery,
     ordered: list[TestCase],
     shards: WorkerShards | None,
+    progress: "Progress | None",
 ) -> tuple[list[TestResult], list[DiscoveryError], str | None]:
     """
     Collect worker results in dispatch order and checkpoint completed coverage.
@@ -105,7 +111,7 @@ def _collect_worker_results(
         if isinstance(outcome, DiscoveryError):
             collection_errors.setdefault(outcome.path, outcome)
         else:
-            results.append(outcome)
+            record_result(results, outcome, len(ordered), progress)
     return results, list(collection_errors.values()), worker_error
 
 

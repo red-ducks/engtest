@@ -27,6 +27,7 @@ from engtest.failures import (
 )
 
 if TYPE_CHECKING:
+    from engtest.progress import Progress
     from engtest.selection import Selection
 
 
@@ -94,11 +95,25 @@ def run_tests(
     tests: collections.abc.Iterable[TestCase],
     seed: int | None,
     case_context: CaseContext | None = None,
+    progress: "Progress | None" = None,
 ) -> ExecutionResult:
     """
     Run the tests serially and return results in execution order.
     """
-    return ExecutionResult([run_test(test, case_context) for test in order_tests(tests, seed)], [])
+    ordered = order_tests(tests, seed)
+    results = []
+    for test in ordered:
+        record_result(results, run_test(test, case_context), len(ordered), progress)
+    return ExecutionResult(results, [])
+
+
+def record_result(results: list[TestResult], result: TestResult, total: int, progress: "Progress | None") -> None:
+    """
+    Advance progress only after receiving a Test Result outside output capture.
+    """
+    results.append(result)
+    if progress is not None:
+        progress(len(results), total)
 
 
 def order_tests(tests: collections.abc.Iterable[TestCase], seed: int | None) -> list[TestCase]:

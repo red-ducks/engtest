@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
 
 from engtest.configuration import Configuration, CoverageThresholds, WorkerCount, load_configuration
+from engtest.progress import Progress, run_progress
 from engtest.reporting import report
 
 if TYPE_CHECKING:
@@ -284,30 +285,30 @@ def _run_configured(
     """
     Run the resolved scope and save its diagnostics.
     """
+    with run_progress() as progress:
+        import secrets
 
-    import secrets
+        from engtest.execution import RunResult
+        from engtest.selection_baseline import environment_signature, testdata_signature
 
-    from engtest.execution import RunResult
-    from engtest.selection_baseline import environment_signature, testdata_signature
+        thresholds = None if scope.suites else config.coverage
+        sources = _threshold_sources(root, thresholds, scope.target)
 
-    thresholds = None if scope.suites else config.coverage
-    sources = _threshold_sources(root, thresholds, scope.target)
-
-    if seed is None and config.random_order:
-        seed = secrets.randbits(64)
-    snapshot, snapshot_error = _snapshot(root, scope.target)
-    environment = environment_signature(config.workers) if snapshot is not None else ""
-    selection = _initial_selection(scope, thresholds, snapshot, snapshot_error)
-    reused = None
-    if selection is None and snapshot is not None:
-        reused = _reuse_discovery(root, scope, snapshot, environment)
-    if reused and environment != (current := environment_signature(config.workers)):
+        if seed is None and config.random_order:
+            seed = secrets.randbits(64)
+        snapshot, snapshot_error = _snapshot(root, scope.target)
+        environment = environment_signature(config.workers) if snapshot is not None else ""
+        selection = _initial_selection(scope, thresholds, snapshot, snapshot_error)
         reused = None
-        environment = current
-    initial_testdata = None if reused else testdata_signature(root, snapshot)
-    discovery, discovery_output, execution, coverage, selection, previous = reused or _execute(
-        root, scope, config.workers, seed, snapshot, environment, selection
-    )
+        if selection is None and snapshot is not None:
+            reused = _reuse_discovery(root, scope, snapshot, environment)
+        if reused and environment != (current := environment_signature(config.workers)):
+            reused = None
+            environment = current
+        initial_testdata = None if reused else testdata_signature(root, snapshot)
+        discovery, discovery_output, execution, coverage, selection, previous = reused or _execute(
+            root, scope, config.workers, seed, snapshot, environment, selection, progress
+        )
     coverage.initial_testdata = initial_testdata
     if scope.suites and selection.mode == "full":
         selection = dataclasses.replace(selection, mode="suite")
@@ -407,6 +408,7 @@ def _execute(
     snapshot: GitSnapshot | None,
     environment: str,
     selection: Selection | None,
+    progress: Progress | None,
 ) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection, Snapshot | None]:
     """
     Collect Test Cases and measure serial or parallel execution.
@@ -433,22 +435,29 @@ def _execute(
                 selection, previous = _automatic_selection(
                     root, discovery, snapshot, environment, collector.reason, suite_scoped=bool(scope.suites)
                 )
-            assigned = discovery
-            if selection.mode == "selected":
-                assigned = dataclasses.replace(
-                    discovery, tests=[test for test in discovery.tests if test.id in selection.included]
-                )
+            assigned = _assigned_cases(discovery, selection)
             plan = plan_workers(root, workers, assigned.tests, full=scope.full)
+            if progress is not None and assigned.tests:
+                progress(0, len(assigned.tests))
             if plan.count <= 1:
-                execution = run_tests(assigned.tests, seed, collector.case)
+                execution = run_tests(assigned.tests, seed, collector.case, progress)
         if plan.count > 1:
             coverage = collector.result(plan.count, [], "parent")
-            execution = run_parallel(root, scope.target, assigned, seed, plan, coverage)
+            execution = run_parallel(root, scope.target, assigned, seed, plan, coverage, progress)
         else:
             coverage = collector.result(plan.count, assigned.tests)
 
     coverage.initial_digests = digests
     return discovery, discovery_output, execution, coverage, selection, previous
+
+
+def _assigned_cases(discovery: Discovery, selection: Selection) -> Discovery:
+    """
+    Restrict execution and the progress total to the selected Test Cases.
+    """
+    if selection.mode != "selected":
+        return discovery
+    return dataclasses.replace(discovery, tests=[test for test in discovery.tests if test.id in selection.included])
 
 
 def _finish_run(
