@@ -245,7 +245,7 @@ def _run_command(
         full: Run the full suite regardless of defaults.
         suite: Run every test in this named suite.
         seed: Shuffle tests with this integer seed to replay a run.
-        workers: Use auto (default) to choose based on available CPUs.
+        workers: Use auto (default) for up to four workers based on timings and available CPUs.
             0 or 1 runs serially. N >= 2 starts up to N workers.
     """
     return _run_tests(target, full, suite, seed, workers)
@@ -380,7 +380,8 @@ def _execute(
     from engtest.execution import run_tests
     from engtest.line_coverage import CoverageCollector
     from engtest.module_loading import fresh_import_cache, prepend_import_path
-    from engtest.parallel import run_parallel, worker_count
+    from engtest.parallel import run_parallel
+    from engtest.worker_plan import plan_workers
 
     collector = CoverageCollector(root, scope.target)
     digests = initial_digests(collector.roots, snapshot)
@@ -398,17 +399,16 @@ def _execute(
             assigned = discovery
             if selection.mode == "selected":
                 assigned = dataclasses.replace(
-                    discovery,
-                    tests=[test for test in discovery.tests if test.id in selection.included],
+                    discovery, tests=[test for test in discovery.tests if test.id in selection.included]
                 )
-            count = worker_count(workers, len(assigned.tests))
-            if count <= 1:
+            plan = plan_workers(root, workers, assigned.tests, full=scope.full)
+            if plan.count <= 1:
                 execution = run_tests(assigned.tests, seed, collector.case)
-        if count > 1:
-            coverage = collector.result(count, [], "parent")
-            execution = run_parallel(root, scope.target, assigned, seed, count, coverage)
+        if plan.count > 1:
+            coverage = collector.result(plan.count, [], "parent")
+            execution = run_parallel(root, scope.target, assigned, seed, plan, coverage)
         else:
-            coverage = collector.result(count, assigned.tests)
+            coverage = collector.result(plan.count, assigned.tests)
 
     coverage.initial_digests = digests
     return discovery, discovery_output, execution, coverage, selection, previous

@@ -1,10 +1,12 @@
 import pathlib
+import shutil
 from contextvars import Context, copy_context
 
 from engtest import TestDataError, data, expect_error
 from engtest.discovery import Discovery, TestCase
 from engtest.execution import run_tests
 from engtest.parallel import run_parallel
+from engtest.worker_plan import WorkerPlan
 
 # ---- Helpers ----
 
@@ -142,8 +144,30 @@ def test_parallel_execution_returns_worker_discovery_errors() -> None:
     case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
     discovery = Discovery(tests=[case])
 
-    execution = run_parallel(root, None, discovery, seed=None, workers=2)
+    execution = run_parallel(root, None, discovery, seed=None, plan=WorkerPlan(2))
 
     assert discovery.errors == []
     assert execution.tests == []
     assert [error.path for error in execution.discovery_errors] == ["test_gone.py"]
+
+
+def test_worker_file_assignment_preserves_seed_order() -> None:
+    """
+    Each file stays on one worker while the results follow the Seed.
+    """
+    root = data.tempdir()
+    source = pathlib.Path(__file__).parent / "data" / "worker-plan" / "siblings.py.txt"
+    paths = [root / "test_a.py", root / "test_b.py"]
+    for path in paths:
+        shutil.copyfile(source, path)
+    cases = [TestCase(f"{p.name}::{name}", succeeds, p) for p in paths for name in ("test_one", "test_two")]
+    plan = WorkerPlan(2, {paths[0]: 0, paths[1]: 1})
+    serial = run_tests(cases, seed=42)
+
+    parallel = run_parallel(root, None, Discovery(tests=cases), seed=42, plan=plan)
+
+    assert [test.id for test in parallel.tests] == [test.id for test in serial.tests]
+    pids = {test.id: test.output.stdout.strip() for test in parallel.tests}
+    assert pids["test_a.py::test_one"] == pids["test_a.py::test_two"]
+    assert pids["test_b.py::test_one"] == pids["test_b.py::test_two"]
+    assert pids["test_a.py::test_one"] != pids["test_b.py::test_one"]

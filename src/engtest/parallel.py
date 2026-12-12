@@ -14,12 +14,12 @@ from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 from engtest.capture import capture_output
-from engtest.configuration import WorkerCount
 from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery import Discovery, DiscoveryError, Target, TestCase, collect_file
 from engtest.execution import ExecutionResult, TestResult, order_tests, run_test
 from engtest.line_coverage import CoverageCollector
 from engtest.worker_coverage import WorkerShards
+from engtest.worker_plan import WorkerPlan
 
 _collector: CoverageCollector | None = None
 
@@ -36,29 +36,12 @@ def _start_worker_coverage(root: pathlib.Path, target: str | None, cache_prefix:
     atexit.register(stack.close)
 
 
-def worker_count(requested: WorkerCount | None, test_count: int) -> int:
-    """
-    Resolve the worker count without starting more processes than test cases.
-    """
-    if test_count < 2:
-        return test_count
-    if requested is None or requested == "auto":
-        if hasattr(os, "process_cpu_count"):
-            requested = os.process_cpu_count() or 1
-        elif hasattr(os, "sched_getaffinity"):
-            requested = len(os.sched_getaffinity(0)) or 1
-        else:
-            requested = os.cpu_count() or 1
-    limit = min(test_count, 61) if os.name == "nt" else test_count
-    return min(requested, limit)
-
-
 def run_parallel(
     root: pathlib.Path,
     target: str | None,
     discovery: Discovery,
     seed: int | None,
-    workers: int,
+    plan: WorkerPlan,
     coverage: RunCoverage | None = None,
 ) -> ExecutionResult:
     """
@@ -66,17 +49,18 @@ def run_parallel(
     """
     ordered = order_tests(discovery.tests, seed)
     shards = WorkerShards(coverage) if coverage is not None else None
-    pool = ProcessPoolExecutor(
-        max_workers=workers,
-        mp_context=multiprocessing.get_context("spawn"),
-        initializer=functools.partial(_start_worker_coverage, root, target, sys.pycache_prefix)
-        if coverage is not None
-        else None,
-    )
-    try:
-        results, errors, worker_error = _collect_worker_results(pool, root, discovery, ordered, shards)
-    finally:
-        pool.shutdown(cancel_futures=True)
+    initializer = functools.partial(_start_worker_coverage, root, target, sys.pycache_prefix) if coverage else None
+    # A shared pool allows explicit counts to parallelize even a single file.
+    sizes = [1] * plan.count if plan.by_file else [plan.count]
+    with contextlib.ExitStack() as stack:
+        pools = []
+        for size in sizes:
+            pool = ProcessPoolExecutor(
+                max_workers=size, mp_context=multiprocessing.get_context("spawn"), initializer=initializer
+            )
+            stack.callback(pool.shutdown, cancel_futures=True)
+            pools.append(pool)
+        results, errors, worker_error = _collect_worker_results(pools, plan, root, discovery, ordered, shards)
 
     if worker_error is not None:
         errors.append(DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}"))
@@ -86,7 +70,8 @@ def run_parallel(
 
 
 def _collect_worker_results(
-    pool: ProcessPoolExecutor,
+    pools: list[ProcessPoolExecutor],
+    plan: WorkerPlan,
     root: pathlib.Path,
     discovery: Discovery,
     ordered: list[TestCase],
@@ -101,6 +86,7 @@ def _collect_worker_results(
     try:
         for test in ordered:
             assert test.path is not None
+            pool = pools[plan.by_file.get(test.path, 0)]
             future = pool.submit(_run_worker_test, root, test.path, test.id, discovery.target, discovery.suite_scoped)
             pending.append((test, future))
     except (BrokenProcessPool, OSError) as exc:
