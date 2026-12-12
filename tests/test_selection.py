@@ -15,13 +15,21 @@ from engtest import data, expect_error, param
 from engtest.capture import CapturedOutput
 from engtest.cli import app
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
-from engtest.coverage_snapshot import load_snapshot, refresh_selection, update_snapshot
+from engtest.coverage_snapshot import load_snapshot, refresh_selection, unchanged_cases, update_snapshot
 from engtest.diagnostics import write_diagnostics
 from engtest.discovery import TestCase
 from engtest.execution import RunResult, TestResult
 from engtest.git_snapshot import FileState, GitSnapshot
 from engtest.selection import Selection, select
-from engtest.selection_baseline import Baseline, build_baseline, environment_signature, load_baseline, save_baseline
+from engtest.selection_baseline import (
+    Baseline,
+    build_baseline,
+    environment_signature,
+    load_baseline,
+    save_baseline,
+    testdata_signature,
+    valid_baseline,
+)
 from engtest.times_report import report_saved_times
 
 DATA = Path(__file__).parent / "data" / "selection"
@@ -134,6 +142,7 @@ def full_run(root: Path, environment: str = "same") -> Baseline:
     """
     results = [TestResult(name, 1, None) for name in ALL]
     coverage = evidence(root, ALL)
+    coverage.initial_testdata = testdata_signature(root, files(root))
     baseline = build_baseline(root, files(root), environment, cases(root, *ALL), results, coverage)
     assert baseline is not None
     save_baseline(root, baseline)
@@ -398,3 +407,116 @@ def test_empty_git_project_has_no_tests() -> None:
 
     assert status == 5
     assert "No tests found" in stream.getvalue()
+
+
+@param("ignored_file")
+@param("empty_directory")
+def test_unchanged_git_files_can_gain_a_glob_row(entry: str) -> None:
+    """
+    Git can omit new Parameter Rows created by Test Data globs.
+    """
+    root = project()
+    inputs = root / "testdata"
+    inputs.mkdir()
+    baseline = full_run(root)
+    saved = load_snapshot(root, verify_source=False)
+    original = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
+
+    if entry == "empty_directory":
+        (inputs / entry).mkdir()
+    if entry == "ignored_file":
+        (inputs / entry).touch()
+    repeated = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
+
+    assert original == set(ALL)
+    assert not repeated
+
+
+def test_ignored_test_file_requires_discovery() -> None:
+    """
+    Search for ignored Test Files before trusting the saved Test IDs.
+    """
+    root = project()
+    baseline = full_run(root)
+    saved = load_snapshot(root, verify_source=False)
+    current = files(root)
+
+    shutil.copy(DATA / "test_new.py.txt", root / "test_ignored.py")
+    repeated = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
+
+    assert not repeated
+
+
+def test_exact_repeat_requires_stable_inputs_and_the_same_scope() -> None:
+    """
+    Both the Full Run Baseline and last Coverage Snapshot must describe this run.
+    """
+    root = project()
+    baseline = full_run(root)
+    current = files(root)
+    saved = load_snapshot(root, verify_source=False)
+    assert saved is not None
+    shutil.copy(DATA / "coverage_subject_b.py.txt", root / "subject.py")
+    rerun_row(root)
+    newer = load_snapshot(root, verify_source=False)
+
+    assert not unchanged_cases(root, current, "other", (), (root,), baseline, saved)
+    assert not unchanged_cases(root, current, "same", ("unit",), (root,), baseline, saved)
+    assert not unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
+    assert not unchanged_cases(root, current, "same", (), (root,), baseline, newer)
+
+
+def test_missing_or_incomplete_coverage_requires_discovery() -> None:
+    """
+    Never trust missing, failed or damaged coverage or cases without their own source.
+    """
+    root = project()
+    baseline = full_run(root)
+    current = files(root)
+    saved = load_snapshot(root, verify_source=False)
+    assert saved is not None and saved.inputs is not None
+
+    missing = unchanged_cases(root, current, "same", (), (root,), baseline, None)
+    saved.incomplete = True
+    failed = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
+    saved.incomplete = False
+    saved.files.pop("test_other.py")
+    partial = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
+    (root / SNAPSHOT).write_bytes(b"{")
+    damaged = load_snapshot(root, verify_source=False)
+
+    assert not missing
+    assert not failed
+    assert not partial
+    assert not unchanged_cases(root, current, "same", (), (root,), baseline, damaged)
+
+
+def test_shared_data_outside_git_prevents_skipping_discovery() -> None:
+    """
+    A nested Test File can use shared Test Data in an enclosing tests tree.
+    """
+    root = data.tempdir()
+    directory = root / "tests/unit"
+    directory.mkdir(parents=True)
+    shutil.copy(DATA / "test_new.py.txt", directory / "test_new.py")
+    current = {"tests/unit/test_new.py": files(directory)["test_new.py"]}
+    shared = root / "tests/testdata"
+    shared.mkdir()
+
+    (shared / "ignored").touch()
+
+    assert testdata_signature(root, current) is None
+
+
+def test_optional_testdata_evidence_is_validated() -> None:
+    """
+    Read legacy baselines and reject malformed Test Data signatures.
+    """
+    baseline = full_run(project())
+    legacy = dict(baseline)
+    legacy.pop("testdata")
+
+    assert valid_baseline(baseline)
+    assert valid_baseline(legacy)
+    assert valid_baseline({**legacy, "testdata": None})
+    assert not valid_baseline({**legacy, "testdata": []})

@@ -85,6 +85,7 @@ class Discovery:
     errors: list[DiscoveryError] = dataclasses.field(default_factory=list)
     target: Target = Target()
     suite_scoped: bool = False
+    reused_ids: set[str] = dataclasses.field(default_factory=set)
 
 
 def target_path(root: pathlib.Path, target: Target) -> tuple[pathlib.Path, bool]:
@@ -156,14 +157,23 @@ def _discover_directories(
     """
     Collect each directory once, using root as the base for path labels.
     """
+    for path in iter_test_files(root, directories, discovery):
+        collect_file(root, path, discovery)
+    return discovery
+
+
+def iter_test_files(
+    root: pathlib.Path, directories: tuple[pathlib.Path, ...], discovery: Discovery
+) -> collections.abc.Iterator[pathlib.Path]:
+    """
+    Walk the requested scope without importing Test Files.
+    """
     visited: set[pathlib.Path] = set()
     for directory in sorted(directories):
         if directory in visited:
             continue
         scoped_root = discovery.suite_scoped or (discovery.target.path is None and directory != root)
-        for path in _test_files(root, directory, discovery.errors, visited, suite_scoped=scoped_root):
-            collect_file(root, path, discovery)
-    return discovery
+        yield from _test_files(root, directory, discovery.errors, visited, suite_scoped=scoped_root)
 
 
 def collect_file(
