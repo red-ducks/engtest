@@ -143,7 +143,7 @@ def _coverage_command(file: pathlib.Path | None = None, /) -> ExitCode:
 @app.command(name="times", usage="Usage: engtest times [-h]")
 def _times_command() -> ExitCode:
     """
-    List the latest run's test times from slowest to fastest.
+    List saved test times from slowest to fastest, including after a run skips all tests.
     """
     from engtest.times_report import report_saved_times
 

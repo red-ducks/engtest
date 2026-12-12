@@ -1,0 +1,6 @@
+{
+  "target": "test_a.py",
+  "selection": {"mode": "selected", "included": {}, "skipped": 3},
+  "tests": [],
+  "discovery_errors": []
+}
