@@ -1,0 +1,32 @@
+from engtest import data, param
+
+
+@param(data.files("missing/*.json"))
+def test_missing(value):
+    """
+    A pattern without matches must fail during Discovery.
+    """
+    raise AssertionError("invalid row executed")
+
+
+def test_valid():
+    """
+    A valid sibling still runs after a glob fails.
+    """
+    pass
+
+
+@param(data.directories("fixture.txt"))
+def test_file(value):
+    """
+    A regular file cannot supply a directory row.
+    """
+    raise AssertionError("invalid row executed")
+
+
+@param(data.files("folder"))
+def test_folder(value):
+    """
+    A directory cannot supply a file row.
+    """
+    raise AssertionError("invalid row executed")

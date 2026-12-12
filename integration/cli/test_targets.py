@@ -2,12 +2,17 @@
 Select test files and functions and report invalid or empty selections.
 """
 
+from collections.abc import Callable
+
 from engtest import data, param
 from integration.cli_support import (
     ADDITION_TEST,
     FAILING_TEST,
     PASSING_TEST,
+    CliResult,
     executed_ids,
+    invoke_cli,
+    read_run,
     run_engtest,
     write,
 )
@@ -129,7 +134,7 @@ def test_unmatched_function_patterns_exit_with_no_tests(pattern: str) -> None:
     assert "No tests found" in result.stdout
 
 
-@param("test_missing.py")
+@param("test_missing.py", run_engtest)
 @param("missing_directory")
 @param("test_math.py::")
 @param("test_math.py::test_?*")
@@ -137,17 +142,18 @@ def test_unmatched_function_patterns_exit_with_no_tests(pattern: str) -> None:
 @param("test_*.py::test_add*")
 @param("test_directory.py::test_addition")
 @param("test_directory.py::test_add*")
-def test_invalid_targets_exit_with_an_error(target: str) -> None:
+def test_invalid_targets_exit_with_an_error(target: str, invoke: Callable[..., CliResult] = invoke_cli) -> None:
     """
-    Missing paths and invalid function selectors exit with code 2.
+    Check one installed command and exercise the remaining invalid Targets in process.
     """
     root = data.tempdir()
     write(root, "test_math.py", ADDITION_TEST)
     write(root, "test_directory.py/test_math.py", ADDITION_TEST)
 
-    result = run_engtest(root, target)
+    result = invoke(root, target)
 
     assert result.returncode == 2, result.stderr + result.stdout
+    assert read_run(root)["tests"] == []
     assert "ERROR " in result.stderr
     assert "Replay: engtest -- " in result.stdout
     assert "  Trace: .engtest/runs/" in result.stderr

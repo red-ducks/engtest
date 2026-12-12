@@ -1,0 +1,11 @@
+from pathlib import Path
+
+from engtest import data
+
+
+def test_invalid():
+    """
+    Read a malformed payload with the parser named by the directory.
+    """
+    loader = getattr(data, Path(__file__).parent.name)
+    loader("invalid.payload")

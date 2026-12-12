@@ -17,7 +17,8 @@ Use `uv run --locked engtest --suite integration` for CLI scenarios.
 The Tests workflow checks Python 3.11–3.15. It runs `--suite unit` on pull
 requests and `--all` on pushes to `main`.
 
-Use `invoke_cli` for in-process checks such as help and saved reports.
+Use `invoke_cli` for help, saved reports and invalid Targets that load no code.
+An invalid Target can also warn that the outer coverage tracer is active.
 Use `run_engtest` for the installed command, including scenarios that run
 tests, import project code or depend on the process environment.
 
