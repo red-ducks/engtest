@@ -85,7 +85,7 @@ class Discovery:
     errors: list[DiscoveryError] = dataclasses.field(default_factory=list)
     target: Target = Target()
     suite_scoped: bool = False
-    reused_ids: set[str] = dataclasses.field(default_factory=set)
+    reused: bool = False
 
 
 def target_path(root: pathlib.Path, target: Target) -> tuple[pathlib.Path, bool]:

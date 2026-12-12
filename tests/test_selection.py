@@ -15,7 +15,13 @@ from engtest import data, expect_error, param
 from engtest._commands import app
 from engtest.capture import CapturedOutput
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
-from engtest.coverage_snapshot import load_snapshot, refresh_selection, unchanged_cases, update_snapshot
+from engtest.coverage_snapshot import (
+    cached_case_count,
+    load_snapshot,
+    refresh_selection,
+    unchanged_cases,
+    update_snapshot,
+)
 from engtest.diagnostics import write_diagnostics
 from engtest.discovery import TestCase
 from engtest.execution import RunResult, TestResult
@@ -136,7 +142,7 @@ def record_subject(root: Path, shard: CoverageShard) -> None:
     subject["observed_branches"][owner] = [(4, destination)]
 
 
-def full_run(root: Path, environment: str = "same") -> Baseline:
+def full_run(root: Path, environment: str = "same", *, suites: tuple[str, ...] = ()) -> Baseline:
     """
     Save a complete set of case dependencies and matching snapshot.
     """
@@ -145,8 +151,10 @@ def full_run(root: Path, environment: str = "same") -> Baseline:
     coverage.initial_testdata = testdata_signature(root, files(root))
     baseline = build_baseline(root, files(root), environment, cases(root, *ALL), results, coverage)
     assert baseline is not None
-    save_baseline(root, baseline)
-    run = RunResult(root, None, None, 0, results, [], CapturedOutput())
+    (root / ".engtest").mkdir(exist_ok=True)
+    if not suites:
+        save_baseline(root, baseline)
+    run = RunResult(root, None, None, 0, results, [], CapturedOutput(), suites=suites)
     update_snapshot(run, coverage, set(ALL), inputs=baseline)
     return baseline
 
@@ -265,6 +273,7 @@ def rerun_row(root: Path, *, helper: bool = True) -> None:
     assert previous is not None and previous.inputs is not None
     results = [TestResult(ROW, 1, None)]
     coverage = evidence(root, (ROW,), helper=helper)
+    coverage.initial_testdata = testdata_signature(root, files(root))
     inputs = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage, previous=previous.inputs)
     assert inputs is not None
     run = RunResult(root, None, None, 0, results, [], CapturedOutput(), selection=Selection("selected", "edit"))
@@ -430,6 +439,7 @@ def test_unchanged_git_files_can_gain_a_glob_row(entry: str) -> None:
 
     assert original == set(ALL)
     assert not repeated
+    assert not cached_case_count(root, files(root), "same", (), (root,))
 
 
 def test_ignored_test_file_requires_discovery() -> None:
@@ -445,6 +455,7 @@ def test_ignored_test_file_requires_discovery() -> None:
     repeated = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
 
     assert not repeated
+    assert not cached_case_count(root, current, "same", (), (root,))
 
 
 def test_exact_repeat_requires_stable_inputs_and_the_same_scope() -> None:
@@ -464,6 +475,7 @@ def test_exact_repeat_requires_stable_inputs_and_the_same_scope() -> None:
     assert not unchanged_cases(root, current, "same", ("unit",), (root,), baseline, saved)
     assert not unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
     assert not unchanged_cases(root, current, "same", (), (root,), baseline, newer)
+    assert not cached_case_count(root, files(root), "same", (), (root,))
 
 
 def test_missing_or_incomplete_coverage_requires_discovery() -> None:
@@ -520,3 +532,86 @@ def test_optional_testdata_evidence_is_validated() -> None:
     assert valid_baseline(legacy)
     assert valid_baseline({**legacy, "testdata": None})
     assert not valid_baseline({**legacy, "testdata": []})
+
+
+@param(())
+@param(("unit",))
+def test_first_repeat_can_skip_without_decoding_coverage(suites: tuple[str, ...]) -> None:
+    """
+    A complete run immediately supplies a compact count for its own scope.
+    """
+    root = project()
+    full_run(root, suites=suites)
+
+    count = cached_case_count(root, files(root), "same", suites, (root,))
+
+    assert count == 3
+
+
+def test_ineligible_case_does_not_supply_a_cached_count() -> None:
+    """
+    Partial evidence can omit a case dependency present in the original run.
+    """
+    root = project()
+    baseline = full_run(root)
+    baseline["cases"][ROW].append("deleted.py")
+    run = RunResult(root, None, None, 0, [], [], CapturedOutput(), suites=("unit",))
+
+    update_snapshot(run, evidence(root, ALL), set(ALL), inputs=baseline)
+
+    assert not cached_case_count(root, files(root), "same", ("unit",), (root,))
+
+
+@param("coverage-snapshot.json")
+@param("selection-baseline.json")
+@param("coverage-snapshot.selection")
+def test_missing_or_changed_evidence_prevents_cached_skips(filename: str) -> None:
+    """
+    Check actual bytes, including the cached count, even if metadata matches.
+    """
+    root = project()
+    full_run(root)
+    path = root / ".engtest" / filename
+    original = path.read_bytes()
+    times = path.stat()
+
+    path.write_bytes(original.replace(b'"count": 3', b'"count": 9').replace(b'"same"', b'"diff"'))
+    os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+    changed = cached_case_count(root, files(root), "same", (), (root,))
+    path.unlink()
+    missing = cached_case_count(root, files(root), "same", (), (root,))
+
+    assert not changed
+    assert not missing
+
+
+def test_cached_count_requires_the_same_scope_environment_and_git_state() -> None:
+    """
+    A complete snapshot in another scope or with other inputs cannot support a skip.
+    """
+    root = project()
+    full_run(root, suites=("unit",))
+    current = files(root)
+
+    shutil.copy(DATA / "coverage_subject_b.py.txt", root / "subject.py")
+
+    assert not cached_case_count(root, current, "other", ("unit",), (root,))
+    assert not cached_case_count(root, current, "same", ("other",), (root,))
+    assert not cached_case_count(root, files(root), "same", ("unit",), (root,))
+
+
+def test_incomplete_snapshot_invalidates_the_previous_count() -> None:
+    """
+    An incomplete refresh prevents reuse even when every project input still matches.
+    """
+    root = project()
+    baseline = full_run(root)
+    count = cached_case_count(root, files(root), "same", (), (root,))
+    run = RunResult(root, None, None, 0, [], [], CapturedOutput())
+    partial = evidence(root, ALL)
+    partial.partial_reason = "worker failed"
+
+    update_snapshot(run, partial, set(ALL), inputs=baseline)
+
+    assert count == 3
+    assert not cached_case_count(root, files(root), "same", (), (root,))

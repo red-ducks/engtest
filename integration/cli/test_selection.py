@@ -56,20 +56,41 @@ def test_common_runs_start_lightly(args: tuple[str, ...], mode: str, workers: st
     assert "rich" not in modules
 
 
-def test_unchanged_run_skips_coverage_import() -> None:
+@param(False, 3)
+@param(True, 2)
+def test_unchanged_run_skips_coverage_import_and_decoding(defaults: bool, count: int) -> None:
     """
     An unchanged rerun reuses evidence without loading coverage or terminal tooling.
     """
-    root = _git_project()
-    initial, _ = _profile(root, "--all")
+    root = _named_suite_project() if defaults else _git_project()
+    hooks = data.tempdir()
+    _copy(hooks, "no_snapshot_decode.py.txt", "sitecustomize.py")
 
-    repeated, modules = _profile(root)
+    with patch.dict(os.environ, {"PYTHONPATH": str(hooks)}):
+        initial, _ = _profile(root)
+        repeated, modules = _profile(root)
 
     assert initial.returncode == 0, initial.stderr + initial.stdout
     assert repeated.returncode == 0, repeated.stderr + repeated.stdout
-    assert "No affected Test Cases (3 skipped)" in repeated.stdout
+    assert f"No affected Test Cases ({count} skipped)" in repeated.stdout
     assert "engtest.cli" in modules
     assert modules.isdisjoint({"coverage", "cyclopts", "rich"})
+
+
+def test_unwritable_cache_preserves_normal_selection() -> None:
+    """
+    Full evidence still permits skipping Discovery when the optional cache is unavailable.
+    """
+    root = _git_project()
+    (root / ".engtest" / "coverage-snapshot.selection").mkdir(parents=True)
+
+    initial, _ = _run(root)
+    repeated, manifest = _run(root)
+
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    assert repeated.returncode == 0, repeated.stderr + repeated.stdout
+    assert manifest["selection"]["skipped"] == 3
+    assert manifest["discovery_output"]["stdout"] == ""
 
 
 def test_active_coverage_prevents_reuse() -> None:

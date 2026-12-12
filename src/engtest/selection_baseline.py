@@ -222,7 +222,7 @@ def load_baseline(root: pathlib.Path) -> Baseline:
     Read a compatible baseline or raise an error that explains a full fallback.
     """
     try:
-        payload = json.loads(_path(root).read_text(encoding="utf-8"))
+        payload = json.loads(baseline_path(root).read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise ValueError("no full-run baseline") from exc
     except (OSError, ValueError, RecursionError) as exc:
@@ -232,23 +232,29 @@ def load_baseline(root: pathlib.Path) -> Baseline:
     return payload
 
 
+def encode_baseline(baseline: Baseline) -> bytes:
+    """
+    Use the same bytes for the Full Run Baseline and its selection cache digest.
+    """
+    return json.dumps(baseline, sort_keys=True).encode()
+
+
 def save_baseline(root: pathlib.Path, baseline: Baseline | None) -> None:
     """
     Atomically publish full-run evidence, or discard it after an unusable full run.
     """
-    path = _path(root)
+    path = baseline_path(root)
     if baseline is None:
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         temporary = pathlib.Path(directory) / path.name
-        with temporary.open("w", encoding="utf-8") as file:
-            json.dump(baseline, file, sort_keys=True)
+        temporary.write_bytes(encode_baseline(baseline))
         temporary.replace(path)
 
 
-def _path(root: pathlib.Path) -> pathlib.Path:
+def baseline_path(root: pathlib.Path) -> pathlib.Path:
     """
     Locate the persisted full-run selection baseline beneath the project root.
     """

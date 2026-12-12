@@ -214,13 +214,13 @@ def _initial_selection(
 
 def _reuse_discovery(
     root: pathlib.Path, scope: _RunScope, snapshot: GitSnapshot, environment: str
-) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection, Snapshot] | None:
+) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection, None] | None:
     """
     Leave no fresh observations when an automatic run can skip all Test Cases.
     """
     from engtest.capture import CapturedOutput
     from engtest.coverage_artifact import RunCoverage
-    from engtest.coverage_snapshot import unchanged_cases
+    from engtest.coverage_snapshot import cached_case_count, unchanged_cases
     from engtest.discovery import Discovery
     from engtest.execution import ExecutionResult
     from engtest.selection import Selection
@@ -228,17 +228,18 @@ def _reuse_discovery(
 
     if tracing_active():
         return None
-    try:
-        baseline, saved = _selection_evidence(root, bool(scope.suites))
-    except ValueError:
+    count = cached_case_count(root, snapshot, environment, scope.suites, scope.directories)
+    if not count:
+        try:
+            baseline, saved = _selection_evidence(root, bool(scope.suites))
+        except ValueError:
+            return None
+        count = len(unchanged_cases(root, snapshot, environment, scope.suites, scope.directories, baseline, saved))
+    if not count or snapshot != _snapshot(root, None)[0]:
         return None
-    ids = unchanged_cases(root, snapshot, environment, scope.suites, scope.directories, baseline, saved)
-    if not ids or snapshot != _snapshot(root, None)[0]:
-        return None
-    assert saved is not None
-    selection = Selection("selected", "unchanged inputs and complete saved coverage", skipped=len(ids))
-    discovery = Discovery(reused_ids=ids, suite_scoped=bool(scope.suites))
-    return discovery, CapturedOutput(), ExecutionResult([], []), RunCoverage([str(root)], 0), selection, saved
+    selection = Selection("selected", "unchanged inputs and complete saved coverage", skipped=count)
+    discovery = Discovery(reused=True, suite_scoped=bool(scope.suites))
+    return discovery, CapturedOutput(), ExecutionResult([], []), RunCoverage([str(root)], 0), selection, None
 
 
 def _execute(
@@ -314,15 +315,17 @@ def _finish_run(
     """
     Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
     """
-    from engtest.coverage_snapshot import update_snapshot
+    from engtest.coverage_snapshot import activate_scope, update_snapshot
     from engtest.diagnostics import TracePaths, write_diagnostics
 
     exit_code = _exit_code(run)
     inputs = _coverage_inputs(run, discovery, coverage, snapshot, environment, exit_code, previous)
     try:
         paths = write_diagnostics(run, coverage)
-        ids = discovery.reused_ids or {case.id for case in discovery.tests}
-        update_snapshot(run, coverage, ids, previous, inputs)
+        if discovery.reused:
+            activate_scope(run.root, "default" if run.suites else "project")
+        else:
+            update_snapshot(run, coverage, {case.id for case in discovery.tests}, previous, inputs)
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:
@@ -416,7 +419,7 @@ def _coverage_inputs(
     """
     from engtest.selection_baseline import build_baseline, environment_signature
 
-    if snapshot is None or exit_code != ExitCode.SUCCESS:
+    if discovery.reused or snapshot is None or exit_code != ExitCode.SUCCESS:
         return None
     if not run.tests and previous is not None and previous.suites == run.suites:
         return None

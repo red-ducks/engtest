@@ -200,34 +200,42 @@ def unchanged_cases(
     """
     Prove an exact repeat without loading Test Files or narrowing project evidence.
     """
-    from engtest.discovery import Discovery, iter_test_files
     from engtest.selection_baseline import testdata_signature
 
     if saved is None or saved.incomplete or saved.suites != suites or saved.inputs != baseline:
         return set()
     if baseline["environment"] != environment or baseline["files"] != files:
         return set()
-    cases = baseline["cases"]
-    if not cases or case_owners(saved.files) != {"case:" + name for name in cases}:
-        return set()
     test_paths = _verified_test_paths(files, saved, baseline)
     if not test_paths:
         return set()
 
     # Directory discovery also sees ignored tests and virtual environment markers.
-    walk = Discovery(suite_scoped=bool(suites))
-    current = {path.relative_to(root).as_posix() for path in iter_test_files(root, directories, walk)}
-    if walk.errors or current != test_paths:
+    if _current_test_paths(root, suites, directories) != test_paths:
         return set()
     if not baseline.get("testdata") or baseline["testdata"] != testdata_signature(root, files):
         return set()
-    return set(cases)
+    return set(baseline["cases"])
+
+
+def _current_test_paths(root: pathlib.Path, suites: tuple[str, ...], directories: tuple[pathlib.Path, ...]) -> set[str]:
+    """
+    Require a complete directory walk, including Test Files outside Git.
+    """
+    from engtest.discovery import Discovery, iter_test_files
+
+    walk = Discovery(suite_scoped=bool(suites))
+    current = {path.relative_to(root).as_posix() for path in iter_test_files(root, directories, walk)}
+    return set() if walk.errors else current
 
 
 def _verified_test_paths(files: "GitSnapshot", saved: Snapshot, baseline: "Baseline") -> set[str]:
     """
     Check each observed source and every case's own Test File against Git evidence.
     """
+    cases = baseline["cases"]
+    if not cases or case_owners(saved.files) != {"case:" + name for name in cases}:
+        return set()
     for name, records in saved.files.items():
         if name not in files or any(record["sha256_at_export"] != files[name]["digest"] for record in records):
             return set()
@@ -239,6 +247,105 @@ def _verified_test_paths(files: "GitSnapshot", saved: Snapshot, baseline: "Basel
         test_paths.add(name)
 
     return test_paths
+
+
+def _selection_record(
+    count: int,
+    snapshot: bytes,
+    baseline: bytes | None,
+    files: "GitSnapshot",
+    environment: str,
+    suites: tuple[str, ...],
+    paths: set[str],
+    testdata: str | None,
+) -> bytes:
+    """
+    Bind the count to the exact evidence and every input checked by unchanged_cases.
+    """
+    checksum = _checksum(
+        {
+            "version": 1,
+            "count": count,
+            "snapshot": hashlib.sha256(snapshot).hexdigest(),
+            "baseline": hashlib.sha256(baseline).hexdigest() if baseline is not None else None,
+            "files": files,
+            "environment": environment,
+            "suites": suites,
+            "paths": sorted(paths),
+            "testdata": testdata,
+        }
+    )
+    return json.dumps({"version": 1, "count": count, "checksum": checksum}).encode()
+
+
+def _cache_selection(
+    temporary: pathlib.Path,
+    path: pathlib.Path,
+    encoded: bytes,
+    current: Snapshot,
+    inputs: "Baseline",
+    suites: tuple[str, ...],
+) -> None:
+    """
+    Cache only verified observations. Project reuse also needs a matching Full Run Baseline.
+    """
+    from engtest.selection_baseline import encode_baseline, valid_baseline
+
+    if not valid_baseline(inputs) or not inputs.get("testdata") or not _valid_files(current.files):
+        return
+    paths = _verified_test_paths(inputs["files"], current, inputs)
+    if not paths:
+        return
+    record = _selection_record(
+        len(inputs["cases"]),
+        encoded,
+        None if suites else encode_baseline(inputs),
+        inputs["files"],
+        inputs["environment"],
+        suites,
+        paths,
+        inputs["testdata"],
+    )
+    try:
+        temporary.write_bytes(record)
+        temporary.replace(path.with_suffix(".selection"))
+    except OSError:
+        # The Coverage Snapshot remains sufficient for normal selection.
+        return
+
+
+def cached_case_count(
+    root: pathlib.Path,
+    files: "GitSnapshot",
+    environment: str,
+    suites: tuple[str, ...],
+    directories: tuple[pathlib.Path, ...],
+) -> int:
+    """
+    Verify an exact repeat against the saved bytes without decoding coverage observations.
+    """
+    from engtest.selection_baseline import baseline_path, testdata_signature
+
+    path = _path(root, "default" if suites else "project")
+    try:
+        record = path.with_suffix(".selection").read_bytes()
+        count = json.loads(record)["count"]
+        if type(count) is not int or count <= 0:
+            return 0
+        baseline = None if suites else baseline_path(root).read_bytes()
+        expected = _selection_record(
+            count,
+            path.read_bytes(),
+            baseline,
+            files,
+            environment,
+            suites,
+            _current_test_paths(root, suites, directories),
+            testdata_signature(root, files),
+        )
+    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        return 0
+    return count if record == expected else 0
 
 
 def refresh_selection(
@@ -361,7 +468,7 @@ def update_snapshot(
     expected = {"case:" + test_id for test_id in discovered}
     no_work = selected and not run.tests and not run.discovery_errors
     if no_work and previous and previous.suites == run.suites and case_owners(previous.files) == expected:
-        _activate_scope(run.root, "default" if run.suites else "project")
+        activate_scope(run.root, "default" if run.suites else "project")
         return
     if run.target is not None:
         previous = load_snapshot(run.root)
@@ -400,12 +507,15 @@ def _publish_snapshot(run: "RunResult", current: Snapshot, inputs: "Baseline | N
     payload["checksum"] = _checksum(payload)
     with tempfile.TemporaryDirectory(dir=path.parent) as directory:
         temporary = pathlib.Path(directory) / path.name
-        temporary.write_text(json.dumps(payload), encoding="utf-8")
+        encoded = json.dumps(payload).encode()
+        temporary.write_bytes(encoded)
         temporary.replace(path)
-    _activate_scope(run.root, scope)
+        if scope != "explicit" and inputs and not current.incomplete:
+            _cache_selection(temporary, path, encoded, current, inputs, run.suites)
+    activate_scope(run.root, scope)
 
 
-def _activate_scope(root: pathlib.Path, scope: SnapshotScope) -> None:
+def activate_scope(root: pathlib.Path, scope: SnapshotScope) -> None:
     """
     Switch the report without rewriting unchanged observations.
     """
