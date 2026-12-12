@@ -5,8 +5,6 @@ Exercise the project rule for CLI exit-code assertion messages.
 from textwrap import indent
 
 from engtest import param
-from engtest.lint import check
-from lint.rules import cli_exit_code_message
 
 CLI_TEST = "integration/cli/test_report.py"
 
@@ -20,6 +18,8 @@ def test_report(root):
     result = run_engtest(root, "coverage")
     assert result.returncode == 0
 """
+    from engtest.lint import check
+    from lint.rules import cli_exit_code_message
 
     violations = check(cli_exit_code_message, source, path=CLI_TEST)
 
@@ -60,6 +60,8 @@ def test_cli_exit_code_assertion_shapes(body: str, should_report: bool) -> None:
     Report only direct, unmessaged comparisons of results from the CLI helper.
     """
     source = f"def test_report(root):\n{indent(body, '    ')}\n"
+    from engtest.lint import check
+    from lint.rules import cli_exit_code_message
 
     violations = check(cli_exit_code_message, source, path=CLI_TEST)
 
@@ -73,6 +75,8 @@ def test_cli_exit_code_rule_scope(path: str, name: str) -> None:
     Leave other suites and setup helpers outside the CLI assertion convention.
     """
     source = f"def {name}(root):\n    assert run_engtest(root).returncode == 0\n"
+    from engtest.lint import check
+    from lint.rules import cli_exit_code_message
 
     violations = check(cli_exit_code_message, source, path=path)
 

@@ -3,17 +3,6 @@ Exercise lint rules through the source-string API.
 """
 
 from engtest import param
-from engtest.lint import Function, check, rule
-from lint.rules import arrange_act_assert, function_length
-
-
-@rule
-def require_short_function(function: Function) -> None:
-    """
-    Reject fixture functions that span more than one source line.
-    """
-    line_count = function.line_count
-    assert line_count == 1
 
 
 def test_rule_receives_functions() -> None:
@@ -21,6 +10,8 @@ def test_rule_receives_functions() -> None:
     Report a violation for each function whose line count fails the rule.
     """
     source = "def first():\n    pass\n\ndef second():\n    pass\n"
+    from engtest.lint import check
+    from tests.lint_fixtures import require_short_function
 
     violations = check(require_short_function, source)
 
@@ -42,6 +33,9 @@ def test_function_length_limit() -> None:
         + "    # Keep this comment in the line count.\n\n"
         + "    pass\n" * 48
     )
+    from engtest.lint import check
+    from lint.rules import function_length
+
     violations = check(function_length, source)
 
     assert [(item.function, item.message) for item in violations] == [
@@ -124,9 +118,10 @@ def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) ->
     """
     Distinguish phase separators from whitespace inside Python statements.
     """
-    assert_rule = arrange_act_assert
+    from engtest.lint import check
+    from lint.rules import arrange_act_assert
 
-    violations = check(assert_rule, source)
+    violations = check(arrange_act_assert, source)
 
     assert [item.assertion.source for item in violations if item.assertion] == (
         [failed_assertion] if failed_assertion is not None else []
@@ -139,6 +134,8 @@ def test_arrange_act_assert_stays_in_the_test_suite() -> None:
     Apply the layout rule based on the suite's paths.
     """
     source = "def test_helper():\n    return 1\n"
+    from engtest.lint import check
+    from lint.rules import arrange_act_assert
 
     production = check(arrange_act_assert, source, path="src/test_helpers.py")
     tests = check(arrange_act_assert, source, path="tests/helpers.py")
@@ -160,32 +157,12 @@ def test_function_and_block_source() -> None:
         "    # Verify the values.\r\n"
         "    assert first < second"
     )
+    from engtest.lint import check
+    from tests.lint_fixtures import inspect_source
 
     violations = check(inspect_source, source)
 
     assert violations == []
-
-
-@rule
-def inspect_source(function: Function) -> None:
-    """
-    Inspect exact source and Block layout for the decorated async fixture.
-    """
-    assert function.name == "decorated"
-    assert function.line_count == 7
-    assert function.source.startswith("@marker\r\nasync def decorated():")
-    assert '    """Keep me in the function source."""\r\n' in function.source
-    first, second = function.blocks
-    assert first.statements == ("first = 1", "second = 2")
-    assert first.line_count == 1
-    assert first.blank_lines_before == 0
-    assert first.source == "    first = 1; second = 2  # inline\r\n"
-    assert not first.contains_assertion
-    assert second.statements == ("assert first < second",)
-    assert second.line_count == 2
-    assert second.blank_lines_before == 1
-    assert second.source == "    # Verify the values.\r\n    assert first < second"
-    assert second.contains_assertion
 
 
 def test_functions_in_nested_scopes() -> None:
@@ -199,6 +176,8 @@ class Example:
             return 1
         return nested
 """
+    from engtest.lint import check
+    from tests.lint_fixtures import require_short_function
 
     violations = check(require_short_function, source, path="scopes.py")
 

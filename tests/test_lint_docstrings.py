@@ -5,8 +5,6 @@ Exercise the project docstring rule through Engtest's public check API.
 from pathlib import Path
 
 from engtest import param
-from engtest.lint import check
-from lint.docstrings import function_docstring
 
 DEFINITIONS = Path(__file__).parent / "data" / "lint_docstrings" / "definitions.py.txt"
 
@@ -16,6 +14,8 @@ def test_docstrings_cover_every_definition() -> None:
     Require docs on private, async, nested, test, and stub definitions.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
+    from engtest.lint import check
+    from lint.docstrings import function_docstring
 
     violations = check(function_docstring, source, path="definitions.py")
 
@@ -42,6 +42,8 @@ def test_docstrings_must_be_leading_nonblank_strings(first_line: str, valid: boo
     Apply Python's docstring rules and reject empty or whitespace-only text.
     """
     source = f"def sample():\n    # Read a fixture.\n    {first_line}\n"
+    from engtest.lint import check
+    from lint.docstrings import function_docstring
 
     violations = check(function_docstring, source)
 
