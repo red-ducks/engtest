@@ -35,6 +35,7 @@ navbar:
 | **Test Result** | A Test Case outcome with its ID, duration and, on failure, traceback. |
 | **Structural Diff** | Differences by dictionary key, list index or set member in a failed equality assertion. |
 | **Run Diagnostics** | Saved details of selection, order, settings, results, output and traces. |
+| **Coverage Snapshot** | Combined observations from Discovery and the latest valid execution of each Test ID. |
 | **Branch Exit** | One possible transition from a line with multiple destinations, including a possible function exit. |
 | **Observed Arc** | A recorded line transition, including entry to or exit from a code object. |
 

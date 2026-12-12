@@ -1,0 +1,11 @@
+import os
+
+from production import extra, finish
+
+
+def test_path():
+    finish("TAKE_EARLY_EXIT" in os.environ)
+
+
+def test_keep():
+    assert extra() == 3
