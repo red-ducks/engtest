@@ -1,0 +1,15 @@
+import json
+
+decode = json.JSONDecoder.decode
+
+
+def reject_snapshot(self, text, *args, **kwargs):
+    """
+    Fail if the CLI decodes coverage records on a repeat.
+    """
+    if '"sha256_at_export"' in text:
+        raise AssertionError("Decoded coverage observations on an unchanged repeat")
+    return decode(self, text, *args, **kwargs)
+
+
+json.JSONDecoder.decode = reject_snapshot
