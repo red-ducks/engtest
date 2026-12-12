@@ -21,7 +21,7 @@ def project() -> Path:
     """
     root = data.tempdir()
     source = root / "subject.py"
-    source.write_bytes((Path(__file__).parent / "data/saved-selector/subject.py").read_bytes())
+    source.write_bytes((Path(__file__).parent / "data/saved-selector/subject.py.txt").read_bytes())
     folder = root / "tests"
     folder.mkdir()
     (root / "alias").symlink_to(folder, target_is_directory=True)
@@ -82,3 +82,40 @@ def test_rich_summary_preserves_row_label() -> None:
 
     assert "[red]" in output
     assert "50.0%" in output
+
+
+def test_group_unions_case_branches_and_lines() -> None:
+    """
+    Union two selected cases while excluding Discovery's definition line.
+    """
+    root = project()
+    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+    artifact.write_text(artifact.read_text().replace("case:alias/", "case:tests/"))
+    stream = io.StringIO()
+
+    with redirect_stdout(stream):
+        report_saved_coverage(root, test="tests/test_math.py::test_choose")
+
+    assert "subject.py  75.0%  100.0%" in stream.getvalue()
+
+
+def test_selected_evidence_status() -> None:
+    """
+    Distinguish missing, unmatched and stale evidence without inventing zero coverage.
+    """
+    root = project()
+    stream = io.StringIO()
+    target = "tests/test_math.py"
+
+    with redirect_stdout(stream):
+        report_saved_coverage(data.tempdir(), test=target)
+        report_saved_coverage(root, test="tests/test_math.py::test_other")
+        report_saved_coverage(root, Path("missing.py"), test=target)
+        (root / "subject.py").write_text("# changed")
+        report_saved_coverage(root, Path("subject.py"), test=target)
+    missing, unmatched, incomplete, stale = stream.getvalue().splitlines()
+
+    assert "No coverage stats" in missing
+    assert "No matching saved Test ID" in unmatched
+    assert "Incomplete" in incomplete and "No saved coverage for missing.py" in incomplete
+    assert "Stale source" in stale
