@@ -23,9 +23,9 @@ def test_discovers_sample_project(case: Case) -> None:
     } == case.json("expected.json"), discovery.errors
 
 
-def test_unit_discovery_leaves_libcst_unloaded() -> None:
+def test_unit_discovery_leaves_parsers_and_reports_unloaded() -> None:
     """
-    Collect the project's lint tests without paying the parser import cost.
+    Collect unit tests without importing the lint parser, command parser or saved reports.
     """
     root = Path(__file__).resolve().parents[1]
     probe = """\
@@ -36,7 +36,9 @@ from engtest.discovery import discover
 discovery = discover(Path.cwd(), "tests")
 assert not discovery.errors, discovery.errors
 assert any(test.id.startswith("tests/test_lint.py::") for test in discovery.tests)
-assert "libcst" not in sys.modules, "Discovery imported LibCST"
+deferred = ("libcst", "engtest._commands", "engtest.coverage_report", "engtest.times_report")
+loaded = [module for module in deferred if module in sys.modules]
+assert not loaded, f"Discovery imported {loaded}"
 """
 
     result = subprocess.run([sys.executable, "-c", probe], check=False, cwd=root, capture_output=True, text=True)
