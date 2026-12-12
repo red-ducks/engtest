@@ -35,6 +35,8 @@ BASELINE_VERSION = 1
 def environment_signature(workers: "WorkerCount | None") -> str:
     """
     Fingerprint the interpreter, imports, and process settings without storing secrets.
+
+    Codex supplies a new tool-call ID for each command.
     """
     import importlib.metadata
 
@@ -43,7 +45,7 @@ def environment_signature(workers: "WorkerCount | None") -> str:
         "python": [sys.version, sys.executable, sys.platform, sys.path],
         "packages": packages,
         "workers": workers if workers is not None else "auto",
-        "environment": dict(os.environ),
+        "environment": {name: value for name, value in os.environ.items() if name != "CODEX_TOOL_CALL_ID"},
     }
     return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
 
