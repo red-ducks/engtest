@@ -1,4 +1,7 @@
 import shutil
+import subprocess
+import sys
+from pathlib import Path
 
 from engtest import Case, data, param
 from engtest.discovery import discover
@@ -18,3 +21,24 @@ def test_discovers_sample_project(case: Case) -> None:
         "tests": [test.id for test in discovery.tests],
         "errors": [error.path for error in discovery.errors],
     } == case.json("expected.json"), discovery.errors
+
+
+def test_unit_discovery_leaves_libcst_unloaded() -> None:
+    """
+    Collect the project's lint tests without paying the parser import cost.
+    """
+    root = Path(__file__).resolve().parents[1]
+    probe = """\
+import sys
+from pathlib import Path
+from engtest.discovery import discover
+
+discovery = discover(Path.cwd(), "tests")
+assert not discovery.errors, discovery.errors
+assert any(test.id.startswith("tests/test_lint.py::") for test in discovery.tests)
+assert "libcst" not in sys.modules, "Discovery imported LibCST"
+"""
+
+    result = subprocess.run([sys.executable, "-c", probe], check=False, cwd=root, capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr

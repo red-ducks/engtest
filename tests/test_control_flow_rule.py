@@ -1,8 +1,6 @@
 from pathlib import Path
 
 from engtest import param
-from engtest.lint import check
-from lint.rules import no_try_or_else_in_tests
 
 DEFINITIONS = Path(__file__).parent / "data" / "lint_test_control_flow" / "definitions.py.txt"
 
@@ -15,6 +13,8 @@ def test_reports_forbidden_control_flow(path: str) -> None:
     Report disallowed statements with guidance for the test author.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
+    from engtest.lint import check
+    from lint.rules import no_try_or_else_in_tests
 
     violations = check(no_try_or_else_in_tests, source, path=path)
 
@@ -34,6 +34,8 @@ def test_ignores_files_outside_the_test_scope(path: str) -> None:
     Leave production files and non-test suite modules outside the rule.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
+    from engtest.lint import check
+    from lint.rules import no_try_or_else_in_tests
 
     violations = check(no_try_or_else_in_tests, source, path=path)
 
