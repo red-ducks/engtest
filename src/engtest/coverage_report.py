@@ -2,6 +2,7 @@
 Display saved suite coverage in the terminal.
 """
 
+import fnmatch
 import hashlib
 import json
 import pathlib
@@ -21,28 +22,28 @@ from rich.table import Table
 from rich.text import Text
 
 from engtest.coverage_artifact import Arc, FileCoverage, has_branch_attribution, source_label
-from engtest.coverage_snapshot import CoverageByFile, Snapshot, load_snapshot, verify_snapshot
+from engtest.coverage_snapshot import (
+    CoverageByFile,
+    Snapshot,
+    case_owners,
+    load_snapshot,
+    retain_owners,
+    verify_snapshot,
+)
 from engtest.diagnostics import latest_manifest
+from engtest.discovery import TEST_FILE_PATTERN, DiscoveryError, Target, skipped_directory_name, target_path
 from engtest.reporting import terminal_label, use_colour
 
 
-def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) -> None:
+def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None, *, test: str | None = None) -> None:
     """
     Render the latest saved observations without running tests or updating diagnostics.
     """
     console = Console(file=sys.stdout) if use_colour(sys.stdout) else None
     report: Table | Group | str = "No coverage stats available"
     try:
-        saved = _saved_coverage(root)
-        if saved is not None:
-            title, files = saved
-            if not files:
-                report = f"{title} / No coverage stats available. Run engtest --all to refresh."
-            elif file is None:
-                report = _summary_report(root, title, files, console)
-            else:
-                report = _source_report(root, file, title, files, console)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        report = _render_saved(root, file, test, console)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
         pass
     if console is None:
         print(report)
@@ -50,7 +51,29 @@ def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) 
         console.print(Text(report) if isinstance(report, str) else report)
 
 
-def _saved_coverage(root: pathlib.Path) -> tuple[str, CoverageByFile] | None:
+def _render_saved(
+    root: pathlib.Path, file: pathlib.Path | None, test: str | None, console: Console | None
+) -> Table | Group | str:
+    """
+    Keep selection status visible for source diagnostics and summary reports.
+    """
+    saved = _saved_coverage(root, test, file)
+    if saved is None:
+        return "No coverage stats available"
+    title, files = saved
+    if not files:
+        return title if test is not None else f"{title} / No coverage stats available. Run engtest --all to refresh."
+    if file is None:
+        return _summary_report(root, title, files, console)
+    report = _source_report(root, file, title, files, console)
+    if test is not None and isinstance(report, str) and not report.startswith(title):
+        return f"{title} / {report}"
+    return report
+
+
+def _saved_coverage(
+    root: pathlib.Path, test: str | None, file: pathlib.Path | None
+) -> tuple[str, CoverageByFile] | None:
     """
     Prefer the suite snapshot and clearly identify older run-only evidence.
     """
@@ -65,9 +88,67 @@ def _saved_coverage(root: pathlib.Path) -> tuple[str, CoverageByFile] | None:
         title += " / Incomplete"
     if snapshot.stale:
         title += " / Stale source"
+    if test is not None:
+        title, selected = _selected_coverage(root, snapshot, title, test)
+        if file is not None and snapshot.stale:
+            name = source_label(root, (root / file).resolve())
+            if name in snapshot.stale:
+                return f"{title} / Source differs from the saved run: {terminal_label(name)}", {}
+        return title, selected
     for name in snapshot.stale:
         snapshot.files[name] = []
     return title, snapshot.files
+
+
+def _selected_coverage(root: pathlib.Path, snapshot: Snapshot, title: str, test: str) -> tuple[str, CoverageByFile]:
+    """
+    Match saved case owners without importing or executing test files.
+    """
+    target = Target.parse(test)
+    title = f"{title} / {terminal_label(test)}"
+    if isinstance(target, DiscoveryError):
+        return f"{title} / {target.message}", {}
+    path, directory = target_path(root, target)
+    owners = {owner for owner in case_owners(snapshot.files) if _matches_owner(root, owner, path, directory, target)}
+    if not owners:
+        return f"{title} / No matching saved Test ID", {}
+    return title, retain_owners(snapshot.files, owners)
+
+
+def _matches_owner(root: pathlib.Path, owner: str, path: pathlib.Path, directory: bool, target: Target) -> bool:
+    """
+    Compare a saved Test ID with the Target's path, function pattern and literal row.
+    """
+    case = Target.parse(owner.removeprefix("case:"))
+    if isinstance(case, DiscoveryError) or not case.path or not case.function_pattern:
+        return False
+    file = root / case.path
+    function = case.function_pattern
+    valid_function = function.startswith("test_") and function.isidentifier()
+    if not valid_function or not fnmatch.fnmatchcase(file.name, TEST_FILE_PATTERN):
+        return False
+    if directory and not _in_directory(file, path):
+        return False
+    if not directory and file != path:
+        return False
+    return fnmatch.fnmatchcase(function, target.function_pattern or "*") and (
+        target.row_label is None or target.row_label == case.row_label
+    )
+
+
+def _in_directory(file: pathlib.Path, path: pathlib.Path) -> bool:
+    """
+    Respect the same recursive boundaries as discovery beneath the selected directory.
+    """
+    parents = (parent for parent in file.parents if parent.is_relative_to(path) and parent != path)
+    return file.is_relative_to(path) and not any(_skipped_directory(parent) for parent in parents)
+
+
+def _skipped_directory(path: pathlib.Path) -> bool:
+    """
+    Apply recursive discovery exclusions below the selected directory.
+    """
+    return path.is_symlink() or skipped_directory_name(path.name) or (path / "pyvenv.cfg").is_file()
 
 
 def _legacy_coverage(root: pathlib.Path) -> Snapshot | None:
@@ -113,7 +194,7 @@ def _summary_report(
         lines = [title, "File  Line  Branch"]
         lines.extend(f"{terminal_label(name)}  {line.plain}  {branch.plain}" for name, line, branch in rows)
         return "\n".join(lines)
-    table = Table(title=title, box=box.ROUNDED, header_style="bold cyan")
+    table = Table(title=Text(title), box=box.ROUNDED, header_style="bold cyan")
     table.add_column("File", overflow="fold")
     table.add_column("Line", justify="right", no_wrap=True)
     table.add_column("Branch", justify="right", no_wrap=True)

@@ -322,3 +322,19 @@ def test_target_cannot_credit_source_edited_during_execution() -> None:
     assert result.returncode == 0, result.stderr + result.stdout
     assert "Incomplete" in report.stdout
     assert "subject.py" not in report.stdout
+
+
+def test_coverage_selects_saved_test_without_discovery_lines() -> None:
+    """
+    Annotate only lines executed by the selected saved case.
+    """
+    root = data.tempdir()
+    write(root, "test_one.py", PASSING_TEST)
+    run = run_engtest(root, "--all")
+    assert run.returncode == 0, run.stderr + run.stdout
+
+    result = run_engtest(root, "coverage", "test_one.py", "--test", "test_one.py::test_*")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "missed  def test_success" in result.stdout
+    assert "hit         assert True" in result.stdout
