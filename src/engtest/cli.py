@@ -152,6 +152,23 @@ def _coverage_command(file: pathlib.Path | None = None, /, *, test: str | None =
     return ExitCode.SUCCESS
 
 
+@app.command(
+    name="lines",
+    usage="Usage: engtest lines [-h] [PATH]",
+    help_epilogue="Examples\n  engtest lines\n  engtest lines src/engtest\n  engtest lines README.md",
+)
+def _lines_command(path: pathlib.Path | None = None, /) -> ExitCode:
+    """
+    Count Python and Markdown lines without running project code.
+
+    Args:
+        path: Show per-file counts for this directory or file. Omit for a project overview.
+    """
+    from engtest.lines_report import report_lines
+
+    return ExitCode(report_lines(pathlib.Path.cwd(), path))
+
+
 @app.command(name="times", usage="Usage: engtest times [-h]")
 def _times_command() -> ExitCode:
     """

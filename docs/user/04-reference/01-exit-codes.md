@@ -17,6 +17,7 @@ aliases:
   A diagnostics write error or an unevaluable minimum preserves an existing
   nonzero test result.
 - **Assertions** — Tests and lint reject optimized Python (`-O`) with code 2.
+- **Line counts** — `engtest lines` exits 0 for complete reports and 2 for invalid input or partial reports.
 - **Reports** — Help, `engtest times` and `engtest coverage` exit 0 for valid
   requests, even when saved results are unavailable.
 
