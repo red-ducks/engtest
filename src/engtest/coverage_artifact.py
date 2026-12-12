@@ -33,6 +33,7 @@ class RunCoverage:
     shards: list[CoverageShard] = dataclasses.field(default_factory=list)
     unavailable: str | None = None
     partial_reason: str | None = None
+    initial_digests: dict[str, str | None] = dataclasses.field(default_factory=dict)
 
 
 def has_branch_attribution(

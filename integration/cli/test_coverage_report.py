@@ -99,9 +99,9 @@ def test_coverage_reports_saved_line_and_branch_percentages(workers: str) -> Non
     assert unobserved.stdout == "No saved coverage for app/unimported.py\n"
 
 
-def test_coverage_uses_the_latest_run_even_when_partial() -> None:
+def test_coverage_retains_cases_across_a_failed_target() -> None:
     """
-    Label a failed Target run and show its files instead of an older full run's.
+    Mark the snapshot incomplete and preserve valid cases outside a failed Target.
     """
     root = data.tempdir()
     write(root, "test_older.py", PASSING_TEST)
@@ -116,11 +116,11 @@ def test_coverage_uses_the_latest_run_even_when_partial() -> None:
     source = run_engtest(root, "coverage", "coverage/test_newer.py")
 
     assert result.returncode == 0, result.stderr
-    assert "Partial run" in result.stdout and "Targeted run" in result.stdout
+    assert "Incomplete" in result.stdout
     assert "coverage/test_newer.py" in result.stdout
-    assert "test_older.py" not in result.stdout
+    assert coverage_percentages(result.stdout, "test_older.py") == ("100.0%", "-")
     assert source.returncode == 0, source.stderr
-    assert "Partial run" in source.stdout and "Targeted run" in source.stdout
+    assert "Incomplete" in source.stdout
 
 
 @param("0")
@@ -153,9 +153,9 @@ def test_coverage_shows_saved_source_and_branch_exits(workers: str) -> None:
     assert set(root.glob(".engtest/runs/*/run.json")) == manifests
 
 
-def test_coverage_displays_saved_branches_after_source_changes() -> None:
+def test_coverage_rejects_saved_branches_after_source_changes() -> None:
     """
-    Keep the saved branch percentage when line coverage can no longer be calculated.
+    Reject both percentages when the source changes before another run.
     """
     root = data.tempdir()
     app = root / "app"
@@ -170,7 +170,8 @@ def test_coverage_displays_saved_branches_after_source_changes() -> None:
     source = run_engtest(root, "coverage", "app/production.py")
 
     assert result.returncode == 0, result.stderr
-    assert coverage_percentages(result.stdout, "app/production.py") == ("-", "50.0%")
+    assert coverage_percentages(result.stdout, "app/production.py") == ("-", "-")
+    assert "Stale" in result.stdout
     assert source.returncode == 0, source.stderr
     assert source.stdout.strip() == "Source differs from the saved run: app/production.py"
 
@@ -191,6 +192,7 @@ def test_coverage_reports_incomplete_branch_attribution(
     shutil.copy(FIXTURES / "test_production.py.txt", root / "test_production.py")
     setup = run_engtest(root, "-n", "0")
     assert setup.returncode == 0, setup.stderr + setup.stdout
+    (root / ".engtest/coverage-snapshot.json").unlink()
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     payload = json.loads(artifact.read_bytes())
     file = payload["shards"][0]["files"]["app/production.py"]
@@ -231,6 +233,7 @@ def test_coverage_reads_line_only_runs() -> None:
     source = run_engtest(root, "coverage", "./source.py")
 
     assert result.returncode == 0, result.stderr
+    assert "Legacy run" in result.stdout
     assert coverage_percentages(result.stdout, "source.py") == ("50.0%", "-")
     assert source.returncode == 0, source.stderr
     assert "Branch coverage unavailable" in source.stdout
@@ -252,9 +255,9 @@ def test_coverage_terminal_respects_plain_output(marker: str) -> None:
     summary = terminal_coverage(root, **environment)
     source = terminal_coverage(root, Path("source.py"), **environment)
 
-    assert summary == "Saved coverage\nFile  Line  Branch\nsource.py  50.0%  -\n"
+    assert summary == "Legacy run / Incomplete\nFile  Line  Branch\nsource.py  50.0%  -\n"
     assert source.splitlines() == [
-        "Saved coverage / source.py",
+        "Legacy run / Incomplete / source.py",
         "1  hit     first = 1",
         "2  missed  second = 2",
         "Branch coverage unavailable",
@@ -273,5 +276,49 @@ def test_coverage_human_terminal_keeps_rich_output() -> None:
     assert any(corner in summary for corner in ("╭", "┌"))
     assert "source.py" in summary
     assert re.search(r"\x1b\[33m *50\.0%\x1b\[0m", summary), summary
-    assert "Saved coverage / source.py" in source
+    assert "Legacy run / Incomplete / source.py" in source
     assert "\x1b[32mhit" in source and "\x1b[31mmissed" in source
+
+
+def test_rerun_replaces_lines_and_branches_without_losing_skipped_hits() -> None:
+    """
+    Replace one case across workers even when the source bytes are unchanged.
+    """
+    root = data.tempdir()
+    shutil.copy(FIXTURES / "production.py", root)
+    test = root / "test_replace.py"
+    shutil.copy(FIXTURES.parent / "coverage/test_replace.py.txt", test)
+    first = run_engtest(root, "--all", "-n", "2", env=dict(os.environ, TAKE_EARLY_EXIT="yes"))
+    assert first.returncode == 0, first.stderr + first.stdout
+    env = os.environ.copy()
+    env.pop("TAKE_EARLY_EXIT", None)
+
+    rerun = run_engtest(root, "test_replace.py::test_path", "-n", "0", env=env)
+    report = run_engtest(root, "coverage")
+    source = run_engtest(root, "coverage", "production.py")
+    test.rename(root / "test_renamed.py")
+    renamed = run_engtest(root, "coverage")
+
+    assert rerun.returncode == 0, rerun.stderr + rerun.stdout
+    assert coverage_percentages(report.stdout, "production.py") == ("80.0%", "50.0%")
+    assert "missed -> line 3" in source.stdout
+    assert "hit -> exit" in source.stdout
+    assert "Stale" in renamed.stdout
+    assert "production.py" not in renamed.stdout
+
+
+def test_target_cannot_credit_source_edited_during_execution() -> None:
+    """
+    Reject hits recorded before the target replaced its own dependency.
+    """
+    root = data.tempdir()
+    fixtures = FIXTURES.parent / "coverage"
+    shutil.copy(fixtures / "subject.py", root)
+    shutil.copy(fixtures / "test_changed.py.txt", root / "test_changed.py")
+
+    result = run_engtest(root, "-n", "0", "test_changed.py")
+    report = run_engtest(root, "coverage")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "Incomplete" in report.stdout
+    assert "subject.py" not in report.stdout

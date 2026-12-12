@@ -254,9 +254,10 @@ def test_a_new_test_file_cannot_hide_discovery_side_effects() -> None:
     assert run["selection"]["mode"] == "full"
 
 
-@param("0")
-@param("2")
-def test_a_full_run_uses_current_source_despite_stale_bytecode(workers: str) -> None:
+@param("0", "--all")
+@param("2", "--all")
+@param("0", "test_rows.py")
+def test_runs_use_current_source_despite_stale_bytecode(workers: str, scope: str) -> None:
     """
     A same-size source edit must reach the tests before a baseline is published.
     """
@@ -269,11 +270,12 @@ def test_a_full_run_uses_current_source_despite_stale_bytecode(workers: str) -> 
     _copy(root, "same_size_subject.py.txt", "subject.py")
     os.utime(subject, ns=(timestamps.st_atime_ns, timestamps.st_mtime_ns))
 
-    result, run = _run(root, "--all", workers=workers)
+    target = scope == "test_rows.py"
+    result, run = _run(root, scope, workers=workers)
 
     assert result.returncode == 1, result.stdout
-    assert _ids(run) == INITIAL_TESTS
-    assert not (root / BASELINE).exists()
+    assert _ids(run) == (INITIAL_TESTS - {UNRELATED_TEST} if target else INITIAL_TESTS)
+    assert (root / BASELINE).exists() == target
 
 
 def _git_project() -> pathlib.Path:
@@ -341,3 +343,25 @@ def _ids(manifest: dict[str, Any]) -> set[str]:
     Collect executed Test IDs without depending on dispatch order.
     """
     return {test["id"] for test in manifest["tests"]}
+
+
+def test_suite_coverage_survives_skipped_and_selected_runs() -> None:
+    """
+    Preserve the unaffected row and test across no-op and affected runs.
+    """
+    root = _git_project()
+    _, full = _run(root, "--all")
+    initial = run_engtest(root, "coverage")
+    _, skipped = _run(root)
+    unchanged = run_engtest(root, "coverage")
+    _copy(root, "changed_subject.py.txt", "subject.py")
+
+    _, selected = _run(root)
+    updated = run_engtest(root, "coverage")
+
+    assert _ids(full) == INITIAL_TESTS
+    assert not _ids(skipped)
+    assert unchanged.stdout == initial.stdout
+    assert _ids(selected) == {MAPPED_ROW}
+    assert "100.0%" in updated.stdout
+    assert updated.stdout == initial.stdout
