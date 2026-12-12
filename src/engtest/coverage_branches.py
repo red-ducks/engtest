@@ -16,6 +16,9 @@ from coverage.exceptions import CoverageException, CoverageWarning
 
 from engtest.coverage_artifact import Arc, FileCoverage
 
+# Only reuse internal reporter state on versions with verified semantics.
+BRANCH_REUSE_SUPPORTED = coverage.version_info[:2] == (7, 18)
+
 _REPORT_ERRORS = (
     CoverageException,
     CoverageWarning,
@@ -27,6 +30,7 @@ _REPORT_ERRORS = (
 )
 _ADAPTER_ERRORS = _REPORT_ERRORS + (ImportError, AttributeError, RuntimeError)
 _MAX_SNAPSHOTS = 128
+_MAX_OBSERVATIONS = 256
 
 
 def _configured_coverage() -> Coverage:
@@ -44,16 +48,16 @@ def _configured_coverage() -> Coverage:
 class BranchAnalyzer:
     def __init__(self) -> None:
         """
-        Reuse parsed snapshots for the lifetime of a collector.
+        Reuse parsed snapshots and identical paths for the lifetime of a collector.
         """
         self._snapshots: dict[str, tuple[FileReporter, list[Arc]]] = {}
+        self._observations: dict[tuple[str, tuple[Arc, ...]], list[Arc]] = {}
 
     def analyze(self, sources: dict[str, bytes], files: dict[str, FileCoverage]) -> str | None:
         """
         Compute all attributions before publishing any of this export.
         """
-        # Only reuse internal reporter state on versions with verified semantics.
-        if coverage.version_info[:2] != (7, 18):
+        if not BRANCH_REUSE_SUPPORTED:
             return analyze_branches(sources, files)
         try:
             results = {name: self._branches(source, files[name]) for name, source in sources.items()}
@@ -70,16 +74,24 @@ class BranchAnalyzer:
         """
         data = CoverageData(no_disk=True)
         try:
-            reporter, branches = self._snapshot(source, file["sha256_at_export"], data)
+            digest = file["sha256_at_export"]
+            reporter, branches = self._snapshot(source, digest, data)
             if not branches:
                 return [], {owner: [] for owner in file["observed_arcs"]}
 
             observed = {}
             for owner, arcs in file["observed_arcs"].items():
-                data.set_context(owner)
-                data.add_arcs({reporter.filename: arcs})
-                data.set_query_context(owner)
-                observed[owner] = _observed_exits(_branch_record(data, reporter), branches)
+                # Owners share the calculation, never the exported lists.
+                key = digest, tuple(arcs)
+                if key not in self._observations:
+                    data.set_context(owner)
+                    data.add_arcs({reporter.filename: arcs})
+                    data.set_query_context(owner)
+                    exits = _observed_exits(_branch_record(data, reporter), branches)
+                    if len(self._observations) >= _MAX_OBSERVATIONS:
+                        self._observations.pop(next(iter(self._observations)))
+                    self._observations[key] = exits
+                observed[owner] = self._observations[key].copy()
             return branches.copy(), observed
         finally:
             data.close(force=True)

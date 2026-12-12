@@ -3,11 +3,14 @@ Check branch attribution for successive snapshots within a run.
 """
 
 import hashlib
+from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+import coverage
+
 from engtest.coverage_artifact import Arc, FileCoverage
-from engtest.coverage_branches import BranchAnalyzer, analyze_branches
+from engtest.coverage_branches import BRANCH_REUSE_SUPPORTED, BranchAnalyzer, analyze_branches
 
 SOURCE = b"""def choose(value):
     if (
@@ -102,3 +105,41 @@ def test_branch_analysis_matches_public_report() -> None:
     assert actual == expected
     assert actual["possible_branches"] == [(3, 4), (3, 5)]
     assert actual["observed_branches"] == {"case:take": [(3, 4)], "case:skip": [(3, 5)]}
+
+
+def test_identical_worker_arcs_reuse_exits_across_owners() -> None:
+    """
+    Keep independent exits for a later owner even when fresh analysis is unavailable.
+    """
+    analyzer = BranchAnalyzer()
+    sources = {"choose.py": SOURCE}
+    first = _file(SOURCE, {"worker-discovery": [(3, 5)]})
+    second = _file(SOURCE, {"case:a": [(3, 5)], "case:b": [(3, 5)]})
+
+    first_error = analyzer.analyze(sources, {"choose.py": first})
+    first["observed_branches"]["worker-discovery"].clear()
+    with ExitStack() as stack:
+        if BRANCH_REUSE_SUPPORTED:
+            stack.enter_context(patch.object(coverage.CoverageData, "add_arcs", side_effect=OSError("unavailable")))
+        second_error = analyzer.analyze(sources, {"choose.py": second})
+
+    assert first_error is second_error is None
+    assert second["observed_branches"] == {"case:a": [(2, 5)], "case:b": [(2, 5)]}
+    assert second["observed_branches"]["case:a"] is not second["observed_branches"]["case:b"]
+
+
+def test_identical_worker_arcs_follow_the_exported_source() -> None:
+    """
+    Attribute the same physical transition to a moved condition after an edit.
+    """
+    analyzer = BranchAnalyzer()
+    changed = b"def choose(value):\n\n    if value:\n\n        return True\n"
+    first = _file(SOURCE, {"case:a": [(3, 5)]})
+    second = _file(changed, {"case:a": [(3, 5)]})
+
+    first_error = analyzer.analyze({"choose.py": SOURCE}, {"choose.py": first})
+    second_error = analyzer.analyze({"choose.py": changed}, {"choose.py": second})
+
+    assert first_error is second_error is None
+    assert first["observed_branches"] == {"case:a": [(2, 5)]}
+    assert second["observed_branches"] == {"case:a": [(3, 5)]}
