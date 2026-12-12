@@ -51,32 +51,28 @@ def read_git_snapshot(root: pathlib.Path) -> GitSnapshot:
     sides without relying on Git rename heuristics.
     """
     top_level = _git(root, "rev-parse", "--show-toplevel").removesuffix(b"\n")
-    if pathlib.Path(os.fsdecode(top_level)).resolve() != root.resolve():
+    root = root.resolve()
+    if pathlib.Path(os.fsdecode(top_level)).resolve() != root:
         raise SnapshotError("start engtest at the Git working tree root")
 
-    index = _index(root)
-    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
-    paths = set(index)
-    for entry in filter(None, untracked.split(b"\0")):
-        name = os.fsdecode(entry)
-        parts = pathlib.PurePosixPath(name).parts
-        if parts[0] == ".engtest" or "__pycache__" in parts or name.endswith(".pyc"):
+    paths = _git_paths(root)
+    return {name: _file_state(root, name, paths[name]) for name in sorted(paths)}
+
+
+def _git_paths(root: pathlib.Path) -> dict[str, str | None]:
+    """
+    Tag records so even untracked names containing tabs cannot mimic index entries.
+    """
+    result: dict[str, str | None] = {}
+    entries = _git(root, "ls-files", "--stage", "--others", "--exclude-standard", "-t", "-z")
+    for record in filter(None, entries.split(b"\0")):
+        tag, entry = record.split(b" ", 1)
+        if tag == b"?":
+            name = os.fsdecode(entry)
+            if _include_untracked(name):
+                result[name] = None
             continue
-        if name.endswith("/"):
-            raise SnapshotError(f"unsupported nested Git repository at {name!r}")
-        paths.add(name)
 
-    root = root.resolve()
-    return {name: _file_state(root, name, index.get(name)) for name in sorted(paths)}
-
-
-def _index(root: pathlib.Path) -> dict[str, str]:
-    """
-    Read staged blob identities and reject unmerged or unsupported entries.
-    """
-    result = {}
-    entries = _git(root, "ls-files", "--stage", "-z")
-    for entry in filter(None, entries.split(b"\0")):
         metadata, path = entry.split(b"\t", 1)
         name = os.fsdecode(path)
         mode, object_id, stage = metadata.split()
@@ -88,15 +84,46 @@ def _index(root: pathlib.Path) -> dict[str, str]:
     return result
 
 
+def _include_untracked(name: str) -> bool:
+    """
+    Ignore generated files and refuse repositories whose contents Git omits.
+    """
+    parts = name.split("/")
+    if parts[0] == ".engtest" or "__pycache__" in parts or name.endswith(".pyc"):
+        return False
+    if name.endswith("/"):
+        raise SnapshotError(f"unsupported nested Git repository at {name!r}")
+    return True
+
+
+def _inspect_working_file(root: pathlib.Path, name: str) -> tuple[str, int]:
+    """
+    Check links below the resolved root without resolving its ancestors per file.
+    """
+    if os.name != "posix":
+        # Retain native resolution for junctions and other Windows reparse points.
+        path = root / name
+        if path.resolve() != path:
+            raise SnapshotError(f"unsupported symbolic link at {name!r}")
+        return os.fspath(path), path.lstat().st_mode
+
+    current = os.fspath(root)
+    for part in name.split("/"):
+        if part in {"", ".", ".."}:
+            raise SnapshotError(f"invalid Git working path {name!r}")
+        current = os.path.join(current, part)
+        mode = os.lstat(current).st_mode
+        if stat.S_ISLNK(mode):
+            raise SnapshotError(f"unsupported symbolic link at {name!r}")
+    return current, mode
+
+
 def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
     """
     Combine the staged identity with the current file digest or deletion state.
     """
-    path = root / name
     try:
-        if path.resolve() != path:
-            raise SnapshotError(f"unsupported symbolic link at {name!r}")
-        mode = path.lstat().st_mode
+        path, mode = _inspect_working_file(root, name)
     except (FileNotFoundError, NotADirectoryError):
         return FileState(digest=None, index=index, executable=False)
     except (OSError, RuntimeError) as exc:
@@ -108,7 +135,7 @@ def _file_state(root: pathlib.Path, name: str, index: str | None) -> FileState:
     if not stat.S_ISREG(mode):
         raise SnapshotError(f"unsupported Git working file at {name!r}")
     try:
-        with path.open("rb") as file:
+        with open(path, "rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
     except OSError as exc:
         raise SnapshotError(f"could not read {name!r} in the Git working tree") from exc
