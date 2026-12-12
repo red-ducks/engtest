@@ -20,6 +20,7 @@ UNRELATED_TEST = "test_other.py::test_unrelated"
 NEW_TEST = "test_new.py::test_new"
 INITIAL_TESTS = {MAPPED_ROW, UNRELATED_ROW, UNRELATED_TEST}
 BASELINE = pathlib.Path(".engtest/selection-baseline.json")
+SNAPSHOT = pathlib.Path(".engtest/coverage-snapshot.json")
 
 
 @param("0")
@@ -342,3 +343,73 @@ def test_suite_coverage_survives_skipped_and_selected_runs() -> None:
     assert _ids(selected) == {MAPPED_ROW}
     assert "100.0%" in updated.stdout
     assert updated.stdout == initial.stdout
+
+
+@param(False)
+@param(True)
+def test_suite_coverage_refreshes_after_successive_source_edits(keep_helper_edit: bool) -> None:
+    """
+    Refresh one row and its lost helper coverage after reverting two edits.
+    """
+    root = _git_project()
+    _copy(root, "coverage_subject.py.txt", "subject.py")
+    _copy(root, "coverage_helper.py.txt", "coverage_helper.py")
+    first, _ = _run(root, "--all")
+    assert first.returncode == 0, first.stderr + first.stdout
+    initial_subject = run_engtest(root, "coverage", "subject.py")
+    initial_helper = run_engtest(root, "coverage", "coverage_helper.py")
+    _copy(root, "coverage_subject_b.py.txt", "subject.py")
+    if keep_helper_edit:
+        _copy(root, "coverage_helper_changed.py.txt", "coverage_helper.py")
+    b, run_b = _run(root)
+    assert b.returncode == 0, b.stderr + b.stdout
+    _copy(root, "coverage_subject_c.py.txt", "subject.py")
+    c, run_c = _run(root)
+    assert c.returncode == 0, c.stderr + c.stdout
+    lost_helper = run_engtest(root, "coverage", "coverage_helper.py")
+    _copy(root, "coverage_subject.py.txt", "subject.py")
+
+    reverted, refreshed = _run(root)
+    subject = run_engtest(root, "coverage", "subject.py")
+    helper = run_engtest(root, "coverage", "coverage_helper.py")
+    repeat, repeated = _run(root)
+    fresh, _ = _run(root, "--all")
+    full_helper = run_engtest(root, "coverage", "coverage_helper.py")
+    full_subject = run_engtest(root, "coverage", "subject.py")
+
+    assert reverted.returncode == 0, reverted.stderr + reverted.stdout
+    assert repeat.returncode == 0, repeat.stderr + repeat.stdout
+    assert fresh.returncode == 0, fresh.stderr + fresh.stdout
+    assert _ids(run_b) == _ids(run_c) == _ids(refreshed) == {MAPPED_ROW}
+    assert _ids(repeated) == ({MAPPED_ROW} if keep_helper_edit else set())
+    assert "No saved coverage" in lost_helper.stdout
+    assert subject.stdout == full_subject.stdout
+    assert (subject.stdout == initial_subject.stdout) != keep_helper_edit
+    assert helper.stdout == full_helper.stdout
+    assert "hit ->" in subject.stdout
+    assert ("return result" in helper.stdout) == keep_helper_edit
+    assert (helper.stdout == initial_helper.stdout) != keep_helper_edit
+
+
+@param("{")
+@param("[" * 10_000 + "]" * 10_000)
+def test_an_unreadable_coverage_snapshot_triggers_one_full_refresh(contents: str) -> None:
+    """
+    Rebuild the evidence and resume skipping on an unchanged suite.
+    """
+    root = _git_project()
+    initial, _ = _run(root, "--all")
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    (root / SNAPSHOT).write_text(contents, encoding="utf-8")
+
+    result, fallback = _run(root)
+    refreshed = (root / SNAPSHOT).read_bytes()
+    repeat, skipped = _run(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert repeat.returncode == 0, repeat.stderr + repeat.stdout
+    assert fallback["selection"]["mode"] == "full"
+    assert "coverage snapshot" in fallback["selection"]["reason"]
+    assert _ids(fallback) == INITIAL_TESTS
+    assert _ids(skipped) == set()
+    assert (root / SNAPSHOT).read_bytes() == refreshed

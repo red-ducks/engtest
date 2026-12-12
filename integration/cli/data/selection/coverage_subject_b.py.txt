@@ -1,0 +1,4 @@
+def current_value():
+    from coverage_helper import helper_value
+
+    return abs(helper_value()) + 1

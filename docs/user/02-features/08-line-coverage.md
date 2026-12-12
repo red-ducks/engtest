@@ -4,8 +4,13 @@ title: Inspect per-test coverage
 
 Read the **Coverage Snapshot** without rerunning tests. A full run builds
 it. Each rerun replaces that Test ID’s lines and branches, including hits
-it lost. Skipped cases keep their valid observations. An all-skipped run
-leaves the snapshot alone.
+it lost. Skipped cases keep their valid observations.
+
+An automatic run also checks the inputs behind the saved coverage. If you
+revert an edit, it can rerun the cases whose observations came from the
+edited source. If the saved evidence is missing, incomplete, or too broad
+to identify those cases safely, Engtest explains why it runs the full
+suite. An all-skipped run leaves valid coverage alone.
 
 | Command | Result |
 | --- | --- |
@@ -36,7 +41,9 @@ and test-created subprocesses.
 
 ## Run artifacts
 
-The suite snapshot lives in `.engtest/coverage-snapshot.json`.
+The suite snapshot lives in `.engtest/coverage-snapshot.json`. It saves
+those observations and their input identities as one record. Using a
+single snapshot keeps storage bounded and can require a rerun after a revert.
 For one run, open `.engtest/runs/<run>/run.json` and check `coverage.workers` for the resolved
 count and `coverage.status` for availability.
 

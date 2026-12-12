@@ -40,7 +40,7 @@ def _record(
     shard = CoverageShard(id="serial", files={source.name: record})
     coverage = RunCoverage([str(root)], 0, [shard], unavailable="trace lost" if unavailable else None)
     coverage.initial_digests[source.name] = record["sha256_at_export"]
-    update_snapshot(run, coverage, discovered)
+    update_snapshot(run, coverage, discovered, load_snapshot(root, verify_source=False) if selected else None)
 
 
 @param(True)
@@ -77,6 +77,7 @@ def test_unmeasured_rerun_invalidates_just_the_executed_case() -> None:
 @param("version")
 @param("damage")
 @param("truncated")
+@param("shape")
 def test_bad_snapshot_does_not_supply_skipped_cases(problem: str) -> None:
     """
     Reject unknown versions independently of checksum and decoding failures.
@@ -85,9 +86,12 @@ def test_bad_snapshot_does_not_supply_skipped_cases(problem: str) -> None:
     _record(root, False, {FIRST, SECOND}, FIRST, SECOND)
     path = root / ".engtest/coverage-snapshot.json"
     payload = json.loads(path.read_bytes())
-    if problem == "version":
+    if problem in {"version", "shape"}:
         del payload["checksum"]
-        payload["version"] = 999
+        if problem == "version":
+            payload["version"] = 999
+        if problem == "shape":
+            payload["files"] = []
         payload["checksum"] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     if problem == "damage":
         payload["incomplete"] = True
