@@ -14,6 +14,7 @@ from engtest import data, param
 from integration.cli_support import (
     ADDITION_TEST,
     executed_ids,
+    invoke_cli,
     read_run,
     run_engtest,
     write,
@@ -89,7 +90,7 @@ def test_usage_error_identifies_option(args: tuple[str, ...], option: str) -> No
     """
     root = data.tempdir()
 
-    result = run_engtest(root, *args)
+    result = invoke_cli(root, *args)
 
     assert result.returncode == 2, result.stderr + result.stdout
     assert option in result.stderr
@@ -378,7 +379,7 @@ def test_command_help(args: tuple[str, ...], option: str, example: str) -> None:
     """
     root = _invalid_project()
 
-    result = run_engtest(root, *args)
+    result = invoke_cli(root, *args)
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert option in result.stdout

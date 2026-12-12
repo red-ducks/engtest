@@ -6,6 +6,7 @@ from engtest import data, param
 from integration.cli_support import (
     PASSING_TEST,
     executed_ids,
+    invoke_cli,
     read_run,
     run_engtest,
     write,
@@ -93,7 +94,7 @@ def test_invalid_config_stops_before_discovery(config: str, setting: str) -> Non
     write(root, "pyproject.toml", config)
     write(root, "test_example.py", "raise AssertionError('imported')", PASSING_TEST)
 
-    result = run_engtest(root)
+    result = invoke_cli(root)
 
     assert result.returncode == 2, result.stderr + result.stdout
     assert "pyproject.toml" in result.stderr

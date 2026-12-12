@@ -134,7 +134,7 @@ def cli_exit_code_message(function: Function) -> None:
     """
     Require diagnostic messages on direct CLI exit-code checks.
 
-    CLI tests import run_engtest at module scope. The lint source view contains
+    CLI tests import helpers at module scope. The lint source view contains
     only the test function, so an unshadowed call uses that suite convention.
     """
     if Path(function.path).parts[:2] != ("integration", "cli"):
@@ -225,7 +225,7 @@ def _is_run_call(node: cst.BaseExpression | None, wrapper: MetadataWrapper) -> b
     return (
         isinstance(node, cst.Call)
         and isinstance(node.func, cst.Name)
-        and node.func.value == "run_engtest"
+        and node.func.value in {"run_engtest", "invoke_cli"}
         and not _bindings(node.func, wrapper)
         and not _has_untracked_binding(node.func, wrapper)
     )
