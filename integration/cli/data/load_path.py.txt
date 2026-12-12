@@ -1,0 +1,8 @@
+from engtest import data
+
+
+def test_load():
+    """
+    Request the same local file in each invalid layout.
+    """
+    data.path("fixture.txt")

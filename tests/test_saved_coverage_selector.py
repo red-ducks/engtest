@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from engtest import data, param
-from engtest.coverage_report import report_saved_coverage
 
 
 def project() -> Path:
@@ -52,6 +51,7 @@ def test_selected_source(target: str, taken: str, missed: str) -> None:
     """
     root = project()
     stream = io.StringIO()
+    from engtest.coverage_report import report_saved_coverage
 
     with redirect_stdout(stream):
         report_saved_coverage(root, Path("subject.py"), test=target)
@@ -71,6 +71,7 @@ def test_rich_summary_preserves_row_label() -> None:
     root = project()
     stream = io.StringIO()
     settings = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "COLUMNS": "120"}
+    from engtest.coverage_report import report_saved_coverage
 
     with (
         patch.dict(os.environ, settings, clear=True),
@@ -92,6 +93,7 @@ def test_group_unions_case_branches_and_lines() -> None:
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     artifact.write_text(artifact.read_text().replace("case:alias/", "case:tests/"))
     stream = io.StringIO()
+    from engtest.coverage_report import report_saved_coverage
 
     with redirect_stdout(stream):
         report_saved_coverage(root, test="tests/test_math.py::test_choose")
@@ -106,6 +108,7 @@ def test_selected_evidence_status() -> None:
     root = project()
     stream = io.StringIO()
     target = "tests/test_math.py"
+    from engtest.coverage_report import report_saved_coverage
 
     with redirect_stdout(stream):
         report_saved_coverage(data.tempdir(), test=target)

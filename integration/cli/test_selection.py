@@ -331,14 +331,13 @@ def _named_suite_project() -> pathlib.Path:
     """
     Configure the fixture with default unit tests, integration tests and an unassigned test.
     """
-    root = _git_project()
+    root = _project_files()
     for directory, file in (("tests", "test_rows.py"), ("integration", "test_other.py")):
         (root / directory).mkdir()
         (root / file).rename(root / directory / file)
     _copy(root, "test_new.py.txt", "test_new.py")
     _copy(root, "named-suites.toml", "pyproject.toml")
-    _git(root, "add", "--all")
-    _git(root, "commit", "--quiet", "-m", "Configure named suites")
+    _commit_project(root)
     return root
 
 
@@ -370,14 +369,29 @@ def _git_project() -> pathlib.Path:
     """
     Commit the fixture project used to establish a full-run baseline.
     """
+    root = _project_files()
+    _commit_project(root)
+    return root
+
+
+def _project_files() -> pathlib.Path:
+    """
+    Prepare the common selection inputs before choosing the suite layout.
+    """
     root = data.tempdir()
     _copy(root, "gitignore.txt", ".gitignore")
     for path in ("subject.py", "test_rows.py", "test_other.py"):
         _copy(root, path + ".txt", path)
+    return root
+
+
+def _commit_project(root: pathlib.Path) -> None:
+    """
+    Commit the final fixture layout once.
+    """
     _git(root, "init", "--quiet")
     _git(root, "add", "--all")
     _git(root, "commit", "--quiet", "-m", "Initial test project")
-    return root
 
 
 def _copy(root: pathlib.Path, fixture: str, path: str) -> None:

@@ -37,7 +37,8 @@ class CliResult:
 
 def invoke_cli(root: pathlib.Path, *args: str) -> CliResult:
     """
-    Call the entry point for commands that do not run tests or load project code.
+    Call commands that load no project code and need no fresh process.
+    Invalid Targets can report an active outer tracer alongside their errors.
     """
     stdout, stderr = io.StringIO(), io.StringIO()
     with (

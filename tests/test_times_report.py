@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from engtest import data
-from engtest.times_report import report_saved_times
 
 
 def saved_run(filename: str = "run.json") -> Path:
@@ -30,6 +29,7 @@ def test_default_shows_ten_slowest_but_totals_all_cases() -> None:
     """
     root = saved_run()
     stream = io.StringIO()
+    from engtest.times_report import report_saved_times
 
     with redirect_stdout(stream):
         report_saved_times(root)
@@ -48,6 +48,7 @@ def test_limit_changes_only_the_number_of_rows() -> None:
     root = saved_run()
     first = io.StringIO()
     all_cases = io.StringIO()
+    from engtest.times_report import report_saved_times
 
     with redirect_stdout(first):
         report_saved_times(root, limit=1)
@@ -66,6 +67,7 @@ def test_zero_total() -> None:
     """
     root = saved_run("zero.json")
     stream = io.StringIO()
+    from engtest.times_report import report_saved_times
 
     with redirect_stdout(stream):
         report_saved_times(root)
@@ -80,6 +82,8 @@ def terminal_times(root: Path, width: int, **environment: str) -> str:
     """
     Show the slowest case in a simulated interactive terminal.
     """
+    from engtest.times_report import report_saved_times
+
     stream = io.StringIO()
     settings = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "COLUMNS": str(width), **environment}
 
@@ -113,6 +117,7 @@ def test_overflowing_total_is_unavailable() -> None:
     """
     root = saved_run("overflow.json")
     stream = io.StringIO()
+    from engtest.times_report import report_saved_times
 
     with redirect_stdout(stream):
         report_saved_times(root)

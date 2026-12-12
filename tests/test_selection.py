@@ -12,7 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from engtest import data, expect_error, param
-from engtest._commands import app
 from engtest.capture import CapturedOutput
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
 from engtest.coverage_snapshot import (
@@ -36,7 +35,6 @@ from engtest.selection_baseline import (
     testdata_signature,
     valid_baseline,
 )
-from engtest.times_report import report_saved_times
 
 DATA = Path(__file__).parent / "data" / "selection"
 ROW = "test_rows.py::test_value[0]"
@@ -369,6 +367,8 @@ def timings(root: Path) -> str:
     """
     Read the saved timing report.
     """
+    from engtest.times_report import report_saved_times
+
     stream = io.StringIO()
     with redirect_stdout(stream):
         report_saved_times(root)
@@ -410,6 +410,7 @@ def test_empty_git_project_has_no_tests() -> None:
     stream = io.StringIO()
     with patch.dict(os.environ, clean_env, clear=True):
         subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
+    from engtest._commands import app
 
     with patch.dict(os.environ, clean_env, clear=True), chdir(root), redirect_stdout(stream):
         status = app(["-n", "0"])

@@ -1,0 +1,11 @@
+from engtest import param
+
+
+@param("x" * 240)
+@param("x" * 241)
+@param("x" * 236 + "\x00z")
+def test_error(message):
+    """
+    Raise a message near the excerpt length limit.
+    """
+    raise ValueError(message)

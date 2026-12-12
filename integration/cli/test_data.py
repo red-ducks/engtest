@@ -5,6 +5,7 @@ Exercise test data through the installed CLI.
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 from engtest import data, param
 from integration.cli_support import (
@@ -63,10 +64,7 @@ def test_only_the_failed_rows_data_paths_appear_in_its_trace(workers: str) -> No
     assert result.stderr == ""
     assert "data_files" not in result.stdout
     assert "3 failed" in result.stdout
-    traces = {}
-    for path in root.glob(".engtest/runs/*/f*.json"):
-        trace = json.loads(path.read_text(encoding="utf-8"))
-        traces[trace["id"]] = trace["data_files"]
+    traces = {name: trace["data_files"] for name, trace in _failure_traces(root).items()}
     assert traces == {
         "tests/parser/test_parser.py::test_parse[bad.txt]": [
             str((root / "tests/parser/testdata/inputs/bad.txt").resolve()),
@@ -124,39 +122,33 @@ def test_selects_exact_row_of_each_matching_function(suffix: str, workers: str, 
     assert read_run(root)["target"] == target
 
 
-@param("files", "missing/*.json", "glob matched no file entries")
-@param("directories", "fixture.txt", "glob matched no entries of type directory")
-@param("files", "folder", "glob matched no entries of type file")
-def test_invalid_data_glob_is_a_discovery_error(method: str, pattern: str, reason: str) -> None:
+def test_invalid_data_globs_are_discovery_errors() -> None:
     """
-    Report invalid globs during Discovery and still run unambiguous Test Cases.
+    Attribute each invalid glob to its Test Function and run the valid sibling.
     """
     root = data.tempdir()
-    write(
-        root,
-        "test_data.py",
-        f"""from engtest import data, param
-
-@param(data.{method}({pattern!r}))
-def test_invalid(value):
-    raise AssertionError("invalid row executed")
-
-def test_valid():
-    pass
-""",
-    )
+    fixture = Path(__file__).parent / "data" / "invalid_globs.py.txt"
+    shutil.copyfile(fixture, root / "test_data.py")
     write(root, "testdata/folder/entry.json", "42")
     write(root, "testdata/fixture.txt", "fixture")
+    expected = {
+        "test_missing": ("missing/*.json", "glob matched no file entries"),
+        "test_file": ("fixture.txt", "glob matched no entries of type directory"),
+        "test_folder": ("folder", "glob matched no entries of type file"),
+    }
 
     result = run_engtest(root)
 
     assert result.returncode == 2, result.stderr + result.stdout
     assert executed_ids(root) == ["test_data.py::test_valid"]
-    message = read_run(root)["discovery_errors"][0]["message"]
-    assert repr(pattern) in message
-    location = root.resolve() / "testdata" / pattern
-    assert repr(str(location)) in message
-    assert reason in message
+    errors = read_run(root)["discovery_errors"]
+    assert len(errors) == len(expected)
+    messages = {error["path"]: error["message"] for error in errors}
+    for function, (pattern, reason) in expected.items():
+        message = messages[f"test_data.py::{function}"]
+        assert repr(pattern) in message
+        assert repr(str(root.resolve() / "testdata" / pattern)) in message
+        assert reason in message
 
 
 @param(None, ["unique.json"], 1)
@@ -185,73 +177,74 @@ def test_duplicate_labels_are_reported_without_running_ambiguous_cases(
     assert result.stderr.count("test_parse[repeated.json]: Duplicate parameter row label") == error_count
 
 
-@param("json", '{"broken": }')
-@param("csv", "name,age\nAda")
-@param("toml", "name = ")
-def test_invalid_contents_include_data_path_and_parser_error(method: str, contents: str) -> None:
+def _failure_traces(root: Path) -> dict[str, dict[str, Any]]:
     """
-    Preserve the data path and invalid-content error in the failure trace.
+    Index saved failures by Test ID regardless of their dispatch order.
+    """
+    traces = {}
+    for path in root.glob(".engtest/runs/*/f*.json"):
+        trace = json.loads(path.read_text(encoding="utf-8"))
+        assert trace["id"] not in traces
+        traces[trace["id"]] = trace
+    return traces
+
+
+def test_invalid_contents_include_data_path_and_parser_error() -> None:
+    """
+    Preserve each invalid input's path and parser error in its own failure trace.
     """
     root = data.tempdir()
-    write(
-        root,
-        "test_data.py",
-        f"""from engtest import data
-
-def test_invalid():
-    data.{method}("invalid.payload")
-""",
-    )
-    write(root, "testdata/invalid.payload", contents)
+    inputs = {"json": '{"broken": }', "csv": "name,age\nAda", "toml": "name = "}
+    fixture = Path(__file__).parent / "data" / "invalid_contents.py.txt"
+    for method, contents in inputs.items():
+        write(root / method, "testdata/invalid.payload", contents)
+        shutil.copyfile(fixture, root / method / "test_data.py")
 
     result = run_engtest(root)
 
     assert result.returncode == 1, result.stderr + result.stdout
-    trace_path = next(root.glob(".engtest/runs/*/f*.json"))
-    trace = json.loads(trace_path.read_text(encoding="utf-8"))
-    assert "'invalid.payload'" in trace["traceback"]
-    assert "invalid contents" in trace["traceback"]
-    assert trace["data_files"] == [str((root / "testdata/invalid.payload").resolve())]
+    traces = _failure_traces(root)
+    assert len(traces) == len(inputs)
+    for method in inputs:
+        trace = traces[f"{method}/test_data.py::test_invalid"]
+        resolved = str((root / method / "testdata/invalid.payload").resolve())
+        assert "'invalid.payload'" in trace["traceback"]
+        assert repr(resolved) in trace["traceback"]
+        assert "invalid contents" in trace["traceback"]
+        assert trace["data_files"] == [resolved]
 
 
-@param("missing-directory", "test data directory does not exist")
-@param("wrong-directory", "expected a test data directory")
-@param("directory-as-file", "expected a regular file")
-@param("shared-only", "file does not exist")
-def test_path_errors_include_the_requested_name_and_resolved_location(layout: str, reason: str) -> None:
+def test_path_errors_include_the_requested_name_and_resolved_location() -> None:
     """
-    Include the requested name and resolved location when a data path is unusable.
+    Include the requested name and resolved location for each unusable data path.
     """
     root = data.tempdir()
-    write(
-        root,
-        "tests/local/test_data.py",
-        """from engtest import data
-
-def test_load():
-    data.path("fixture.txt")
-""",
-    )
-    directory = root / "tests/local/testdata"
-    location = directory
-    if layout == "wrong-directory":
-        write(root, "tests/local/testdata", "not a directory")
-    elif layout == "directory-as-file":
-        location = directory / "fixture.txt"
-        location.mkdir(parents=True)
-    elif layout == "shared-only":
-        directory.mkdir(parents=True)
-        write(root, "tests/testdata/fixture.txt", "shared")
-        location = directory / "fixture.txt"
+    expected = {
+        "missing-directory": ("testdata", "test data directory does not exist"),
+        "wrong-directory": ("testdata", "expected a test data directory"),
+        "directory-as-file": ("testdata/fixture.txt", "expected a regular file"),
+        "shared-only": ("testdata/fixture.txt", "file does not exist"),
+    }
+    fixture = Path(__file__).parent / "data" / "load_path.py.txt"
+    for layout in expected:
+        local = root / layout / "tests/local"
+        local.mkdir(parents=True)
+        shutil.copyfile(fixture, local / "test_data.py")
+    write(root, "wrong-directory/tests/local/testdata", "not a directory")
+    (root / "directory-as-file/tests/local/testdata/fixture.txt").mkdir(parents=True)
+    (root / "shared-only/tests/local/testdata").mkdir()
+    write(root, "shared-only/tests/testdata/fixture.txt", "shared")
 
     result = run_engtest(root)
 
     assert result.returncode == 1, result.stderr + result.stdout
-    trace_path = next(root.glob(".engtest/runs/*/f*.json"))
-    trace = json.loads(trace_path.read_text(encoding="utf-8"))
-    assert reason in trace["traceback"]
-    assert "'fixture.txt'" in trace["traceback"]
-    assert repr(str(location.resolve())) in trace["traceback"]
+    traces = _failure_traces(root)
+    assert len(traces) == len(expected)
+    for layout, (path, reason) in expected.items():
+        traceback = traces[f"{layout}/tests/local/test_data.py::test_load"]["traceback"]
+        assert reason in traceback
+        assert "'fixture.txt'" in traceback
+        assert repr(str((root / layout / "tests/local" / path).resolve())) in traceback
 
 
 def test_glob_requires_the_local_data_directory() -> None:

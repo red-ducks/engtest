@@ -14,7 +14,6 @@ from unittest.mock import patch
 from engtest import data, expect_error, param
 from engtest.capture import CapturedOutput
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
-from engtest.coverage_report import report_saved_coverage
 from engtest.coverage_snapshot import load_snapshot, update_snapshot
 from engtest.diagnostics import write_diagnostics
 from engtest.execution import RunResult, TestResult
@@ -36,6 +35,8 @@ def terminal_coverage(root: Path, file: Path | None = None, /, **environment: st
     """
     Observe coverage in a simulated terminal with forced colour.
     """
+    from engtest.coverage_report import report_saved_coverage
+
     stream = Terminal()
     settings = {
         "TERM": "xterm-256color",
@@ -132,6 +133,8 @@ def report(root: Path, name: str | None = None, *, test: str | None = None) -> s
     """
     Capture the redirected summary or annotated source.
     """
+    from engtest.coverage_report import report_saved_coverage
+
     stream = io.StringIO()
     with redirect_stdout(stream):
         report_saved_coverage(root, Path(name) if name else None, test=test)

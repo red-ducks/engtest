@@ -112,20 +112,21 @@ def test_system_exit_cannot_report_success() -> None:
     assert "0 passed, 1 failed" in result.stdout
 
 
-@param("x" * 240, "x" * 240)
-@param("x" * 241, "x" * 237 + "...")
-@param("x" * 236 + "\x00z", "x" * 236 + "\\...")
-def test_exception_excerpt_keeps_existing_truncation(message: str, excerpt: str) -> None:
+def test_exception_excerpt_keeps_existing_truncation() -> None:
     """
-    Escape and truncate the displayed message at the existing character limit.
+    Escape and truncate each displayed message at the existing character limit.
     """
     root = data.tempdir()
-    write(root, "test_error.py", f"def test_error():\n    raise ValueError({message!r})\n")
+    shutil.copyfile(Path(__file__).parent / "data" / "exception_lengths.py.txt", root / "test_error.py")
+    excerpts = ["x" * 240, "x" * 237 + "...", "x" * 236 + "\\..."]
 
     result = run_engtest(root)
 
     assert result.returncode == 1, result.stderr + result.stdout
-    assert f"  Exception: ValueError: {excerpt}" in result.stdout.splitlines()
+    lines = result.stdout.splitlines()
+    for index, excerpt in enumerate(excerpts):
+        failure = lines.index(f"FAIL test_error.py::test_error[{index}]")
+        assert lines[failure + 2] == f"  Exception: ValueError: {excerpt}"
 
 
 def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:

@@ -107,7 +107,7 @@ def test_times_command_usage() -> None:
 
     overview = invoke_cli(root, "--help")
     help_text = invoke_cli(root, "times", "--help")
-    extra = run_engtest(root, "times", "tests")
+    extra = invoke_cli(root, "times", "tests")
 
     assert "engtest times" in " ".join(overview.stdout.split())
     assert help_text.returncode == 0, help_text.stderr
@@ -134,7 +134,7 @@ def test_times_reads_the_latest_target_without_rerunning_it(workers: str) -> Non
     assert run.returncode == 1, run.stderr + run.stdout
     saved = {path: path.read_bytes() for path in root.glob(".engtest/runs/*/run.json")}
 
-    result = run_engtest(root, "times")
+    result = invoke_cli(root, "times")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert result.stdout.splitlines()[-1].endswith("across 2 tests")
