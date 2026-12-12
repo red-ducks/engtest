@@ -43,7 +43,7 @@ _PLAIN_MARKERS = {
 }
 
 
-def _use_colour(stream: TextIO) -> bool:
+def use_colour(stream: TextIO) -> bool:
     """
     Agents and CI can allocate a terminal too.
     """
@@ -58,7 +58,7 @@ def _print_report(stream: TextIO, *sections: list[Text]) -> None:
     """
     Keep copyable commands intact even on narrow terminals.
     """
-    if not _use_colour(stream):
+    if not use_colour(stream):
         print("\n".join(line.plain for lines in sections for line in lines), file=stream, flush=True)
         return
     blocks = [Text("\n").join(lines) for lines in sections]

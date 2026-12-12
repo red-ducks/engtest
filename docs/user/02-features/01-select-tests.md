@@ -31,6 +31,8 @@ At the Git worktree root, Engtest discovers the suite and compares files
 with a [full run baseline](../../GLOSSARY.md). It includes cases that previously ran
 code in a changed file, even in a different function. Cases in edited test
 files and new or uncertain cases also run.
+Cases with stale [saved coverage](08-line-coverage.md) may run after a
+revert, even when the files match the full run baseline.
 **Zero affected cases is success.** See `selection` in
 [run.json](06-run-diagnostics.md) for reasons.
 

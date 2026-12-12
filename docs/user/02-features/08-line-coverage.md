@@ -2,7 +2,15 @@
 title: Inspect per-test coverage
 ---
 
-Read the **latest saved run** without rerunning tests.
+Read the **Coverage Snapshot** without rerunning tests. A full run builds
+it. Each rerun replaces that Test ID’s lines and branches, including hits
+it lost. Skipped cases keep their valid observations.
+
+An automatic run also checks the inputs behind the saved coverage. If you
+revert an edit, it can rerun the cases whose observations came from the
+edited source. If the saved evidence is missing, incomplete, or too broad
+to identify those cases safely, Engtest explains why it runs the full
+suite. An all-skipped run leaves valid coverage alone.
 
 | Command | Result |
 | --- | --- |
@@ -15,10 +23,13 @@ count unexecuted production files.
 
 ## Read the report
 
-- **Partial run**, **Targeted run** and **Affected tests** describe the
-  scope. A complete targeted run can cover just one test.
+- **Incomplete** means the report may cover only part of the suite.
+  A Target refreshes Discovery only within its scope.
+- **Stale source** means a file changed or disappeared. Engtest excludes
+  cases that observed it and drops shared Discovery hits until refreshed.
+- **Legacy run** identifies older run data when no snapshot exists.
 - **A dash** means no measurable opportunities or unavailable data.
-  Line percentages and annotated source require matching file contents.
+  Both percentages and annotated source require matching file contents.
   Older line-only runs lack branch data.
 - **No coverage stats available** means the latest run has no usable
   coverage or no run is saved.
@@ -30,7 +41,10 @@ and test-created subprocesses.
 
 ## Run artifacts
 
-In `.engtest/runs/<run>/run.json`, check `coverage.workers` for the resolved
+The suite snapshot lives in `.engtest/coverage-snapshot.json`. It saves
+those observations and their input identities as one record. Using a
+single snapshot keeps storage bounded and can require a rerun after a revert.
+For one run, open `.engtest/runs/<run>/run.json` and check `coverage.workers` for the resolved
 count and `coverage.status` for availability.
 
 | Status | Meaning |
@@ -94,3 +108,8 @@ doesn't prove the transition occurred.
 **Limits.** Engtest analyzes source bytes at export and rejects conflicting
 worker digests. Earlier edits, cached imports and temporary trace-hook
 changes can affect what was recorded.
+
+Use `engtest coverage --test 'tests/test_math.py::test_*'` to summarize saved
+hits for matching Test Cases. To annotate one source for an exact row, run
+`engtest coverage src/math.py --test 'tests/test_math.py::test_sum[0]'`.
+Both reports exclude Discovery and read saved evidence without running tests.

@@ -1,15 +1,17 @@
 """
-Display the latest published run's coverage in the terminal.
+Display saved suite coverage in the terminal.
 """
 
+import fnmatch
 import hashlib
 import json
 import pathlib
+import sys
 import tempfile
 import tokenize
 from collections import defaultdict
-from io import BytesIO
-from typing import NotRequired, TypedDict
+from collections.abc import Iterator
+from io import BytesIO, StringIO
 
 from coverage import Coverage
 from coverage.exceptions import CoverageException
@@ -19,42 +21,139 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from engtest.coverage_artifact import Arc, has_branch_attribution, source_label
+from engtest.coverage_artifact import Arc, FileCoverage, has_branch_attribution, source_label
+from engtest.coverage_snapshot import (
+    CoverageByFile,
+    Snapshot,
+    case_owners,
+    load_snapshot,
+    retain_owners,
+    verify_snapshot,
+)
 from engtest.diagnostics import latest_manifest
+from engtest.discovery import TEST_FILE_PATTERN, DiscoveryError, Target, skipped_directory_name, target_path
+from engtest.reporting import terminal_label, use_colour
 
 
-class SavedFileCoverage(TypedDict):
-    sha256_at_export: str
-    contexts: dict[str, list[int]]
-    possible_branches: NotRequired[list[Arc] | None]
-    observed_branches: NotRequired[dict[str, list[Arc]]]
-    observed_arcs: NotRequired[dict[str, list[Arc]]]
-
-
-def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) -> None:
+def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None, *, test: str | None = None) -> None:
     """
     Render the latest saved observations without running tests or updating diagnostics.
     """
-    console = Console()
-    report: Table | Text | Group | None = None
+    console = Console(file=sys.stdout) if use_colour(sys.stdout) else None
+    report: Table | Group | str = "No coverage stats available"
     try:
-        saved = _saved_coverage(root)
-        if saved is not None:
-            title, files = saved
-            if file is None:
-                report = _coverage_table(root, title, files, console.encoding)
-            else:
-                report = _source_report(root, file, title, files, console.encoding)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        report = _render_saved(root, file, test, console)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
         pass
-    console.print(report if report is not None else "No coverage stats available")
+    if console is None:
+        print(report)
+    else:
+        console.print(Text(report) if isinstance(report, str) else report)
+
+
+def _render_saved(
+    root: pathlib.Path, file: pathlib.Path | None, test: str | None, console: Console | None
+) -> Table | Group | str:
+    """
+    Keep selection status visible for source diagnostics and summary reports.
+    """
+    saved = _saved_coverage(root, test, file)
+    if saved is None:
+        return "No coverage stats available"
+    title, files = saved
+    if not files:
+        return title if test is not None else f"{title} / No coverage stats available. Run engtest --all to refresh."
+    if file is None:
+        return _summary_report(root, title, files, console)
+    report = _source_report(root, file, title, files, console)
+    if test is not None and isinstance(report, str) and not report.startswith(title):
+        return f"{title} / {report}"
+    return report
 
 
 def _saved_coverage(
-    root: pathlib.Path,
-) -> tuple[str, dict[str, list[SavedFileCoverage]]] | None:
+    root: pathlib.Path, test: str | None, file: pathlib.Path | None
+) -> tuple[str, CoverageByFile] | None:
     """
-    Load observations from the latest published run and describe its scope.
+    Prefer the suite snapshot and clearly identify older run-only evidence.
+    """
+    snapshot = load_snapshot(root)
+    title = "Saved coverage"
+    if snapshot is None:
+        snapshot = _legacy_coverage(root)
+        title = "Legacy run"
+    if snapshot is None:
+        return None
+    if snapshot.incomplete:
+        title += " / Incomplete"
+    if snapshot.stale:
+        title += " / Stale source"
+    if test is not None:
+        title, selected = _selected_coverage(root, snapshot, title, test)
+        if file is not None and snapshot.stale:
+            name = source_label(root, (root / file).resolve())
+            if name in snapshot.stale:
+                return f"{title} / Source differs from the saved run: {terminal_label(name)}", {}
+        return title, selected
+    for name in snapshot.stale:
+        snapshot.files[name] = []
+    return title, snapshot.files
+
+
+def _selected_coverage(root: pathlib.Path, snapshot: Snapshot, title: str, test: str) -> tuple[str, CoverageByFile]:
+    """
+    Match saved case owners without importing or executing test files.
+    """
+    target = Target.parse(test)
+    title = f"{title} / {terminal_label(test)}"
+    if isinstance(target, DiscoveryError):
+        return f"{title} / {target.message}", {}
+    path, directory = target_path(root, target)
+    owners = {owner for owner in case_owners(snapshot.files) if _matches_owner(root, owner, path, directory, target)}
+    if not owners:
+        return f"{title} / No matching saved Test ID", {}
+    return title, retain_owners(snapshot.files, owners)
+
+
+def _matches_owner(root: pathlib.Path, owner: str, path: pathlib.Path, directory: bool, target: Target) -> bool:
+    """
+    Compare a saved Test ID with the Target's path, function pattern and literal row.
+    """
+    case = Target.parse(owner.removeprefix("case:"))
+    if isinstance(case, DiscoveryError) or not case.path or not case.function_pattern:
+        return False
+    file = root / case.path
+    function = case.function_pattern
+    valid_function = function.startswith("test_") and function.isidentifier()
+    if not valid_function or not fnmatch.fnmatchcase(file.name, TEST_FILE_PATTERN):
+        return False
+    if directory and not _in_directory(file, path):
+        return False
+    if not directory and file != path:
+        return False
+    return fnmatch.fnmatchcase(function, target.function_pattern or "*") and (
+        target.row_label is None or target.row_label == case.row_label
+    )
+
+
+def _in_directory(file: pathlib.Path, path: pathlib.Path) -> bool:
+    """
+    Respect the same recursive boundaries as discovery beneath the selected directory.
+    """
+    parents = (parent for parent in file.parents if parent.is_relative_to(path) and parent != path)
+    return file.is_relative_to(path) and not any(_skipped_directory(parent) for parent in parents)
+
+
+def _skipped_directory(path: pathlib.Path) -> bool:
+    """
+    Apply recursive discovery exclusions below the selected directory.
+    """
+    return path.is_symlink() or skipped_directory_name(path.name) or (path / "pyvenv.cfg").is_file()
+
+
+def _legacy_coverage(root: pathlib.Path) -> Snapshot | None:
+    """
+    Normalize older line-only and branch artifacts without importing them into suite state.
     """
     manifest = latest_manifest(root)
     if manifest is None:
@@ -68,72 +167,84 @@ def _saved_coverage(
     version_and_mode = artifact["schema_version"], artifact["mode"]
     if version_and_mode not in ((1, "lines"), (2, "branches")):
         return None
-    files: dict[str, list[SavedFileCoverage]] = defaultdict(list)
+    files: CoverageByFile = defaultdict(list)
     for shard in artifact["shards"]:
         for name, file in shard["files"].items():
+            file.setdefault("observed_arcs", {})
+            file.setdefault("observed_branches", {})
+            file.setdefault("possible_branches", None)
             files[name].append(file)
     if not files:
         return None
 
-    labels = ["Saved coverage"]
-    if status == "partial":
-        labels.append("Partial run")
-    if run.get("target") is not None:
-        labels.append("Targeted run")
-    elif artifact.get("test_scope") == "selected":
-        labels.append("Affected tests")
-    return " / ".join(labels), files
+    return verify_snapshot(root, files, incomplete=True)
 
 
-def _coverage_table(
+def _summary_report(
     root: pathlib.Path,
     title: str,
-    files: dict[str, list[SavedFileCoverage]],
-    encoding: str,
-) -> Table:
+    files: CoverageByFile,
+    console: Console | None,
+) -> Table | str:
     """
-    Summarize coverage without combining observations from different source revisions.
+    Present the same percentages in a plain listing or a Rich table.
     """
-    table = Table(title=title, box=box.ROUNDED, header_style="bold cyan")
+    rows = _coverage_rows(root, files)
+    if console is None:
+        lines = [title, "File  Line  Branch"]
+        lines.extend(f"{terminal_label(name)}  {line.plain}  {branch.plain}" for name, line, branch in rows)
+        return "\n".join(lines)
+    table = Table(title=Text(title), box=box.ROUNDED, header_style="bold cyan")
     table.add_column("File", overflow="fold")
     table.add_column("Line", justify="right", no_wrap=True)
     table.add_column("Branch", justify="right", no_wrap=True)
+    for name, line, branch in rows:
+        table.add_row(Text(_terminal_text(name, console.encoding)), line, branch)
+    return table
+
+
+def _coverage_rows(
+    root: pathlib.Path,
+    files: CoverageByFile,
+) -> Iterator[tuple[str, Text, Text]]:
+    """
+    Measure each file without combining observations from different source revisions.
+    """
     analysis = Coverage(data_file=None, config_file=False)
     with tempfile.TemporaryDirectory(prefix="engtest-report-") as temporary:
         directory = pathlib.Path(temporary).resolve()
         for index, (name, observations) in enumerate(sorted(files.items())):
-            digest = observations[0]["sha256_at_export"]
+            content = _read_report_source(root / name, name, observations)
             line = branch = _percentage(0, 0)
-            if all(file["sha256_at_export"] == digest for file in observations):
+            if isinstance(content, bytes):
                 snapshot = directory / f"{index}.py"
-                line = _line_percentage(analysis, root / name, snapshot, digest, observations)
+                line = _line_percentage(analysis, content, snapshot, observations)
                 branch = _branch_percentage(observations)
-            table.add_row(Text(_terminal_text(name, encoding)), line, branch)
-    return table
+            yield name, line, branch
 
 
 def _source_report(
     root: pathlib.Path,
     path: pathlib.Path,
     title: str,
-    files: dict[str, list[SavedFileCoverage]],
-    encoding: str,
-) -> Group | Text:
+    files: CoverageByFile,
+    console: Console | None,
+) -> Group | str:
     """
     Render annotated source if the current bytes match the saved observations.
     """
     try:
         source = (root / path).resolve()
     except (OSError, RuntimeError):
-        return Text(f"Cannot resolve source path: {_terminal_text(str(path), encoding)}")
+        return f"Cannot resolve source path: {_report_label(str(path), console)}"
     name = source_label(root, source)
-    label = _terminal_text(name, encoding)
+    label = _report_label(name, console)
     observations = files.get(name)
     if observations is None:
-        return Text(f"No saved coverage for {label}")
+        return f"No saved coverage for {label}"
 
     content = _read_report_source(source, label, observations)
-    if isinstance(content, Text):
+    if isinstance(content, str):
         return content
 
     try:
@@ -144,30 +255,39 @@ def _source_report(
             snapshot = pathlib.Path(temporary).resolve() / "source.py"
             statements, missing = _analyze_lines(analysis, snapshot, content, observations)
     except (CoverageException, OSError, SyntaxError, ValueError):
-        return Text(f"Cannot analyze saved source: {label}")
-    return _source_listing(
-        Text(f"{title} / {label}"),
-        _terminal_text(code, encoding),
-        statements,
-        missing,
-        _branch_exits(observations),
-    )
+        return f"Cannot analyze saved source: {label}"
+    heading = f"{title} / {label}"
+    exits = _branch_exits(observations)
+    if console is None:
+        return _plain_source_listing(heading, code, statements, missing, exits)
+    return _source_listing(Text(heading), _terminal_text(code, console.encoding), statements, missing, exits)
 
 
-def _read_report_source(source: pathlib.Path, label: str, observations: list[SavedFileCoverage]) -> bytes | Text:
+def _report_label(value: str, console: Console | None) -> str:
+    """
+    Keep plain report labels on one line and encodable by stdout.
+    """
+    if console is None:
+        return terminal_label(value)
+    return _terminal_text(value, console.encoding)
+
+
+def _read_report_source(source: pathlib.Path, label: str, observations: list[FileCoverage]) -> bytes | str:
     """
     Return source bytes matching every saved digest, or a display error.
     """
+    if not observations:
+        return f"Source differs from the saved run: {label}"
     digest = observations[0]["sha256_at_export"]
     try:
         if not source.is_file():
-            return Text(f"Source unavailable: {label}")
+            return f"Source unavailable: {label}"
         content = source.read_bytes()
     except OSError:
-        return Text(f"Source unavailable: {label}")
+        return f"Source unavailable: {label}"
     source_changed = hashlib.sha256(content).hexdigest() != digest
     if source_changed or any(file["sha256_at_export"] != digest for file in observations):
-        return Text(f"Source differs from the saved run: {label}")
+        return f"Source differs from the saved run: {label}"
     return content
 
 
@@ -205,9 +325,7 @@ def _source_listing(
     syntax = Syntax(code, "python", theme="ansi_dark", word_wrap=True, tab_size=8)
     lines = syntax.highlight(code).split("\n")
     for number, line in enumerate(lines, 1):
-        marker = Text()
-        if number in statements:
-            marker = Text("missed", "red") if number in missing else Text("hit", "green")
+        marker = _line_marker(number, statements, missing)
         if number in annotations:
             line.append("  [", "dim")
             line.append(Text(", ", "dim").join(annotations[number]))
@@ -216,6 +334,40 @@ def _source_listing(
     if exits is None:
         return Group(title, listing, Text("Branch coverage unavailable", "dim"))
     return Group(title, listing)
+
+
+def _plain_source_listing(
+    title: str,
+    code: str,
+    statements: set[int],
+    missing: set[int],
+    exits: tuple[set[Arc], set[Arc]] | None,
+) -> str:
+    """
+    Show each physical line with its coverage marks and no terminal controls.
+    """
+    annotations = _branch_annotations(exits)
+    lines = [title]
+    for number, line in enumerate(StringIO(code, newline=None), 1):
+        marker = _line_marker(number, statements, missing).plain
+        source = terminal_label(line.removesuffix("\n").expandtabs(8))
+        if number in annotations:
+            destinations = ", ".join(annotation.plain for annotation in annotations[number])
+            source = f"{source}  [{destinations}]"
+        prefix = f"{number}  {marker:<6}"
+        lines.append(f"{prefix}  {source}" if source else prefix.rstrip())
+    if exits is None:
+        lines.append("Branch coverage unavailable")
+    return "\n".join(lines)
+
+
+def _line_marker(number: int, statements: set[int], missing: set[int]) -> Text:
+    """
+    Mark executable lines with their saved hit or missed status.
+    """
+    if number not in statements:
+        return Text()
+    return Text("missed", "red") if number in missing else Text("hit", "green")
 
 
 def _terminal_text(value: str, encoding: str) -> str:
@@ -227,20 +379,14 @@ def _terminal_text(value: str, encoding: str) -> str:
 
 def _line_percentage(
     analysis: Coverage,
-    source: pathlib.Path,
+    content: bytes,
     snapshot: pathlib.Path,
-    digest: str,
-    files: list[SavedFileCoverage],
+    files: list[FileCoverage],
 ) -> Text:
     """
     Measure line coverage from a verified copy of the source on disk.
     """
     try:
-        if not source.is_file():
-            return _percentage(0, 0)
-        content = source.read_bytes()
-        if hashlib.sha256(content).hexdigest() != digest:
-            return _percentage(0, 0)
         statements, missing = _analyze_lines(analysis, snapshot, content, files)
     except (CoverageException, OSError, ValueError):
         return _percentage(0, 0)
@@ -251,7 +397,7 @@ def _analyze_lines(
     analysis: Coverage,
     snapshot: pathlib.Path,
     content: bytes,
-    files: list[SavedFileCoverage],
+    files: list[FileCoverage],
 ) -> tuple[set[int], set[int]]:
     """
     Analyze a source snapshot with line observations from all its workers.
@@ -263,7 +409,7 @@ def _analyze_lines(
     return set(statements), set(missing)
 
 
-def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
+def _branch_percentage(files: list[FileCoverage]) -> Text:
     """
     Measure covered branch exits across the supplied observations.
     """
@@ -274,7 +420,7 @@ def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
     return _percentage(len(possible & observed), len(possible))
 
 
-def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] | None:
+def _branch_exits(files: list[FileCoverage]) -> tuple[set[Arc], set[Arc]] | None:
     """
     Combine possible and observed exits when the shards agree on attribution.
     """
@@ -292,7 +438,7 @@ def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] |
     return possible, observed
 
 
-def _has_branch_attribution(file: SavedFileCoverage) -> bool:
+def _has_branch_attribution(file: FileCoverage) -> bool:
     """
     Verify that raw and normalized arcs account for every observed context.
     """

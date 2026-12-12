@@ -1,0 +1,6 @@
+def current_value():
+    from coverage_helper import helper_value
+
+    if helper_value() > 0:
+        return 7
+    return 6

@@ -9,7 +9,7 @@ import pathlib
 import sys
 import tempfile
 from collections import defaultdict
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, TypeGuard
 
 from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery_signature import DiscoverySignature, discovery_signature
@@ -57,15 +57,18 @@ def build_baseline(
     cases: list["TestCase"],
     results: list["TestResult"],
     coverage: RunCoverage,
+    *,
+    previous: Baseline | None = None,
 ) -> Baseline | None:
     """
-    Keep only usable observations from a complete result and stable source bytes.
+    Build evidence from fresh results and any verified skipped cases.
     """
     expected = {case.id for case in cases}
+    executed = {result.id for result in results}
     unavailable = coverage.unavailable or coverage.partial_reason or not coverage.shards
-    if unavailable or not expected or len(cases) != len(results):
+    if unavailable or not expected or (previous is None and executed != expected):
         return None
-    if expected != {result.id for result in results} or any(result.failure for result in results):
+    if len(executed) != len(results) or not executed <= expected or any(result.failure for result in results):
         return None
 
     observations = _coverage_observations(files, coverage)
@@ -73,11 +76,15 @@ def build_baseline(
         return None
     hits, discovery = observations
 
-    case_paths, test_paths = _case_dependencies(root, files, cases, results, hits)
+    case_paths, test_paths = _case_dependencies(root, files, cases, results, hits, previous)
     observed = set(discovery).union(*hits.values())
     signatures = _discovery_signatures(root, files, observed, discovery, test_paths)
     if signatures is None:
         return None
+    if previous is not None:
+        for path, signature in previous["discovery"].items():
+            if files.get(path) == previous["files"][path]:
+                signatures.setdefault(path, signature)
 
     return {
         "version": BASELINE_VERSION,
@@ -114,6 +121,7 @@ def _case_dependencies(
     cases: list["TestCase"],
     results: list["TestResult"],
     hits: dict[str, set[str]],
+    previous: Baseline | None,
 ) -> tuple[dict[str, list[str]], set[str]]:
     """
     Record project-visible source and data dependencies for eligible Test Cases.
@@ -125,7 +133,12 @@ def _case_dependencies(
         assert case.path is not None
         own = source_label(root, case.path.resolve())
         test_paths.add(own)
-        paths = hits[case.id] | {source_label(root, pathlib.Path(path)) for path in results_by_id[case.id].data_files}
+        result = results_by_id.get(case.id)
+        if result is None:
+            if previous is not None and case.id in previous["cases"]:
+                case_paths[case.id] = previous["cases"][case.id]
+            continue
+        paths = hits[case.id] | {source_label(root, pathlib.Path(path)) for path in result.data_files}
         # An ignored or external dependency makes its case uncertain.
         if own in hits[case.id] and all(path in files and files[path]["digest"] for path in paths):
             case_paths[case.id] = sorted(paths)
@@ -166,9 +179,9 @@ def load_baseline(root: pathlib.Path) -> Baseline:
         raise ValueError("no full-run baseline") from exc
     except (OSError, ValueError, RecursionError) as exc:
         raise ValueError("unreadable full-run baseline") from exc
-    if not _valid_baseline(payload):
+    if not valid_baseline(payload):
         raise ValueError("invalid or incompatible full-run baseline")
-    return cast(Baseline, payload)
+    return payload
 
 
 def save_baseline(root: pathlib.Path, baseline: Baseline | None) -> None:
@@ -194,7 +207,7 @@ def _path(root: pathlib.Path) -> pathlib.Path:
     return root / ".engtest" / "selection-baseline.json"
 
 
-def _valid_baseline(data: object) -> bool:
+def valid_baseline(data: object) -> TypeGuard[Baseline]:
     """
     Validate the saved baseline version, record shapes, and file references.
     """

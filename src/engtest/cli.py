@@ -4,7 +4,6 @@ Command-line entry point for engtest.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import enum
 import pathlib
@@ -20,10 +19,12 @@ from engtest.reporting import report
 if TYPE_CHECKING:
     from engtest.capture import CapturedOutput
     from engtest.coverage_artifact import RunCoverage
+    from engtest.coverage_snapshot import Snapshot
     from engtest.discovery import Discovery
     from engtest.execution import ExecutionResult, RunResult
     from engtest.git_snapshot import GitSnapshot
     from engtest.selection import Selection
+    from engtest.selection_baseline import Baseline
 
 
 class ExitCode(enum.IntEnum):
@@ -124,19 +125,20 @@ def _lint_command(target: pathlib.Path | None = None, /, *, json: bool = False) 
 
 @app.command(
     name="coverage",
-    usage="Usage: engtest coverage [-h] [FILE]",
+    usage="Usage: engtest coverage [-h] [--test TARGET] [FILE]",
     help_epilogue="Examples\n  engtest coverage\n  engtest coverage src/math.py",
 )
-def _coverage_command(file: pathlib.Path | None = None, /) -> ExitCode:
+def _coverage_command(file: pathlib.Path | None = None, /, *, test: str | None = None) -> ExitCode:
     """
-    Show coverage from the latest test run.
+    Show saved suite coverage.
 
     Args:
         file: Annotate this source file. Omit it for the project summary.
+        test: Limit coverage to saved Test Cases matching this Target.
     """
     from engtest.coverage_report import report_saved_coverage
 
-    report_saved_coverage(pathlib.Path.cwd(), file)
+    report_saved_coverage(pathlib.Path.cwd(), file, test=test)
     return ExitCode.SUCCESS
 
 
@@ -230,7 +232,7 @@ def _run_tests(target: str | None, full: bool, seed: int | None, workers: Worker
     snapshot, snapshot_error = _snapshot(root, target)
     environment = environment_signature(config.workers) if snapshot is not None else ""
     selection = _initial_selection(target, full, config.coverage, snapshot, snapshot_error)
-    discovery, discovery_output, execution, coverage, selection = _execute(
+    discovery, discovery_output, execution, coverage, selection, previous = _execute(
         root, target, config.workers, seed, snapshot, environment, selection
     )
     if coverage.unavailable:
@@ -247,7 +249,7 @@ def _run_tests(target: str | None, full: bool, seed: int | None, workers: Worker
         selection,
         full or (snapshot is not None and selection.mode == "full"),
     )
-    return _finish_run(run, discovery, coverage, snapshot, environment, config.coverage, sources)
+    return _finish_run(run, discovery, coverage, snapshot, environment, config.coverage, sources, previous)
 
 
 def _threshold_sources(
@@ -297,11 +299,12 @@ def _execute(
     snapshot: GitSnapshot | None,
     environment: str,
     selection: Selection | None,
-) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection]:
+) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection, Snapshot | None]:
     """
     Collect Test Cases and measure serial or parallel execution.
     """
     from engtest.capture import capture_output
+    from engtest.coverage_snapshot import initial_digests
     from engtest.discovery import discover
     from engtest.execution import run_tests
     from engtest.line_coverage import CoverageCollector
@@ -309,15 +312,16 @@ def _execute(
     from engtest.parallel import run_parallel, worker_count
 
     collector = CoverageCollector(root, target)
-    cache = fresh_import_cache() if snapshot is not None else contextlib.nullcontext()
-    with prepend_import_path(root), cache:
+    digests = initial_digests(collector.roots, snapshot)
+    previous = None
+    with prepend_import_path(root), fresh_import_cache():
         with collector.collect():
             with capture_output() as discovery_output:
                 discovery = discover(root, target)
             collector.switch("runner")
             if selection is None:
                 assert snapshot is not None
-                selection = _automatic_selection(root, discovery, snapshot, environment, collector.reason)
+                selection, previous = _automatic_selection(root, discovery, snapshot, environment, collector.reason)
             assigned = discovery
             if selection.mode == "selected":
                 assigned = dataclasses.replace(
@@ -333,7 +337,8 @@ def _execute(
         else:
             coverage = collector.result(count, assigned.tests)
 
-    return discovery, discovery_output, execution, coverage, selection
+    coverage.initial_digests = digests
+    return discovery, discovery_output, execution, coverage, selection, previous
 
 
 def _finish_run(
@@ -344,22 +349,26 @@ def _finish_run(
     environment: str,
     thresholds: CoverageThresholds | None,
     sources: dict[str, str] | str,
+    previous: Snapshot | None,
 ) -> ExitCode:
     """
     Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
     """
+    from engtest.coverage_snapshot import update_snapshot
     from engtest.diagnostics import TracePaths, write_diagnostics
 
     exit_code = _exit_code(run)
+    inputs = _coverage_inputs(run, discovery, coverage, snapshot, environment, exit_code, previous)
     try:
         paths = write_diagnostics(run, coverage)
+        update_snapshot(run, coverage, {case.id for case in discovery.tests}, previous, inputs)
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
         paths = TracePaths()
     if run.selection is not None and run.selection.mode == "full" and snapshot is not None:
-        _refresh_baseline(run, discovery, coverage, snapshot, environment, exit_code)
+        _save_baseline(run.root, inputs)
     report(run, paths)
     if thresholds is not None:
         return _threshold_exit_code(run.root, thresholds, sources, coverage, exit_code)
@@ -386,46 +395,69 @@ def _automatic_selection(
     snapshot: GitSnapshot,
     environment: str,
     coverage_error: str | None,
-) -> Selection:
+) -> tuple[Selection, Snapshot | None]:
     """
     Select affected Test Cases when Discovery and the Git snapshot support it.
     """
+    from engtest.coverage_snapshot import load_snapshot, refresh_selection
     from engtest.selection import Selection, select
     from engtest.selection_baseline import load_baseline
 
     if discovery.errors or not discovery.tests:
-        return Selection("full", "Discovery did not collect a complete suite")
+        return Selection("full", "Discovery did not collect a complete suite"), None
     if coverage_error:
-        return Selection("full", "coverage is unavailable in the current run")
+        return Selection("full", "coverage is unavailable in the current run"), None
     try:
         baseline = load_baseline(root)
     except ValueError as exc:
-        return Selection("full", str(exc))
+        return Selection("full", str(exc)), None
     selection = select(root, snapshot, baseline, environment, discovery.tests)
+    if selection.mode == "full":
+        return selection, None
+    previous = load_snapshot(root, verify_source=False)
+    selection = refresh_selection(root, snapshot, environment, discovery.tests, selection, previous)
     if selection.mode == "selected" and snapshot != _snapshot(root, None)[0]:
-        return Selection("full", "Git-visible files changed during Discovery")
-    return selection
+        return Selection("full", "Git-visible files changed during Discovery"), None
+    return selection, previous if selection.mode == "selected" else None
 
 
-def _refresh_baseline(
+def _coverage_inputs(
     run: RunResult,
     discovery: Discovery,
     coverage: RunCoverage,
-    snapshot: GitSnapshot,
+    snapshot: GitSnapshot | None,
     environment: str,
     exit_code: ExitCode,
-) -> None:
+    previous: Snapshot | None,
+) -> Baseline | None:
+    """
+    Establish inputs for fresh coverage only if they remained stable during the run.
+    """
+    from engtest.selection_baseline import build_baseline, environment_signature
+
+    if snapshot is None or exit_code != ExitCode.SUCCESS or not run.tests:
+        return None
+    if snapshot != _snapshot(run.root, None)[0] or environment != environment_signature(run.workers):
+        return None
+    return build_baseline(
+        run.root,
+        snapshot,
+        environment,
+        discovery.tests,
+        run.tests,
+        coverage,
+        previous=previous.inputs if previous else None,
+    )
+
+
+def _save_baseline(root: pathlib.Path, baseline: Baseline | None) -> None:
     """
     Publish a usable full-run baseline or discard the previous baseline.
     """
-    from engtest.selection_baseline import build_baseline, environment_signature, save_baseline
+    from engtest.selection_baseline import save_baseline
 
-    baseline = None
-    stable_source = exit_code == ExitCode.SUCCESS and snapshot == _snapshot(run.root, None)[0]
-    if stable_source and environment == environment_signature(run.workers):
-        baseline = build_baseline(run.root, snapshot, environment, discovery.tests, run.tests, coverage)
     try:
-        save_baseline(run.root, baseline)
+        save_baseline(root, baseline)
     except OSError as exc:
         print(f"WARNING Could not update the full-run baseline: {exc}", file=sys.stderr)
 
