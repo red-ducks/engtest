@@ -11,14 +11,21 @@ from engtest.capture import CapturedOutput
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
 from engtest.coverage_snapshot import load_snapshot, update_snapshot
 from engtest.execution import RunResult, TestResult
+from engtest.git_snapshot import FileState
 from engtest.selection import Selection
+from engtest.selection_baseline import BASELINE_VERSION, Baseline
 
 FIRST = "test_cases.py::test_value[0]"
 SECOND = "test_cases.py::test_value[1]"
 
 
 def _record(
-    root: pathlib.Path, selected: bool, discovered: set[str], *executed: str, unavailable: bool = False
+    root: pathlib.Path,
+    selected: bool,
+    discovered: set[str],
+    *executed: str,
+    unavailable: bool = False,
+    inputs: Baseline | None = None,
 ) -> None:
     """
     Model two independent rows in the same observed file.
@@ -40,7 +47,7 @@ def _record(
     shard = CoverageShard(id="serial", files={source.name: record})
     coverage = RunCoverage([str(root)], 0, [shard], unavailable="trace lost" if unavailable else None)
     coverage.initial_digests[source.name] = record["sha256_at_export"]
-    update_snapshot(run, coverage, discovered, load_snapshot(root, verify_source=False) if selected else None)
+    update_snapshot(run, coverage, discovered, load_snapshot(root, verify_source=False) if selected else None, inputs)
 
 
 @param(True)
@@ -71,6 +78,31 @@ def test_unmeasured_rerun_invalidates_just_the_executed_case() -> None:
     saved = load_snapshot(root)
 
     assert saved is not None and saved.incomplete
+    assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}
+
+
+def test_changed_recorded_data_invalidates_its_saved_case() -> None:
+    """
+    Keep other cases' hits when a recorded Test Data dependency becomes stale.
+    """
+    root = data.tempdir()
+    fixture = root / "fixture.txt"
+    fixture.touch()
+    state = FileState(digest=hashlib.sha256(b"").hexdigest(), index=None, executable=False)
+    inputs = Baseline(
+        version=BASELINE_VERSION,
+        environment="fixture",
+        files={fixture.name: state},
+        cases={FIRST: [fixture.name], SECOND: []},
+        discovery={},
+    )
+    _record(root, False, {FIRST, SECOND}, FIRST, SECOND, inputs=inputs)
+
+    fixture.write_text("changed", encoding="utf-8")
+    saved = load_snapshot(root)
+
+    assert saved is not None and saved.incomplete
+    assert saved.stale == {fixture.name}
     assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}
 
 

@@ -23,6 +23,18 @@ class Configuration:
     random_order: bool = True
     workers: WorkerCount | None = None
     coverage: CoverageThresholds | None = None
+    suites: dict[str, tuple[pathlib.Path, ...]] = dataclasses.field(default_factory=dict)
+    default_suites: tuple[str, ...] = ()
+
+    def suite_directories(self, names: tuple[str, ...]) -> tuple[pathlib.Path, ...]:
+        """
+        Resolve named suites to unique directory roots.
+        """
+        for name in names:
+            if name not in self.suites:
+                available = ", ".join(repr(name) for name in sorted(self.suites)) or "none configured"
+                raise ValueError(f"unknown suite {name!r} (available suites: {available})")
+        return tuple(dict.fromkeys(path for name in names for path in self.suites[name]))
 
 
 def load_configuration(path: pathlib.Path, workers_override: WorkerCount | None = None) -> Configuration:
@@ -36,7 +48,13 @@ def load_configuration(path: pathlib.Path, workers_override: WorkerCount | None 
     workers = workers_override if workers_override is not None else engtest.get("workers")
     if workers is not None and workers != "auto" and (type(workers) is not int or workers < 0):
         raise ValueError('tool.engtest.workers must be "auto" or a non-negative integer')
-    return Configuration(random_order, workers, _coverage_thresholds(engtest))
+    suites = _suites(engtest, path.parent.resolve())
+    defaults = ()
+    if "default-suites" in engtest:
+        defaults = _string_list(engtest["default-suites"], "tool.engtest.default-suites")
+    config = Configuration(random_order, workers, _coverage_thresholds(engtest), suites, defaults)
+    config.suite_directories(defaults)
+    return config
 
 
 def read_engtest_settings(path: pathlib.Path) -> dict[str, Any]:
@@ -58,6 +76,49 @@ def read_engtest_settings(path: pathlib.Path) -> dict[str, Any]:
     if not isinstance(engtest, dict):
         raise TypeError("tool.engtest must be a TOML table")
     return engtest
+
+
+def _suites(engtest: dict[str, Any], root: pathlib.Path) -> dict[str, tuple[pathlib.Path, ...]]:
+    """
+    Read the mapping from suite names to directories.
+    """
+    table = engtest.get("suites", {})
+    if not isinstance(table, dict):
+        raise TypeError("tool.engtest.suites must be a TOML table")
+    suites = {}
+    for name, value in table.items():
+        if not name.strip():
+            raise ValueError("tool.engtest.suites requires nonempty suite names")
+        setting = f"tool.engtest.suites.{name}"
+        suites[name] = tuple(_suite_directory(root, path, setting) for path in _string_list(value, setting))
+    return suites
+
+
+def _string_list(value: object, setting: str) -> tuple[str, ...]:
+    """
+    Require a nonempty TOML array of nonempty strings.
+    """
+    if not isinstance(value, list) or not value or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise ValueError(f"{setting} must be a nonempty array of nonempty strings")
+    return tuple(dict.fromkeys(value))
+
+
+def _suite_directory(root: pathlib.Path, value: str, setting: str) -> pathlib.Path:
+    """
+    Require an existing project-relative directory path with no symlink components.
+    """
+    relative = pathlib.Path(value)
+    message = f"{setting}: {value!r} must be an existing project-relative directory without symlinks"
+    if relative.anchor or ".." in relative.parts:
+        raise ValueError(message)
+    path = root / relative
+    try:
+        resolved = path.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError(message) from exc
+    if resolved != path or not path.is_dir():
+        raise ValueError(message)
+    return path
 
 
 def _coverage_thresholds(engtest: dict[str, Any]) -> CoverageThresholds | None:

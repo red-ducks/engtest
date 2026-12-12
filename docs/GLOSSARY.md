@@ -22,6 +22,8 @@ navbar:
 | Term | Meaning |
 | --- | --- |
 | **Target** | A directory, Test File, or Test File with a function pattern and optional row label. Relative paths start at the working directory. |
+| **Named Suite** | A project-defined grouping of Test Files identified by one or more directories. |
+| **Default Suites** | The Named Suites selected when the command leaves the run scope implicit. |
 | **Discovery** | Finding and loading Test Files and collecting Test Cases within the requested scope. |
 | **Discovery Error** | A collection problem such as a failed import, invalid Target or invalid Parameter Row. |
 | **Full Run Baseline** | Evidence from a full suite with passing tests and complete coverage observations, tied to project files and the execution environment. |

@@ -15,7 +15,7 @@ from concurrent.futures.process import BrokenProcessPool
 
 from engtest.capture import capture_output
 from engtest.configuration import WorkerCount
-from engtest.coverage_artifact import RunCoverage
+from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery import Discovery, DiscoveryError, Target, TestCase, collect_file
 from engtest.execution import ExecutionResult, TestResult, order_tests, run_test
 from engtest.line_coverage import CoverageCollector
@@ -74,7 +74,7 @@ def run_parallel(
         else None,
     )
     try:
-        results, errors, worker_error = _collect_worker_results(pool, root, discovery.target, ordered, shards)
+        results, errors, worker_error = _collect_worker_results(pool, root, discovery, ordered, shards)
     finally:
         pool.shutdown(cancel_futures=True)
 
@@ -88,7 +88,7 @@ def run_parallel(
 def _collect_worker_results(
     pool: ProcessPoolExecutor,
     root: pathlib.Path,
-    target: Target,
+    discovery: Discovery,
     ordered: list[TestCase],
     shards: WorkerShards | None,
 ) -> tuple[list[TestResult], list[DiscoveryError], str | None]:
@@ -101,7 +101,7 @@ def _collect_worker_results(
     try:
         for test in ordered:
             assert test.path is not None
-            future = pool.submit(_run_worker_test, root, test.path, test.id, target)
+            future = pool.submit(_run_worker_test, root, test.path, test.id, discovery.target, discovery.suite_scoped)
             pending.append((test, future))
     except (BrokenProcessPool, OSError) as exc:
         worker_error = str(exc)
@@ -128,20 +128,22 @@ def _run_worker_test(
     path: pathlib.Path,
     test_id: str,
     target: Target,
+    suite_scoped: bool,
 ) -> tuple[int, TestResult | DiscoveryError, RunCoverage | None]:
     """
     Recreate and run one assigned Test Case, then drain its worker coverage.
     """
     pid = os.getpid()
-    tests, errors = _collect_worker_file(root, path, target)
+    tests, errors = _collect_worker_file(root, path, target, suite_scoped)
     test = tests.get(test_id)
     outcome: TestResult | DiscoveryError
     if test is not None:
         outcome = run_test(test, _collector.case if _collector else None)
     else:
-        outcome = errors.get(test_id) or next(
-            (error for error in errors.values() if error.failure is not None),
-            DiscoveryError(test_id, "Test case was not collected by a parallel worker"),
+        outcome = (
+            errors.get(test_id)
+            or errors.get(source_label(root, path))
+            or DiscoveryError(test_id, "Test case was not collected by a parallel worker")
         )
     part = _collector.result(1, [], f"worker-{pid}", drain=True) if _collector else None
     return pid, outcome, part
@@ -149,14 +151,14 @@ def _run_worker_test(
 
 @functools.cache
 def _collect_worker_file(
-    root: pathlib.Path, path: pathlib.Path, target: Target
+    root: pathlib.Path, path: pathlib.Path, target: Target, suite_scoped: bool
 ) -> tuple[dict[str, TestCase], dict[str, DiscoveryError]]:
     """
     Collect the assigned Test File in the worker's Discovery coverage context.
     """
     # Recreate functions and parameter values locally. A worker only imports
     # files containing cases it is assigned, and only once per file.
-    discovery = Discovery(target=target)
+    discovery = Discovery(target=target, suite_scoped=suite_scoped)
     if _collector:
         _collector.switch("worker-discovery")
     with capture_output():

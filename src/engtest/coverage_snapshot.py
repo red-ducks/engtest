@@ -77,7 +77,9 @@ def retain_owners(files: CoverageByFile, owners: set[str]) -> CoverageByFile:
     return retained
 
 
-def verify_snapshot(root: pathlib.Path, files: CoverageByFile, incomplete: bool) -> Snapshot:
+def verify_snapshot(
+    root: pathlib.Path, files: CoverageByFile, incomplete: bool, inputs: "Baseline | None" = None
+) -> Snapshot:
     """
     Invalidate whole owners when any observed dependency has changed.
     """
@@ -86,10 +88,22 @@ def verify_snapshot(root: pathlib.Path, files: CoverageByFile, incomplete: bool)
         digests = {record["sha256_at_export"] for record in records}
         if len(digests) != 1 or read_snapshot_bytes(root / name, digests.pop()) is None:
             stale.add(name)
+    invalid = _owners({name: files[name] for name in stale})
+    if inputs is not None:
+        stale_data = _stale_data_paths(root, files, inputs)
+        invalid.update("case:" + case for case, paths in inputs["cases"].items() if stale_data.intersection(paths))
+        stale.update(stale_data)
     if stale:
-        invalid = _owners({name: files[name] for name in stale})
         files = retain_owners(files, case_owners(files) - invalid)
     return Snapshot(files, incomplete or bool(stale), stale)
+
+
+def _stale_data_paths(root: pathlib.Path, files: CoverageByFile, inputs: "Baseline") -> set[str]:
+    """
+    Check recorded dependencies that have no source observations of their own.
+    """
+    data_paths = {path for paths in inputs["cases"].values() for path in paths if path not in files}
+    return {path for path in data_paths if read_snapshot_bytes(root / path, inputs["files"][path]["digest"]) is None}
 
 
 def _checksum(payload: dict[str, object]) -> str:
@@ -110,12 +124,13 @@ def load_snapshot(root: pathlib.Path, *, verify_source: bool = True) -> Snapshot
         files, incomplete = payload["files"], payload["incomplete"]
         if not _valid_files(files) or type(incomplete) is not bool:
             raise ValueError("invalid coverage snapshot records")
-        if verify_source:
-            return verify_snapshot(root, files, incomplete)
         from engtest.selection_baseline import valid_baseline
 
         inputs = payload.get("inputs") if payload["version"] == VERSION else None
-        return Snapshot(files, incomplete, set(), inputs if valid_baseline(inputs) else None)
+        inputs = inputs if valid_baseline(inputs) else None
+        if verify_source:
+            return verify_snapshot(root, files, incomplete, inputs)
+        return Snapshot(files, incomplete, set(), inputs)
     except FileNotFoundError:
         return None
     except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
@@ -151,6 +166,8 @@ def refresh_selection(
     cases: list["TestCase"],
     selection: "Selection",
     saved: Snapshot | None,
+    *,
+    suite_scoped: bool = False,
 ) -> "Selection":
     """
     Widen affected-test selection when saved coverage has different inputs.
@@ -168,10 +185,10 @@ def refresh_selection(
     skipped = {"case:" + case.id for case in cases if case.id not in included}
     verified = verify_snapshot(root, saved.files, saved.incomplete)
     owners = case_owners(verified.files)
-    unsafe_skip = not included and (verified.stale or owners != skipped)
+    unsafe_skip = not suite_scoped and not included and (verified.stale or owners != skipped)
     if skipped - owners or unsafe_skip:
         return Selection("full", "stale coverage could not be attributed to affected Test Cases")
-    if 0 < len(included) < len(cases):
+    if not suite_scoped and 0 < len(included) < len(cases):
         try:
             worker_hits = _has_worker_only_hits(saved.files)
         except TypeError:

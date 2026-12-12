@@ -84,6 +84,7 @@ class Discovery:
     tests: list[TestCase] = dataclasses.field(default_factory=list)
     errors: list[DiscoveryError] = dataclasses.field(default_factory=list)
     target: Target = Target()
+    suite_scoped: bool = False
 
 
 def target_path(root: pathlib.Path, target: Target) -> tuple[pathlib.Path, bool]:
@@ -104,7 +105,13 @@ def skipped_directory_name(name: str) -> bool:
     return name.startswith(".") or name in {"__pycache__", "testdata"}
 
 
-def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
+def discover(
+    root: pathlib.Path,
+    target: str | None = None,
+    *,
+    directories: tuple[pathlib.Path, ...] = (),
+    suite_scoped: bool = False,
+) -> Discovery:
     """
     Collect tests recursively from root or a selected directory. A file target
     can select by function pattern and exact parameter row label.
@@ -116,9 +123,9 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     selection = Target.parse(target)
     if isinstance(selection, DiscoveryError):
         return Discovery(errors=[selection])
-    discovery = Discovery(target=selection)
+    discovery = Discovery(target=selection, suite_scoped=suite_scoped)
     if selection.path is None:
-        return _discover_directory(root, root, discovery)
+        return _discover_directories(root, directories or (root,), discovery)
 
     try:
         path, is_directory = target_path(root, selection)
@@ -128,7 +135,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return discovery
 
     if is_directory:
-        return _discover_directory(root, path, discovery)
+        return _discover_directories(root, (path,), discovery)
 
     if not is_test_file:
         message = f"Expected an existing {TEST_FILE_PATTERN} file"
@@ -141,12 +148,21 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     return discovery
 
 
-def _discover_directory(root: pathlib.Path, directory: pathlib.Path, discovery: Discovery) -> Discovery:
+def _discover_directories(
+    root: pathlib.Path,
+    directories: tuple[pathlib.Path, ...],
+    discovery: Discovery,
+) -> Discovery:
     """
-    Collect tests under directory, using root as the base for path labels.
+    Collect each directory once, using root as the base for path labels.
     """
-    for path in _test_files(root, directory, discovery.errors):
-        collect_file(root, path, discovery)
+    visited: set[pathlib.Path] = set()
+    for directory in sorted(directories):
+        if directory in visited:
+            continue
+        scoped_root = discovery.suite_scoped or (discovery.target.path is None and directory != root)
+        for path in _test_files(root, directory, discovery.errors, visited, suite_scoped=scoped_root):
+            collect_file(root, path, discovery)
     return discovery
 
 
@@ -159,6 +175,9 @@ def collect_file(
     Import one file and collect its synchronous, non-generator test functions.
     """
     label = _path_label(root, path)
+    if not _eligible_file(root, path, discovery.suite_scoped):
+        discovery.errors.append(DiscoveryError(label, "Test File is no longer a regular path within the project"))
+        return
     try:
         with test_data_context(path):
             module = load_test_module(path)
@@ -334,7 +353,12 @@ def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:
 
 
 def _test_files(
-    root: pathlib.Path, directory: pathlib.Path, errors: list[DiscoveryError]
+    root: pathlib.Path,
+    directory: pathlib.Path,
+    errors: list[DiscoveryError],
+    visited: set[pathlib.Path],
+    *,
+    suite_scoped: bool,
 ) -> collections.abc.Iterator[pathlib.Path]:
     """
     Yield matching test files under directory and label walk errors from root.
@@ -350,12 +374,42 @@ def _test_files(
         path = pathlib.Path(exc.filename) if exc.filename else directory
         errors.append(DiscoveryError(_path_label(root, path), str(exc)))
 
+    if suite_scoped and not _unlinked_path(root, directory):
+        errors.append(DiscoveryError(_path_label(root, directory), "Suite directory is missing or linked"))
+        return
+
     for dirpath, subdirs, filenames in os.walk(directory, onerror=record_error):
         path = pathlib.Path(dirpath)
-        if path != directory and "pyvenv.cfg" in filenames:
+        nested_venv = path != directory and "pyvenv.cfg" in filenames
+        changed_scope = suite_scoped and not _unlinked_path(root, path)
+        if path in visited or nested_venv or changed_scope:
             subdirs.clear()
             continue
-        subdirs[:] = sorted(name for name in subdirs if not skipped_directory_name(name))
-        yield from (
-            path / filename for filename in sorted(filenames) if fnmatch.fnmatchcase(filename, TEST_FILE_PATTERN)
-        )
+        visited.add(path)
+        subdirs[:] = sorted(name for name in subdirs if _eligible_directory(root, path / name, suite_scoped))
+        candidates = (path / name for name in sorted(filenames) if fnmatch.fnmatchcase(name, TEST_FILE_PATTERN))
+        yield from (file for file in candidates if _eligible_file(root, file, suite_scoped))
+
+
+def _eligible_directory(root: pathlib.Path, path: pathlib.Path, suite_scoped: bool) -> bool:
+    """
+    Prune ignored directories and, for Named Suites, links and junctions.
+    """
+    return not skipped_directory_name(path.name) and (not suite_scoped or _unlinked_path(root, path))
+
+
+def _unlinked_path(root: pathlib.Path, path: pathlib.Path) -> bool:
+    """
+    Recognize a path inside the project without traversing links or junctions.
+    """
+    try:
+        return path.is_relative_to(root) and path.resolve(strict=True) == path
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _eligible_file(root: pathlib.Path, path: pathlib.Path, suite_scoped: bool) -> bool:
+    """
+    Require a regular, unlinked file for Named Suite discovery.
+    """
+    return not suite_scoped or (_unlinked_path(root, path) and path.is_file())

@@ -1,0 +1,6 @@
+from pathlib import Path
+
+project = Path(__file__).parent.parent
+later = project / "later"
+later.rmdir()
+later.symlink_to(project / "outside", target_is_directory=True)

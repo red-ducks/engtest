@@ -40,7 +40,12 @@ jobs:
           uv sync --locked
       - name: Run engtest's own suite
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: uv run --locked engtest --all
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            uv run --locked engtest --all
+          else
+            uv run --locked engtest --suite unit
+          fi
       - name: Check project lint rules
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: uv run --locked engtest lint

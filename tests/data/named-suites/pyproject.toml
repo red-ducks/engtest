@@ -1,0 +1,6 @@
+[tool.engtest]
+default-suites = ["unit", "integration"]
+
+[tool.engtest.suites]
+unit = ["tests", "tests/fast"]
+integration = ["integration", "tests/fast"]
