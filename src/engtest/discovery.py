@@ -86,6 +86,24 @@ class Discovery:
     target: Target = Target()
 
 
+def target_path(root: pathlib.Path, target: Target) -> tuple[pathlib.Path, bool]:
+    """
+    Keep lexical Test ID paths except when a directory symlink precedes a parent traversal.
+    """
+    path = root / (target.path or ".")
+    directory = target.function_pattern is None and path.is_dir()
+    if directory and ".." in path.parts:
+        return path.resolve(strict=True), True
+    return pathlib.Path(os.path.abspath(path)), directory
+
+
+def skipped_directory_name(name: str) -> bool:
+    """
+    Identify directory names excluded below a recursive Target.
+    """
+    return name.startswith(".") or name in {"__pycache__", "testdata"}
+
+
 def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
     """
     Collect tests recursively from root or a selected directory. A file target
@@ -103,13 +121,7 @@ def discover(root: pathlib.Path, target: str | None = None) -> Discovery:
         return _discover_directory(root, root, discovery)
 
     try:
-        path = root / selection.path
-        is_directory = selection.function_pattern is None and path.is_dir()
-        if is_directory and ".." in path.parts:
-            # A symlink before ".." can lead to a different parent.
-            path = path.resolve(strict=True)
-        else:
-            path = pathlib.Path(os.path.abspath(path))
+        path, is_directory = target_path(root, selection)
         is_test_file = not is_directory and fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN) and path.is_file()
     except (OSError, RuntimeError, ValueError) as exc:
         discovery.errors.append(DiscoveryError(selection.path, str(exc)))
@@ -343,9 +355,7 @@ def _test_files(
         if path != directory and "pyvenv.cfg" in filenames:
             subdirs.clear()
             continue
-        subdirs[:] = sorted(
-            name for name in subdirs if not name.startswith(".") and name not in {"__pycache__", "testdata"}
-        )
+        subdirs[:] = sorted(name for name in subdirs if not skipped_directory_name(name))
         yield from (
             path / filename for filename in sorted(filenames) if fnmatch.fnmatchcase(filename, TEST_FILE_PATTERN)
         )

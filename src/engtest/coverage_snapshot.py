@@ -64,7 +64,7 @@ def _filtered(record: FileCoverage, owners: set[str]) -> FileCoverage:
     )
 
 
-def _retained(files: CoverageByFile, owners: set[str]) -> CoverageByFile:
+def retain_owners(files: CoverageByFile, owners: set[str]) -> CoverageByFile:
     """
     Filter whole contributions without changing observations used by thresholds.
     """
@@ -88,7 +88,7 @@ def verify_snapshot(root: pathlib.Path, files: CoverageByFile, incomplete: bool)
             stale.add(name)
     if stale:
         invalid = _owners({name: files[name] for name in stale})
-        files = _retained(files, _case_owners(files) - invalid)
+        files = retain_owners(files, case_owners(files) - invalid)
     return Snapshot(files, incomplete or bool(stale), stale)
 
 
@@ -167,7 +167,7 @@ def refresh_selection(
         included.setdefault(test_id, f"coverage refresh: {reason}")
     skipped = {"case:" + case.id for case in cases if case.id not in included}
     verified = verify_snapshot(root, saved.files, saved.incomplete)
-    owners = _case_owners(verified.files)
+    owners = case_owners(verified.files)
     unsafe_skip = not included and (verified.stale or owners != skipped)
     if skipped - owners or unsafe_skip:
         return Selection("full", "stale coverage could not be attributed to affected Test Cases")
@@ -233,7 +233,7 @@ def _current(run: "RunResult", coverage: RunCoverage) -> Snapshot:
     return verify_snapshot(run.root, files, incomplete)
 
 
-def _case_owners(files: CoverageByFile) -> set[str]:
+def case_owners(files: CoverageByFile) -> set[str]:
     """
     Separate stable Test IDs from run-specific contexts.
     """
@@ -253,13 +253,13 @@ def update_snapshot(
     selected = run.selection is not None and run.selection.mode == "selected"
     expected = {"case:" + test_id for test_id in discovered}
     no_work = selected and not run.tests and not run.discovery_errors
-    if no_work and previous is not None and _case_owners(previous.files) == expected:
+    if no_work and previous is not None and case_owners(previous.files) == expected:
         return
     if run.target is not None:
         previous = load_snapshot(run.root)
     elif previous is not None:
         previous = verify_snapshot(run.root, previous.files, previous.incomplete)
-    keep = _case_owners(previous.files) if previous else set()
+    keep = case_owners(previous.files) if previous else set()
     current = _current(run, coverage)
     if previous:
         if selected:
@@ -289,6 +289,6 @@ def _add_skipped(current: CoverageByFile, previous: CoverageByFile, keep: set[st
     """
     if targeted and current:
         untouched = {name: records for name, records in previous.items() if name not in current}
-        current.update(_retained(untouched, {"discovery", "worker-discovery"}))
-    for name, records in _retained(previous, keep).items():
+        current.update(retain_owners(untouched, {"discovery", "worker-discovery"}))
+    for name, records in retain_owners(previous, keep).items():
         current.setdefault(name, []).extend(records)

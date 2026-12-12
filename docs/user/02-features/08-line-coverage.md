@@ -108,3 +108,8 @@ doesn't prove the transition occurred.
 **Limits.** Engtest analyzes source bytes at export and rejects conflicting
 worker digests. Earlier edits, cached imports and temporary trace-hook
 changes can affect what was recorded.
+
+Use `engtest coverage --test 'tests/test_math.py::test_*'` to summarize saved
+hits for matching Test Cases. To annotate one source for an exact row, run
+`engtest coverage src/math.py --test 'tests/test_math.py::test_sum[0]'`.
+Both reports exclude Discovery and read saved evidence without running tests.

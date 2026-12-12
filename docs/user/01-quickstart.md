@@ -50,10 +50,11 @@ use `uv run engtest`.
 
 ## Terminal output and tab completion
 
-Test runs use colour automatically in interactive terminals. Redirected
-streams, CI, `NO_COLOR` and recognised agent sessions (including Codex,
-Claude Code and Cursor Agent) get plain text. If an agent uses a terminal
-without identifying itself, set `ENGTEST_OUTPUT=plain` in its environment.
+Test runs and coverage reports use colour automatically in interactive
+terminals. Redirected streams, CI, `NO_COLOR` and recognised agent sessions
+(including Codex, Claude Code and Cursor Agent) get plain text. If an agent
+uses a terminal without identifying itself, set `ENGTEST_OUTPUT=plain` in its
+environment.
 
 For optional tab completion, run `uv run engtest --install-completion`
 once and restart your shell. Specify `--shell bash`, `--shell zsh` or

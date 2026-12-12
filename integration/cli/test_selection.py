@@ -200,6 +200,27 @@ def test_a_changed_execution_environment_makes_the_baseline_stale() -> None:
     assert "execution environment changed" in result.stdout.lower()
 
 
+@param("CODEX_TOOL_CALL_ID", set(), "selected", "no affected")
+@param("CODEX_TOOL_CALL_ID_SETTING", INITIAL_TESTS, "full", "execution environment changed")
+def test_environment_variable_changes_control_baseline_reuse(
+    variable: str, expected_ids: set[str], expected_mode: str, expected_message: str
+) -> None:
+    """
+    Exempt only the Codex tool-call ID when deciding whether to reuse a baseline.
+    """
+    root = _git_project()
+    env = {**os.environ, variable: "first"}
+    first, _ = _run(root, env=env)
+    assert first.returncode == 0, first.stderr + first.stdout
+
+    result, run = _run(root, env={**env, variable: "second"})
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(run) == expected_ids
+    assert run["selection"]["mode"] == expected_mode
+    assert expected_message in result.stdout.lower()
+
+
 @param("changed_constant.py.txt", "subject.py")
 @param("pyproject.toml.txt", "pyproject.toml")
 def test_discovery_or_configuration_changes_widen_selection(fixture: str, path: str) -> None:
@@ -304,13 +325,15 @@ def _git(root: pathlib.Path, *args: str) -> None:
     )
 
 
-def _run(root: pathlib.Path, *args: str, workers: str = "0") -> tuple[CliResult, dict[str, Any]]:
+def _run(
+    root: pathlib.Path, *args: str, workers: str = "0", env: dict[str, str] | None = None
+) -> tuple[CliResult, dict[str, Any]]:
     """
     Return the CLI result and the single new run manifest it published.
     """
     runs = root / ".engtest" / "runs"
     before = set(runs.glob("*/run.json"))
-    result = run_engtest(root, "-n", workers, *args)
+    result = run_engtest(root, "-n", workers, *args, env=env)
     manifests = set(runs.glob("*/run.json")) - before
     assert len(manifests) == 1, result.stderr + result.stdout
     return result, json.loads(manifests.pop().read_text(encoding="utf-8"))
