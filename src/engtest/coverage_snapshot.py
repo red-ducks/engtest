@@ -188,6 +188,59 @@ def _valid_record(record: object) -> bool:
     )
 
 
+def unchanged_cases(
+    root: pathlib.Path,
+    files: "GitSnapshot",
+    environment: str,
+    suites: tuple[str, ...],
+    directories: tuple[pathlib.Path, ...],
+    baseline: "Baseline",
+    saved: Snapshot | None,
+) -> set[str]:
+    """
+    Prove an exact repeat without loading Test Files or narrowing project evidence.
+    """
+    from engtest.discovery import Discovery, iter_test_files
+    from engtest.selection_baseline import testdata_signature
+
+    if saved is None or saved.incomplete or saved.suites != suites or saved.inputs != baseline:
+        return set()
+    if baseline["environment"] != environment or baseline["files"] != files:
+        return set()
+    cases = baseline["cases"]
+    if not cases or case_owners(saved.files) != {"case:" + name for name in cases}:
+        return set()
+    test_paths = _verified_test_paths(files, saved, baseline)
+    if not test_paths:
+        return set()
+
+    # Directory discovery also sees ignored tests and virtual environment markers.
+    walk = Discovery(suite_scoped=bool(suites))
+    current = {path.relative_to(root).as_posix() for path in iter_test_files(root, directories, walk)}
+    if walk.errors or current != test_paths:
+        return set()
+    if not baseline.get("testdata") or baseline["testdata"] != testdata_signature(root, files):
+        return set()
+    return set(cases)
+
+
+def _verified_test_paths(files: "GitSnapshot", saved: Snapshot, baseline: "Baseline") -> set[str]:
+    """
+    Check each observed source and every case's own Test File against Git evidence.
+    """
+    for name, records in saved.files.items():
+        if name not in files or any(record["sha256_at_export"] != files[name]["digest"] for record in records):
+            return set()
+    test_paths = set()
+    for test_id, dependencies in baseline["cases"].items():
+        name = test_id.partition("::")[0]
+        if name not in dependencies or any(not files[path]["digest"] for path in dependencies):
+            return set()
+        test_paths.add(name)
+
+    return test_paths
+
+
 def refresh_selection(
     root: pathlib.Path,
     files: "GitSnapshot",

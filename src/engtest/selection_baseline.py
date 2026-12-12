@@ -2,6 +2,7 @@
 Build and store coverage evidence from a successful full run.
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -9,7 +10,7 @@ import pathlib
 import sys
 import tempfile
 from collections import defaultdict
-from typing import TYPE_CHECKING, TypedDict, TypeGuard
+from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
 
 from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery_signature import DiscoverySignature, discovery_signature
@@ -27,6 +28,7 @@ class Baseline(TypedDict):
     files: GitSnapshot
     cases: dict[str, list[str]]
     discovery: dict[str, DiscoverySignature]
+    testdata: NotRequired[str | None]
 
 
 BASELINE_VERSION = 1
@@ -92,7 +94,53 @@ def build_baseline(
         "files": files,
         "cases": case_paths,
         "discovery": signatures,
+        "testdata": coverage.initial_testdata,
     }
+
+
+def testdata_signature(root: pathlib.Path, files: GitSnapshot | None) -> str | None:
+    """
+    Include empty directories that can generate glob rows and reject ignored data.
+    """
+    from engtest.discovery import TEST_FILE_PATTERN
+
+    if files is None:
+        return None
+    locations = set()
+    for name in files:
+        path = root / name
+        if not fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN):
+            continue
+        locations.add(path.parent / "testdata")
+        shared = next((parent for parent in path.parents if parent.name == "tests"), None)
+        if shared is not None:
+            locations.add(shared / "testdata")
+    entries: list[str] = []
+    try:
+        for location in locations:
+            if location.is_symlink():
+                return None
+            if location.is_dir():
+                _record_entries(root, location, entries, files)
+    except (OSError, RecursionError, ValueError):
+        return None
+    return hashlib.sha256(json.dumps(sorted(entries)).encode()).hexdigest()
+
+
+def _record_entries(root: pathlib.Path, directory: pathlib.Path, entries: list[str], files: GitSnapshot) -> None:
+    """
+    Require every regular Test Data input to have a verified Git digest.
+    """
+    entries.append(directory.relative_to(root).as_posix())
+    for path in directory.iterdir():
+        if path.is_symlink():
+            raise OSError("linked Test Data")
+        if path.is_dir():
+            _record_entries(root, path, entries, files)
+            continue
+        name = path.relative_to(root).as_posix()
+        if name not in files or not files[name]["digest"]:
+            raise OSError("unverified Test Data")
 
 
 def _coverage_observations(
@@ -216,6 +264,7 @@ def valid_baseline(data: object) -> TypeGuard[Baseline]:
     files, cases, discovery = (data.get(key) for key in ("files", "cases", "discovery"))
     return (
         isinstance(data.get("environment"), str)
+        and isinstance(data.get("testdata"), str | None)
         and isinstance(files, dict)
         and isinstance(cases, dict)
         and isinstance(discovery, dict)

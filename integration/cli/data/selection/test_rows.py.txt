@@ -1,6 +1,8 @@
 from engtest import param
 from subject import current_value
 
+print("collecting rows")
+
 
 @param(True)
 @param(False)

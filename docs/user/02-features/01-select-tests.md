@@ -51,8 +51,14 @@ directly to search it.
 
 ## When does automatic selection run fewer tests?
 
-At the Git worktree root, Engtest discovers the suite and compares files
-with the [baseline](../../GLOSSARY.md) for the current scope. It includes cases that previously ran
+At the Git worktree root, Engtest compares files with the
+[baseline](../../GLOSSARY.md) for the current scope. When files, environment
+and scope match complete saved results, Engtest can skip importing Test
+Files and collecting coverage. It still checks for new Test Files and Test
+Data directories. If you generate tests from time, network services or other
+inputs outside Git and the environment, use `--all` to force fresh Discovery.
+
+After an edit, Engtest includes cases that previously ran
 code in a changed file, even in a different function. Cases in edited test
 files and new or uncertain cases also run.
 Cases with stale [saved coverage](08-line-coverage.md) may run after a

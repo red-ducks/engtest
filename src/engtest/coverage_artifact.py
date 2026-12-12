@@ -34,6 +34,7 @@ class RunCoverage:
     unavailable: str | None = None
     partial_reason: str | None = None
     initial_digests: dict[str, str | None] = dataclasses.field(default_factory=dict)
+    initial_testdata: str | None = None
 
 
 def has_branch_attribution(

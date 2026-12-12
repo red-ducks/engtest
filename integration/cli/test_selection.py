@@ -66,6 +66,8 @@ def test_git_selection_and_explicit_overrides() -> None:
     assert unchanged.returncode == 0, unchanged.stderr + unchanged.stdout
     assert "no affected" in unchanged.stdout.lower()
     assert skipped["selection"]["mode"] == "selected"
+    assert skipped["discovery_output"]["stdout"] == ""
+    assert skipped["coverage"]["workers"] == 0
     assert _ids(skipped) == set()
     assert recovery.returncode == 0, recovery.stderr + recovery.stdout
     assert recovered["selection"]["mode"] == "full"
@@ -107,6 +109,8 @@ def test_default_suite_reuses_its_own_evidence() -> None:
     assert _ids(unit) == {f"tests/{MAPPED_ROW}", f"tests/{UNRELATED_ROW}"}
     assert repeated.returncode == 0, repeated.stderr + repeated.stdout
     assert skipped["selection"]["skipped"] == 2 and not _ids(skipped)
+    assert "collecting rows" in unit["discovery_output"]["stdout"]
+    assert skipped["discovery_output"]["stdout"] == ""
     assert changed.returncode == 0, changed.stderr + changed.stdout
     assert "execution environment changed" in refreshed["selection"]["reason"]
     assert _ids(refreshed) == _ids(unit)
@@ -336,3 +340,20 @@ def _ids(manifest: dict[str, Any]) -> set[str]:
     Collect executed Test IDs without depending on dispatch order.
     """
     return {test["id"] for test in manifest["tests"]}
+
+
+def test_default_run_discovers_a_directory_created_by_an_earlier_case() -> None:
+    """
+    An empty directory creates a new Parameter Row without changing Git inputs.
+    """
+    root = _git_project()
+    _copy(root, "test_glob.py.txt", "test_glob.py")
+    (root / "testdata" / "original").mkdir(parents=True)
+    first, initial = _run(root)
+
+    second, repeated = _run(root)
+
+    assert first.returncode == 0, first.stderr + first.stdout
+    assert second.returncode == 0, second.stderr + second.stdout
+    assert _ids(initial) == INITIAL_TESTS | {"test_glob.py::test_directory[original]"}
+    assert _ids(repeated) == {"test_glob.py::test_directory[new]"}

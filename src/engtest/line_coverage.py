@@ -29,6 +29,13 @@ if TYPE_CHECKING:
     from engtest.discovery import TestCase
 
 
+def tracing_active() -> bool:
+    """
+    Respect another tracer even when no fresh observations are expected.
+    """
+    return bool(sys.gettrace() or threading.gettrace() or Coverage.current() is not None)
+
+
 class CoverageCollector:
     def __init__(self, root: pathlib.Path, target: str | None):
         """
@@ -55,7 +62,7 @@ class CoverageCollector:
         """
         Manage a C tracer for a collection session when no other tracer is active.
         """
-        if sys.gettrace() or threading.gettrace() or Coverage.current() is not None:
+        if tracing_active():
             self.reason = "another tracer is active"
             yield
             return
