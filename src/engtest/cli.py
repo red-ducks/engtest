@@ -4,7 +4,6 @@ Command-line entry point for engtest.
 
 from __future__ import annotations
 
-import contextlib
 import dataclasses
 import enum
 import pathlib
@@ -129,7 +128,7 @@ def _lint_command(target: pathlib.Path | None = None, /, *, json: bool = False) 
 )
 def _coverage_command(file: pathlib.Path | None = None, /) -> ExitCode:
     """
-    Show coverage from the latest test run.
+    Show saved suite coverage.
 
     Args:
         file: Annotate this source file. Omit it for the project summary.
@@ -302,6 +301,7 @@ def _execute(
     Collect Test Cases and measure serial or parallel execution.
     """
     from engtest.capture import capture_output
+    from engtest.coverage_snapshot import initial_digests
     from engtest.discovery import discover
     from engtest.execution import run_tests
     from engtest.line_coverage import CoverageCollector
@@ -309,8 +309,8 @@ def _execute(
     from engtest.parallel import run_parallel, worker_count
 
     collector = CoverageCollector(root, target)
-    cache = fresh_import_cache() if snapshot is not None else contextlib.nullcontext()
-    with prepend_import_path(root), cache:
+    digests = initial_digests(collector.roots, snapshot)
+    with prepend_import_path(root), fresh_import_cache():
         with collector.collect():
             with capture_output() as discovery_output:
                 discovery = discover(root, target)
@@ -333,6 +333,7 @@ def _execute(
         else:
             coverage = collector.result(count, assigned.tests)
 
+    coverage.initial_digests = digests
     return discovery, discovery_output, execution, coverage, selection
 
 
@@ -348,11 +349,13 @@ def _finish_run(
     """
     Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
     """
+    from engtest.coverage_snapshot import update_snapshot
     from engtest.diagnostics import TracePaths, write_diagnostics
 
     exit_code = _exit_code(run)
     try:
         paths = write_diagnostics(run, coverage)
+        update_snapshot(run, coverage, {case.id for case in discovery.tests})
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:

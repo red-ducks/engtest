@@ -1,5 +1,5 @@
 """
-Display the latest published run's coverage in the terminal.
+Display saved suite coverage in the terminal.
 """
 
 import hashlib
@@ -11,7 +11,6 @@ import tokenize
 from collections import defaultdict
 from collections.abc import Iterator
 from io import BytesIO, StringIO
-from typing import NotRequired, TypedDict
 
 from coverage import Coverage
 from coverage.exceptions import CoverageException
@@ -21,17 +20,10 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from engtest.coverage_artifact import Arc, has_branch_attribution, source_label
+from engtest.coverage_artifact import Arc, FileCoverage, has_branch_attribution, source_label
+from engtest.coverage_snapshot import CoverageByFile, Snapshot, load_snapshot, verify_snapshot
 from engtest.diagnostics import latest_manifest
 from engtest.reporting import terminal_label, use_colour
-
-
-class SavedFileCoverage(TypedDict):
-    sha256_at_export: str
-    contexts: dict[str, list[int]]
-    possible_branches: NotRequired[list[Arc] | None]
-    observed_branches: NotRequired[dict[str, list[Arc]]]
-    observed_arcs: NotRequired[dict[str, list[Arc]]]
 
 
 def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) -> None:
@@ -44,7 +36,9 @@ def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) 
         saved = _saved_coverage(root)
         if saved is not None:
             title, files = saved
-            if file is None:
+            if not files:
+                report = f"{title} / No coverage stats available. Run engtest --all to refresh."
+            elif file is None:
                 report = _summary_report(root, title, files, console)
             else:
                 report = _source_report(root, file, title, files, console)
@@ -56,11 +50,29 @@ def report_saved_coverage(root: pathlib.Path, file: pathlib.Path | None = None) 
         console.print(Text(report) if isinstance(report, str) else report)
 
 
-def _saved_coverage(
-    root: pathlib.Path,
-) -> tuple[str, dict[str, list[SavedFileCoverage]]] | None:
+def _saved_coverage(root: pathlib.Path) -> tuple[str, CoverageByFile] | None:
     """
-    Load observations from the latest published run and describe its scope.
+    Prefer the suite snapshot and clearly identify older run-only evidence.
+    """
+    snapshot = load_snapshot(root)
+    title = "Saved coverage"
+    if snapshot is None:
+        snapshot = _legacy_coverage(root)
+        title = "Legacy run"
+    if snapshot is None:
+        return None
+    if snapshot.incomplete:
+        title += " / Incomplete"
+    if snapshot.stale:
+        title += " / Stale source"
+    for name in snapshot.stale:
+        snapshot.files[name] = []
+    return title, snapshot.files
+
+
+def _legacy_coverage(root: pathlib.Path) -> Snapshot | None:
+    """
+    Normalize older line-only and branch artifacts without importing them into suite state.
     """
     manifest = latest_manifest(root)
     if manifest is None:
@@ -74,27 +86,23 @@ def _saved_coverage(
     version_and_mode = artifact["schema_version"], artifact["mode"]
     if version_and_mode not in ((1, "lines"), (2, "branches")):
         return None
-    files: dict[str, list[SavedFileCoverage]] = defaultdict(list)
+    files: CoverageByFile = defaultdict(list)
     for shard in artifact["shards"]:
         for name, file in shard["files"].items():
+            file.setdefault("observed_arcs", {})
+            file.setdefault("observed_branches", {})
+            file.setdefault("possible_branches", None)
             files[name].append(file)
     if not files:
         return None
 
-    labels = ["Saved coverage"]
-    if status == "partial":
-        labels.append("Partial run")
-    if run.get("target") is not None:
-        labels.append("Targeted run")
-    elif artifact.get("test_scope") == "selected":
-        labels.append("Affected tests")
-    return " / ".join(labels), files
+    return verify_snapshot(root, files, incomplete=True)
 
 
 def _summary_report(
     root: pathlib.Path,
     title: str,
-    files: dict[str, list[SavedFileCoverage]],
+    files: CoverageByFile,
     console: Console | None,
 ) -> Table | str:
     """
@@ -116,7 +124,7 @@ def _summary_report(
 
 def _coverage_rows(
     root: pathlib.Path,
-    files: dict[str, list[SavedFileCoverage]],
+    files: CoverageByFile,
 ) -> Iterator[tuple[str, Text, Text]]:
     """
     Measure each file without combining observations from different source revisions.
@@ -125,11 +133,11 @@ def _coverage_rows(
     with tempfile.TemporaryDirectory(prefix="engtest-report-") as temporary:
         directory = pathlib.Path(temporary).resolve()
         for index, (name, observations) in enumerate(sorted(files.items())):
-            digest = observations[0]["sha256_at_export"]
+            content = _read_report_source(root / name, name, observations)
             line = branch = _percentage(0, 0)
-            if all(file["sha256_at_export"] == digest for file in observations):
+            if isinstance(content, bytes):
                 snapshot = directory / f"{index}.py"
-                line = _line_percentage(analysis, root / name, snapshot, digest, observations)
+                line = _line_percentage(analysis, content, snapshot, observations)
                 branch = _branch_percentage(observations)
             yield name, line, branch
 
@@ -138,7 +146,7 @@ def _source_report(
     root: pathlib.Path,
     path: pathlib.Path,
     title: str,
-    files: dict[str, list[SavedFileCoverage]],
+    files: CoverageByFile,
     console: Console | None,
 ) -> Group | str:
     """
@@ -183,10 +191,12 @@ def _report_label(value: str, console: Console | None) -> str:
     return _terminal_text(value, console.encoding)
 
 
-def _read_report_source(source: pathlib.Path, label: str, observations: list[SavedFileCoverage]) -> bytes | str:
+def _read_report_source(source: pathlib.Path, label: str, observations: list[FileCoverage]) -> bytes | str:
     """
     Return source bytes matching every saved digest, or a display error.
     """
+    if not observations:
+        return f"Source differs from the saved run: {label}"
     digest = observations[0]["sha256_at_export"]
     try:
         if not source.is_file():
@@ -288,20 +298,14 @@ def _terminal_text(value: str, encoding: str) -> str:
 
 def _line_percentage(
     analysis: Coverage,
-    source: pathlib.Path,
+    content: bytes,
     snapshot: pathlib.Path,
-    digest: str,
-    files: list[SavedFileCoverage],
+    files: list[FileCoverage],
 ) -> Text:
     """
     Measure line coverage from a verified copy of the source on disk.
     """
     try:
-        if not source.is_file():
-            return _percentage(0, 0)
-        content = source.read_bytes()
-        if hashlib.sha256(content).hexdigest() != digest:
-            return _percentage(0, 0)
         statements, missing = _analyze_lines(analysis, snapshot, content, files)
     except (CoverageException, OSError, ValueError):
         return _percentage(0, 0)
@@ -312,7 +316,7 @@ def _analyze_lines(
     analysis: Coverage,
     snapshot: pathlib.Path,
     content: bytes,
-    files: list[SavedFileCoverage],
+    files: list[FileCoverage],
 ) -> tuple[set[int], set[int]]:
     """
     Analyze a source snapshot with line observations from all its workers.
@@ -324,7 +328,7 @@ def _analyze_lines(
     return set(statements), set(missing)
 
 
-def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
+def _branch_percentage(files: list[FileCoverage]) -> Text:
     """
     Measure covered branch exits across the supplied observations.
     """
@@ -335,7 +339,7 @@ def _branch_percentage(files: list[SavedFileCoverage]) -> Text:
     return _percentage(len(possible & observed), len(possible))
 
 
-def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] | None:
+def _branch_exits(files: list[FileCoverage]) -> tuple[set[Arc], set[Arc]] | None:
     """
     Combine possible and observed exits when the shards agree on attribution.
     """
@@ -353,7 +357,7 @@ def _branch_exits(files: list[SavedFileCoverage]) -> tuple[set[Arc], set[Arc]] |
     return possible, observed
 
 
-def _has_branch_attribution(file: SavedFileCoverage) -> bool:
+def _has_branch_attribution(file: FileCoverage) -> bool:
     """
     Verify that raw and normalized arcs account for every observed context.
     """
