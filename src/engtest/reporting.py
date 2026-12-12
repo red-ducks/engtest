@@ -11,12 +11,11 @@ import shlex
 import sys
 from typing import TYPE_CHECKING, TextIO
 
-from rich.console import Console
-from rich.text import Text
-
 from engtest.differences import SetDifference
 
 if TYPE_CHECKING:
+    from rich.text import Text
+
     from engtest.diagnostics import TracePaths
     from engtest.differences import Difference
     from engtest.discovery import DiscoveryError
@@ -61,6 +60,9 @@ def _print_report(stream: TextIO, *sections: list[Text]) -> None:
     if not use_colour(stream):
         print("\n".join(line.plain for lines in sections for line in lines), file=stream, flush=True)
         return
+    from rich.console import Console
+    from rich.text import Text
+
     blocks = [Text("\n").join(lines) for lines in sections]
     Console(file=stream).print(Text("\n\n").join(blocks), soft_wrap=True)
 
@@ -82,7 +84,13 @@ def report(run: RunResult, paths: TracePaths) -> None:
     if not failures and not run.discovery_errors:
         passed = len(run.tests)
         tests = "test" if passed == 1 else "tests"
-        _print_report(sys.stdout, [Text(f"PASS: {passed} {tests} passed in {run.duration:.2f}s", "bold green")])
+        summary = f"PASS: {passed} {tests} passed in {run.duration:.2f}s"
+        if not use_colour(sys.stdout):
+            print(summary, flush=True)
+            return
+        from rich.text import Text
+
+        _print_report(sys.stdout, [Text(summary, "bold green")])
         return
 
     header = _failure_header(run, len(failures))
@@ -114,6 +122,8 @@ def _failure_header(run: RunResult, failed: int) -> list[Text]:
     """
     Summarize the failed run and include an exact replay command or argv.
     """
+    from rich.text import Text
+
     passed = len(run.tests) - failed
     counts = f"{passed} passed, {failed} failed"
     if run.discovery_errors:
@@ -137,6 +147,8 @@ def _discovery_error(root: pathlib.Path, error: DiscoveryError, trace: str | Non
     """
     Render a Discovery Error with its available source, exception, and trace.
     """
+    from rich.text import Text
+
     lines = [Text(f"ERROR {_one_line(error.path)}: {_excerpt(error.message)}", "bold red")]
     location = error.location
     if location is None and error.failure is not None:
@@ -154,6 +166,8 @@ def _test_failure(root: pathlib.Path, test: TestResult, trace: str | None) -> li
     """
     Render a Test Case failure with assertion details and its call site.
     """
+    from rich.text import Text
+
     failure = test.failure
     assert failure is not None
     lines = [Text(f"FAIL {_one_line(test.id)}", "bold red")]
@@ -187,6 +201,8 @@ def _assertion_report(assertion: AssertionDetails, message: str) -> list[Text]:
     """
     Format assertion details for terminal output with a bounded structural diff.
     """
+    from rich.text import Text
+
     source = " ".join(line.strip() for line in assertion.source.splitlines())
     lines = [Text(f"  Assertion: {_excerpt(source)}", "bold")]
     if assertion.expected is not None and assertion.actual is not None:
@@ -207,6 +223,8 @@ def _difference_line(diff: Difference) -> Text:
     """
     Describe one changed value or collection entry at its structural path.
     """
+    from rich.text import Text
+
     path = _excerpt(diff.path or "<root>", _DIFF_PART_LENGTH)
     line = Text(f"    {path}: ", "cyan")
     if isinstance(diff, SetDifference):

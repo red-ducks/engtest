@@ -1,0 +1,7 @@
+from pathlib import Path
+
+if Path(".engtest").is_dir():
+    from coverage import Coverage
+
+    outer = Coverage(config_file=False, data_file=None)
+    outer.start()

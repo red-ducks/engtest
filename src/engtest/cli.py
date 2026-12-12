@@ -9,9 +9,7 @@ import enum
 import pathlib
 import sys
 import time
-from typing import TYPE_CHECKING, Annotated, Literal
-
-from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
+from typing import TYPE_CHECKING
 
 from engtest.configuration import Configuration, CoverageThresholds, WorkerCount, load_configuration
 from engtest.progress import Progress, run_progress
@@ -50,206 +48,49 @@ class _RunScope:
     directories: tuple[pathlib.Path, ...]
 
 
-class EngtestApp(App):
-    def generate_completion(
-        self, *, prog_name: str | None = None, shell: Literal["bash", "zsh", "fish"] | None = None
-    ) -> str:
-        """
-        Allow a file Target in the position Cyclopts reserves for a subcommand.
-        """
-        from cyclopts.completion.detect import detect_shell
-
-        if shell is None:
-            shell = detect_shell()
-        script = super().generate_completion(prog_name=prog_name, shell=shell)
-        if shell == "bash":
-            return script.replace("complete -F ", "complete -o default -F ", 1)
-        if shell == "zsh":
-            commands = "_describe -t commands 'command' commands"
-            return script.replace(commands, f"{commands} || _files", 1)
-        return script
-
-
-app = EngtestApp(
-    name="engtest",
-    usage="Usage: engtest [OPTIONS] [TARGET]\n       engtest COMMAND [OPTIONS] [PATH]",
-    help_format="plaintext",
-    help_epilogue=(
-        "Examples\n"
-        "  engtest --all -n 4\n"
-        "  engtest --suite integration\n"
-        "  engtest --seed 42 tests/\n"
-        "  engtest 'tests/test_math.py::test_add[0]'\n"
-        "  engtest 'tests/test_math.py::test_*'\n"
-        "  engtest times"
-    ),
-    group_parameters="Execution",
-    version_flags=(),
-    default_parameter=Parameter(negative=False, show_default=False, show_choices=False, allow_repeating=True),
-    result_action="return_value",
-    exit_on_error=False,
-)
-app.register_install_completion_command()
-selection_group = Group("Selection", sort_key=0, validator=validators.MutuallyExclusive())
-
-
 def main() -> ExitCode:
     """
-    Map Cyclopts usage errors to the engtest command error status.
+    Start common runs directly. Leave other forms and usage errors to Cyclopts.
     """
-    try:
-        return app() or ExitCode.SUCCESS
-    except CycloptsError:
-        return ExitCode.DISCOVERY_ERROR
+    options = _simple_options(sys.argv[1:])
+    if options is not None:
+        full, seed, workers = options
+        return _run_tests(None, full, None, seed, workers)
+
+    from engtest._commands import dispatch
+
+    return dispatch()
 
 
-# Cyclopts' built-in version flag also matches literal targets after --.
-@app.command(name="--version")
-def _version_command() -> ExitCode:
+def _simple_options(args: list[str]) -> tuple[bool, int | None, WorkerCount | None] | None:
     """
-    Show the installed engtest version.
+    Recognize unambiguous run flags once each, without interpreting Targets or commands.
     """
-    import importlib.metadata
+    full = False
+    seed = None
+    workers: WorkerCount | None = None
+    while args:
+        match args:
+            case ["--all", *rest] if not full:
+                full = True
+            case ["--seed", value, *rest] if seed is None and _decimal(value):
+                seed = int(value)
+            case ["-n" | "--workers", "auto", *rest] if workers is None:
+                workers = "auto"
+            case ["-n" | "--workers", value, *rest] if workers is None and _decimal(value):
+                workers = int(value)
+            case _:
+                return None
+        args = rest
+    return full, seed, workers
 
-    print(importlib.metadata.version("engtest"))
-    return ExitCode.SUCCESS
 
-
-@app.command(
-    name="lint",
-    usage="Usage: engtest lint [-h] [--json] [TARGET]",
-    group_parameters="Output",
-    help_epilogue="Examples\n  engtest lint src/\n  engtest lint --json src/math.py",
-)
-def _lint_command(target: pathlib.Path | None = None, /, *, json: bool = False) -> ExitCode:
+def _decimal(value: str) -> bool:
     """
-    Check Python source with project lint rules.
-
-    Args:
-        target: Python file or directory. Defaults to the configured paths.
-        json: Write violations and errors as JSON.
+    Leave values that might exceed Python's integer conversion limit to Cyclopts.
     """
-    from engtest.lint._cli import run_lint
-
-    return ExitCode(run_lint(target, json))
-
-
-@app.command(
-    name="coverage",
-    usage="Usage: engtest coverage [-h] [--test TARGET] [FILE]",
-    help_epilogue="Examples\n  engtest coverage\n  engtest coverage src/math.py",
-)
-def _coverage_command(file: pathlib.Path | None = None, /, *, test: str | None = None) -> ExitCode:
-    """
-    Show saved suite coverage.
-
-    Args:
-        file: Annotate this source file. Omit it for the project summary.
-        test: Limit coverage to saved Test Cases matching this Target.
-    """
-    from engtest.coverage_report import report_saved_coverage
-
-    report_saved_coverage(pathlib.Path.cwd(), file, test=test)
-    return ExitCode.SUCCESS
-
-
-@app.command(
-    name="lines",
-    usage="Usage: engtest lines [-h] [PATH]",
-    help_epilogue="Examples\n  engtest lines\n  engtest lines src/engtest\n  engtest lines README.md",
-)
-def _lines_command(path: pathlib.Path | None = None, /) -> ExitCode:
-    """
-    Count Python and Markdown lines without running project code.
-
-    Args:
-        path: Show per-file counts for this directory or file. Omit for a project overview.
-    """
-    from engtest.lines_report import report_lines
-
-    return ExitCode(report_lines(pathlib.Path.cwd(), path))
-
-
-def _parse_limit(_: object, tokens: tuple[Token, ...]) -> int:
-    """
-    Reject fractional limits before Cyclopts can round them.
-    """
-    value = tokens[0].value
-    if not value.isdecimal():
-        raise ValueError("expected a non-negative integer")
-    return int(value)
-
-
-@app.command(
-    name="times",
-    usage="Usage: engtest times [-h] [--limit N]",
-    group_parameters="Output",
-    help_epilogue="Examples\n  engtest times --limit 5\n  engtest times --limit 0",
-)
-def _times_command(*, limit: Annotated[int | None, Parameter(converter=_parse_limit)] = None) -> ExitCode:
-    """
-    List saved test times from slowest to fastest. The total and percentages
-    include all cases in the measured run, even those outside the limit.
-
-    Args:
-        limit: Number of slowest cases to show. Defaults to 10. Use 0 for all.
-    """
-    from engtest.times_report import report_saved_times
-
-    report_saved_times(pathlib.Path.cwd(), limit=limit)
-    return ExitCode.SUCCESS
-
-
-def _parse_seed(_: object, tokens: tuple[Token, ...]) -> int:
-    """
-    Require a decimal integer without rounding fractional seeds.
-    """
-    try:
-        return int(tokens[0].value)
-    except ValueError:
-        raise ValueError("expected an integer seed") from None
-
-
-def _parse_workers(_: object, tokens: tuple[Token, ...]) -> WorkerCount:
-    """
-    Accept automatic selection or a non-negative worker count.
-    """
-    value = tokens[0].value
-    if value == "auto":
-        return "auto"
-    try:
-        count = int(value)
-    except ValueError:
-        count = -1
-    if count < 0:
-        raise ValueError('expected "auto" or a non-negative integer')
-    return count
-
-
-@app.default
-def _run_command(
-    target: Annotated[str | None, Parameter(group=selection_group)] = None,
-    /,
-    *,
-    full: Annotated[bool, Parameter(name="--all", group=selection_group)] = False,
-    suite: Annotated[str | None, Parameter(group=selection_group)] = None,
-    seed: Annotated[int | None, Parameter(converter=_parse_seed)] = None,
-    workers: Annotated[WorkerCount | None, Parameter(alias="-n", converter=_parse_workers)] = None,
-) -> ExitCode:
-    """
-    Run the default suites, or the full project when no defaults are configured.
-
-    Args:
-        target: DIR | FILE[::FUNCTION_PATTERN[ROW]].
-            A directory to search recursively or a test file.
-            Use * in function patterns and an exact row label.
-        full: Run the full suite regardless of defaults.
-        suite: Run every test in this named suite.
-        seed: Shuffle tests with this integer seed to replay a run.
-        workers: Use auto (default) for up to four workers based on timings and available CPUs.
-            0 or 1 runs serially. N >= 2 starts up to N workers.
-    """
-    return _run_tests(target, full, suite, seed, workers)
+    limit = sys.get_int_max_str_digits()
+    return (limit == 0 or len(value) <= limit) and value.isdecimal()
 
 
 def _run_tests(
@@ -382,8 +223,8 @@ def _reuse_discovery(
     from engtest.coverage_snapshot import unchanged_cases
     from engtest.discovery import Discovery
     from engtest.execution import ExecutionResult
-    from engtest.line_coverage import tracing_active
     from engtest.selection import Selection
+    from engtest.tracing import tracing_active
 
     if tracing_active():
         return None
