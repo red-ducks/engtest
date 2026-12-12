@@ -169,14 +169,33 @@ def _lines_command(path: pathlib.Path | None = None, /) -> ExitCode:
     return ExitCode(report_lines(pathlib.Path.cwd(), path))
 
 
-@app.command(name="times", usage="Usage: engtest times [-h]")
-def _times_command() -> ExitCode:
+def _parse_limit(_: object, tokens: tuple[Token, ...]) -> int:
     """
-    List saved test times from slowest to fastest, including after a run skips all tests.
+    Reject fractional limits before Cyclopts can round them.
+    """
+    value = tokens[0].value
+    if not value.isdecimal():
+        raise ValueError("expected a non-negative integer")
+    return int(value)
+
+
+@app.command(
+    name="times",
+    usage="Usage: engtest times [-h] [--limit N]",
+    group_parameters="Output",
+    help_epilogue="Examples\n  engtest times --limit 5\n  engtest times --limit 0",
+)
+def _times_command(*, limit: Annotated[int | None, Parameter(converter=_parse_limit)] = None) -> ExitCode:
+    """
+    List saved test times from slowest to fastest. The total and percentages
+    include all cases in the measured run, even those outside the limit.
+
+    Args:
+        limit: Number of slowest cases to show. Defaults to 10. Use 0 for all.
     """
     from engtest.times_report import report_saved_times
 
-    report_saved_times(pathlib.Path.cwd())
+    report_saved_times(pathlib.Path.cwd(), limit=limit)
     return ExitCode.SUCCESS
 
 

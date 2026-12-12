@@ -12,27 +12,39 @@ from integration.cli_support import run_engtest
 FIXTURES = Path(__file__).parent / "data" / "times"
 
 
-def test_times_sorts_before_rounding_and_chooses_units_per_case() -> None:
+def test_times_limits_saved_cases() -> None:
     """
-    Rank unrounded durations, breaking ties by Test ID across parameter rows.
+    Pass the requested limit to the saved report without truncating the total.
     """
     root = data.tempdir()
     run = root / ".engtest/runs/run-example"
     run.mkdir(parents=True)
     shutil.copy(FIXTURES / "run.json", run)
-
-    result = run_engtest(root, "times")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert result.stdout.splitlines() == [
-        "1.500 min  test_a.py::test_slow",
-        "1.000 min  test_a.py::test_limit",
-        "59.999 s  test_a.py::test_middle",
-        "1.000 s  test_a.py::test_later",
-        "1.000 s  test_a.py::test_first",
-        "999.999 ms  test_a.py::test_small[0]",
-        "999.999 ms  test_a.py::test_small[1]",
+    rows = [
+        "1.500 min  42.1%  test_a.py::test_slow",
+        "1.000 min  28.0%  test_a.py::test_limit",
+        "59.999 s  28.0%  test_a.py::test_middle",
+        "1.000 s  0.5%  test_a.py::test_later",
+        "1.000 s  0.5%  test_a.py::test_first",
+        "999.999 ms  0.5%  test_a.py::test_small[0]",
+        "999.999 ms  0.5%  test_a.py::test_small[1]",
+        "0.000 ms  0.0%  test_b.py::test_fast[0]",
+        "0.000 ms  0.0%  test_b.py::test_fast[1]",
+        "0.000 ms  0.0%  test_b.py::test_fast[2]",
+        "0.000 ms  0.0%  test_b.py::test_fast[3]",
     ]
+    total = "Total 3.567 min across 11 tests"
+
+    default = run_engtest(root, "times")
+    limited = run_engtest(root, "times", "--limit", "2")
+    complete = run_engtest(root, "times", "--limit", "0")
+
+    assert default.returncode == 0, default.stderr + default.stdout
+    assert limited.returncode == 0, limited.stderr + limited.stdout
+    assert complete.returncode == 0, complete.stderr + complete.stdout
+    assert default.stdout.splitlines() == [*rows[:10], total]
+    assert limited.stdout.splitlines() == [*rows[:2], total]
+    assert complete.stdout.splitlines() == [*rows, total]
 
 
 def test_times_without_diagnostics() -> None:
@@ -100,6 +112,7 @@ def test_times_command_usage() -> None:
     assert "engtest times" in " ".join(overview.stdout.split())
     assert help_text.returncode == 0, help_text.stderr
     assert "slowest to fastest" in " ".join(help_text.stdout.split())
+    assert "--limit" in help_text.stdout and "10" in help_text.stdout and "0 for all" in help_text.stdout
     assert extra.returncode == 2, extra.stderr + extra.stdout
     assert not (root / ".engtest").exists()
 
@@ -124,7 +137,8 @@ def test_times_reads_the_latest_target_without_rerunning_it(workers: str) -> Non
     result = run_engtest(root, "times")
 
     assert result.returncode == 0, result.stderr + result.stdout
-    assert sorted(line.split()[-1] for line in result.stdout.splitlines()) == [
+    assert result.stdout.splitlines()[-1].endswith("across 2 tests")
+    assert sorted(line.split()[-1] for line in result.stdout.splitlines()[:-1]) == [
         "times/test_cases.py::test_value[0]",
         "times/test_cases.py::test_value[1]",
     ]
@@ -144,4 +158,23 @@ def test_times_escapes_ids_for_ascii_terminals() -> None:
     result = run_engtest(root, "times", env={**os.environ, "PYTHONIOENCODING": "ascii"})
 
     assert result.returncode == 0, result.stderr + result.stdout
-    assert result.stdout == "250.000 ms  test_caf\\xe9.py::test_value\n"
+    assert result.stdout.splitlines() == [
+        "250.000 ms  100.0%  test_caf\\xe9.py::test_value",
+        "Total 250.000 ms across 1 test",
+    ]
+
+
+@param("-1")
+@param("1.5")
+@param()
+def test_times_requires_a_non_negative_integer(*values: str) -> None:
+    """
+    Reject missing, negative and non-integer limits as usage errors.
+    """
+    root = data.tempdir()
+
+    result = run_engtest(root, "times", "--limit", *values)
+
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert "--limit" in result.stderr
+    assert not (root / ".engtest").exists()
