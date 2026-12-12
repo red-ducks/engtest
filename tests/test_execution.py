@@ -3,6 +3,7 @@ import shutil
 from contextvars import Context, copy_context
 
 from engtest import TestDataError, data, expect_error
+from engtest.capture import capture_output
 from engtest.discovery import Discovery, TestCase
 from engtest.execution import run_tests
 from engtest.parallel import run_parallel
@@ -164,10 +165,25 @@ def test_worker_file_assignment_preserves_seed_order() -> None:
     plan = WorkerPlan(2, {paths[0]: 0, paths[1]: 1})
     serial = run_tests(cases, seed=42)
 
-    parallel = run_parallel(root, None, Discovery(tests=cases), seed=42, plan=plan)
+    with capture_output() as output:
+        parallel = run_parallel(root, None, Discovery(tests=cases), seed=42, plan=plan, progress=print)
 
+    assert output.stdout == "1 4\n2 4\n3 4\n4 4\n"
     assert [test.id for test in parallel.tests] == [test.id for test in serial.tests]
     pids = {test.id: test.output.stdout.strip() for test in parallel.tests}
     assert pids["test_a.py::test_one"] == pids["test_a.py::test_two"]
     assert pids["test_b.py::test_one"] == pids["test_b.py::test_two"]
     assert pids["test_a.py::test_one"] != pids["test_b.py::test_one"]
+
+
+def test_serial_progress() -> None:
+    """
+    Report passing and failing cases outside the captured test output.
+    """
+    cases = [TestCase("a", succeeds), TestCase("b", fails_an_assertion)]
+
+    with capture_output() as output:
+        execution = run_tests(cases, seed=None, progress=print)
+
+    assert output.stdout == "1 2\n2 2\n"
+    assert [test.output.stdout for test in execution.tests] == ["", ""]

@@ -4,17 +4,19 @@ Exercise completed run reports on terminals and redirected streams.
 
 import io
 import os
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Generator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from engtest import param
+from engtest import expect_error, param
 from engtest.capture import CapturedOutput
 from engtest.diagnostics import TracePaths
 from engtest.differences import ValueDifference
 from engtest.discovery import DiscoveryError
 from engtest.execution import RunResult, TestResult
 from engtest.failures import AssertionDetails, Failure
+from engtest.progress import run_progress
 from engtest.reporting import report
 
 
@@ -122,3 +124,132 @@ def test_discovery_error_streams() -> None:
 
     assert out.getvalue() == "FAIL: 0 passed, 0 failed, 1 discovery error in 0.10s\nReplay: engtest\n"
     assert "31mERROR test_cart.py: invalid row" in err.getvalue()
+
+
+@contextmanager
+def terminal_output(columns: int = 80) -> Generator[tuple[Terminal, Terminal]]:
+    """
+    Capture both interactive streams in a terminal with a known width.
+    """
+    out, err = Terminal(), Terminal()
+    with (
+        patch.dict(os.environ, {"TERM": "xterm", "COLUMNS": str(columns)}, clear=True),
+        redirect_stdout(out),
+        redirect_stderr(err),
+    ):
+        yield out, err
+
+
+def test_interactive_progress() -> None:
+    """
+    Show Discovery immediately and replace the running count on one temporary line.
+    """
+    with terminal_output() as (out, err), run_progress() as progress:
+        initial = err.getvalue()
+        assert progress is not None
+        progress(0, 2)
+        progress(2, 2)
+
+    assert "Discovering and selecting tests" in initial
+    assert "Running tests 0/2" in err.getvalue()
+    assert "Running tests 2/2" in err.getvalue()
+    assert "\n" not in err.getvalue()
+    assert err.getvalue().endswith(" " * len("Running tests 2/2") + "\r")
+    assert out.getvalue() == ""
+
+
+@param(False, True, {})
+@param(True, False, {})
+@param(True, True, {"ENGTEST_OUTPUT": "plain"})
+@param(True, True, {"CI": "1"})
+@param(True, True, {"AGENT": "1"})
+@param(True, True, {"NO_COLOR": "1"})
+@param(True, True, {"TERM": "dumb"})
+def test_silent_progress(stdout_tty: bool, stderr_tty: bool, environment: dict[str, str]) -> None:
+    """
+    Avoid transient updates in plain sessions or when either stream is redirected.
+    """
+    out = Terminal() if stdout_tty else io.StringIO()
+    err = Terminal() if stderr_tty else io.StringIO()
+
+    with (
+        patch.dict(os.environ, environment, clear=True),
+        redirect_stdout(out),
+        redirect_stderr(err),
+        run_progress() as progress,
+    ):
+        assert progress is None
+
+    assert out.getvalue() == ""
+    assert err.getvalue() == ""
+
+
+def test_progress_throttles_counts() -> None:
+    """
+    Skip rapid intermediate updates but always show the first and last count.
+    """
+    with (
+        terminal_output() as (_, err),
+        patch("time.monotonic", return_value=1.0) as clock,
+        run_progress() as progress,
+    ):
+        assert progress is not None
+        progress(0, 3)
+        progress(1, 3)
+        clock.return_value = 1.12
+        progress(2, 3)
+        progress(3, 3)
+
+    assert "0/3" in err.getvalue()
+    assert "1/3" not in err.getvalue()
+    assert "2/3" in err.getvalue()
+    assert "3/3" in err.getvalue()
+
+
+def abort_discovery() -> None:
+    """
+    Simulate an exception before any Test Cases start running.
+    """
+    with run_progress():
+        raise RuntimeError("aborted")
+
+
+def test_progress_clears_on_error() -> None:
+    """
+    Keep the message and cleanup on a single narrow line when Discovery aborts.
+    """
+    with terminal_output(12) as (_, err):
+        expect_error(RuntimeError, abort_discovery)
+
+    assert err.getvalue() == "Discovering\r           \r"
+
+
+def test_narrow_progress() -> None:
+    """
+    Keep the count visible when the full running message would wrap.
+    """
+    with terminal_output(12) as (_, err), run_progress() as progress:
+        assert progress is not None
+        progress(0, 300)
+        progress(300, 300)
+
+    assert "0/300" in err.getvalue()
+    assert "300/300" in err.getvalue()
+    assert all(len(line) < 12 for line in err.getvalue().split("\r"))
+
+
+def test_partial_progress() -> None:
+    """
+    Flush the latest count when a worker error prevents a complete run.
+    """
+    with (
+        terminal_output() as (_, err),
+        patch("time.monotonic", return_value=1.0),
+        run_progress() as progress,
+    ):
+        assert progress is not None
+        progress(0, 2)
+        progress(1, 2)
+
+    assert "1/2" in err.getvalue()
+    assert "2/2" not in err.getvalue()
