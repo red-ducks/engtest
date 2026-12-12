@@ -76,13 +76,12 @@ def test_zero_total() -> None:
     ]
 
 
-def test_human_terminal_shows_rich_table() -> None:
+def terminal_times(root: Path, width: int, **environment: str) -> str:
     """
-    Keep parameter labels literal in the styled table.
+    Show the slowest case in a simulated interactive terminal.
     """
-    root = saved_run()
     stream = io.StringIO()
-    settings = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "COLUMNS": "100"}
+    settings = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "COLUMNS": str(width), **environment}
 
     with (
         patch.dict(os.environ, settings, clear=True),
@@ -90,10 +89,59 @@ def test_human_terminal_shows_rich_table() -> None:
         redirect_stdout(stream),
     ):
         report_saved_times(root, limit=1)
-    output = stream.getvalue()
+    return stream.getvalue()
+
+
+def test_human_terminal_shows_rich_table() -> None:
+    """
+    Keep parameter labels literal in the styled table.
+    """
+    root = saved_run()
+
+    output = terminal_times(root, 100)
 
     assert "\x1b[" in output and "╭" in output
     assert "Duration" in output and "% of total" in output and "Test ID" in output
     assert "test_slow[red]" in output and "test_next" not in output
     assert "5.000 s" in output and "50.0%" in output
     assert "Total 10.000 s across 11 tests" in output.splitlines()[-1]
+
+
+def test_overflowing_total_is_unavailable() -> None:
+    """
+    Treat a damaged report as unavailable before printing any timings.
+    """
+    root = saved_run("overflow.json")
+    stream = io.StringIO()
+
+    with redirect_stdout(stream):
+        report_saved_times(root)
+
+    assert stream.getvalue() == "No test times available\n"
+
+
+def test_narrow_terminal_preserves_values_and_ids() -> None:
+    """
+    Keep the full Test ID visible when the columns cannot fit.
+    """
+    root = saved_run()
+
+    output = terminal_times(root, 20)
+
+    assert "test_a.py::test_slow[red]" in output
+    assert "5.000 s" in output and "50.0%" in output
+    assert "Total 10.000 s across 11 tests" in output
+
+
+def test_explicit_plain_output_in_terminal() -> None:
+    """
+    Honour the plain output setting even in a colour-capable terminal.
+    """
+    root = saved_run()
+
+    output = terminal_times(root, 100, ENGTEST_OUTPUT="plain")
+
+    assert output.splitlines() == [
+        "5.000 s  50.0%  test_a.py::test_slow[red]",
+        "Total 10.000 s across 11 tests",
+    ]

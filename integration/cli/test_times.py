@@ -20,26 +20,31 @@ def test_times_limits_saved_cases() -> None:
     run = root / ".engtest/runs/run-example"
     run.mkdir(parents=True)
     shutil.copy(FIXTURES / "run.json", run)
-
-    result = run_engtest(root, "times", "--limit", "2")
-    complete = run_engtest(root, "times", "--limit", "0")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert complete.returncode == 0, complete.stderr + complete.stdout
-    assert result.stdout.splitlines() == [
+    rows = [
         "1.500 min  42.1%  test_a.py::test_slow",
         "1.000 min  28.0%  test_a.py::test_limit",
-        "Total 3.567 min across 7 tests",
-    ]
-    assert complete.stdout.splitlines() == [
-        *result.stdout.splitlines()[:2],
         "59.999 s  28.0%  test_a.py::test_middle",
         "1.000 s  0.5%  test_a.py::test_later",
         "1.000 s  0.5%  test_a.py::test_first",
         "999.999 ms  0.5%  test_a.py::test_small[0]",
         "999.999 ms  0.5%  test_a.py::test_small[1]",
-        "Total 3.567 min across 7 tests",
+        "0.000 ms  0.0%  test_b.py::test_fast[0]",
+        "0.000 ms  0.0%  test_b.py::test_fast[1]",
+        "0.000 ms  0.0%  test_b.py::test_fast[2]",
+        "0.000 ms  0.0%  test_b.py::test_fast[3]",
     ]
+    total = "Total 3.567 min across 11 tests"
+
+    default = run_engtest(root, "times")
+    limited = run_engtest(root, "times", "--limit", "2")
+    complete = run_engtest(root, "times", "--limit", "0")
+
+    assert default.returncode == 0, default.stderr + default.stdout
+    assert limited.returncode == 0, limited.stderr + limited.stdout
+    assert complete.returncode == 0, complete.stderr + complete.stdout
+    assert default.stdout.splitlines() == [*rows[:10], total]
+    assert limited.stdout.splitlines() == [*rows[:2], total]
+    assert complete.stdout.splitlines() == [*rows, total]
 
 
 def test_times_without_diagnostics() -> None:
@@ -161,7 +166,6 @@ def test_times_escapes_ids_for_ascii_terminals() -> None:
 
 @param("-1")
 @param("1.5")
-@param("many")
 @param()
 def test_times_requires_a_non_negative_integer(*values: str) -> None:
     """

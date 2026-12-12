@@ -8,7 +8,8 @@ aliases:
 
 Run `uv run engtest times` from the same directory as your last run.
 It shows the 10 slowest cases, including failures and individual parameter rows.
-Use `uv run engtest times --limit 3` for the slowest three or `--limit 0` for all.
+Use `uv run engtest times --limit 2` for the slowest two or `--limit 0` for all.
+A terminal shows a Rich table. Redirected output looks like this.
 
 ```text
 8.000 s  80.0%  test_export.py::test_archive
@@ -16,9 +17,9 @@ Use `uv run engtest times --limit 3` for the slowest three or `--limit 0` for al
 Total 10.000 s across 12 tests
 ```
 
-Here `--limit 2` hides ten cases. Their durations still count toward the total
-and each percentage. The total sums all case durations in the saved run and
-can exceed elapsed time when tests run in parallel.
+The ten hidden cases still count toward the total and each percentage.
+The total sums all case durations in the saved run and can exceed elapsed
+time when tests run in parallel.
 
 Times switch to seconds at one second and minutes at 60 seconds.
 When automatic selection skips every case, `engtest times` shows the last

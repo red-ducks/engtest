@@ -185,7 +185,7 @@ def _parse_limit(_: object, tokens: tuple[Token, ...]) -> int:
     group_parameters="Output",
     help_epilogue="Examples\n  engtest times --limit 5\n  engtest times --limit 0",
 )
-def _times_command(*, limit: Annotated[int, Parameter(converter=_parse_limit)] = 10) -> ExitCode:
+def _times_command(*, limit: Annotated[int | None, Parameter(converter=_parse_limit)] = None) -> ExitCode:
     """
     List saved test times from slowest to fastest. The total and percentages
     include all cases in the measured run, even those outside the limit.

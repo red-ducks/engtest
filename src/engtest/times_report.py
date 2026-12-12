@@ -16,14 +16,15 @@ from engtest.diagnostics import run_manifests
 from engtest.reporting import terminal_label, use_colour
 
 
-def report_saved_times(root: pathlib.Path, *, limit: int = 10) -> None:
+def report_saved_times(root: pathlib.Path, *, limit: int | None = None) -> None:
     """
-    List measured Test Cases from slowest to fastest.
+    Show the slowest ten measured Test Cases by default, or all cases for a zero limit.
     """
     try:
         times, earlier_run = _saved_times(root)
-    except OSError:
-        times, earlier_run = [], None
+        total = math.fsum(seconds for seconds, _ in times)
+    except (OSError, OverflowError):
+        times = []
     if not times:
         print("No test times available")
         return
@@ -31,7 +32,9 @@ def report_saved_times(root: pathlib.Path, *, limit: int = 10) -> None:
     if earlier_run is not None:
         source = terminal_label(earlier_run.relative_to(root).as_posix())
         print(f"Latest run skipped all Test Cases. Showing timings from {source}.")
-    total = math.fsum(seconds for seconds, _ in times)
+
+    if limit is None:
+        limit = 10
     ranked = sorted(times, key=lambda item: (-item[0], item[1]))
     rows = []
     for seconds, test_id in ranked[: limit or None]:
@@ -51,15 +54,26 @@ def _print_times(rows: list[tuple[str, str, str]], summary: str) -> None:
         print(summary)
         return
 
+    console = Console(file=sys.stdout)
+    if console.width < 40:
+        for duration, percentage, test_id in rows:
+            console.print(Text.assemble((duration, "bold cyan"), f"  {percentage}  {test_id}"), soft_wrap=True)
+    else:
+        console.print(_times_table(rows))
+    console.print(Text(summary, style="bold"), soft_wrap=True)
+
+
+def _times_table(rows: list[tuple[str, str, str]]) -> Table:
+    """
+    Keep numeric columns aligned while allowing long Test IDs to wrap.
+    """
     table = Table(box=box.ROUNDED, header_style="bold cyan")
     table.add_column("Duration", justify="right", no_wrap=True)
     table.add_column("% of total", justify="right", no_wrap=True)
     table.add_column("Test ID", overflow="fold")
     for duration, percentage, test_id in rows:
         table.add_row(duration, percentage, Text(test_id))
-    console = Console(file=sys.stdout)
-    console.print(table)
-    console.print(Text(summary, style="bold"))
+    return table
 
 
 def _saved_times(root: pathlib.Path) -> tuple[list[tuple[float, str]], pathlib.Path | None]:

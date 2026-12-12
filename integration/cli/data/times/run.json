@@ -7,6 +7,10 @@
     {"id": "test_a.py::test_slow", "duration": 90, "status": "failed"},
     {"id": "test_a.py::test_small[0]", "duration": 0.999999, "status": "passed"},
     {"id": "test_a.py::test_later", "duration": 1.0001, "status": "passed"},
-    {"id": "test_a.py::test_middle", "duration": 59.999, "status": "passed"}
+    {"id": "test_a.py::test_middle", "duration": 59.999, "status": "passed"},
+    {"id": "test_b.py::test_fast[0]", "duration": 0},
+    {"id": "test_b.py::test_fast[1]", "duration": 0},
+    {"id": "test_b.py::test_fast[2]", "duration": 0},
+    {"id": "test_b.py::test_fast[3]", "duration": 0}
   ]
 }
