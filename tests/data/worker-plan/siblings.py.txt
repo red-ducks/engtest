@@ -1,0 +1,15 @@
+import os
+
+
+def test_one():
+    """
+    Report the process running the first case.
+    """
+    print(os.getpid())
+
+
+def test_two():
+    """
+    Report the sibling process ID for comparison.
+    """
+    print(os.getpid())

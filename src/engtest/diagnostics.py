@@ -14,6 +14,7 @@ import tempfile
 from engtest.coverage_artifact import RunCoverage, branch_artifact
 from engtest.execution import RunResult, TestResult
 from engtest.failures import AssertionDetails, Failure
+from engtest.worker_plan import save_timings
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +74,7 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
         },
     )
     (directory / "run.json.tmp").replace(directory / "run.json")
+    save_timings(run.root, run.tests)
     return paths
 
 
