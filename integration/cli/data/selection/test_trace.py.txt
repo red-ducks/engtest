@@ -1,5 +1,0 @@
-import sys
-
-
-def test_disable_tracing():
-    sys.settrace(None)

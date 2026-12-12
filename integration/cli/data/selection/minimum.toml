@@ -1,0 +1,3 @@
+[tool.engtest.coverage]
+source = "app"
+min_line = 0
