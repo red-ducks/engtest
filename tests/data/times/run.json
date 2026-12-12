@@ -1,0 +1,15 @@
+{
+  "tests": [
+    {"id": "test_a.py::test_last", "duration": 0.1},
+    {"id": "test_a.py::test_slow[red]", "duration": 5.0, "status": "failed"},
+    {"id": "test_a.py::test_next", "duration": 0.9},
+    {"id": "test_a.py::test_rows[0]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[1]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[2]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[3]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[4]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[5]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[6]", "duration": 0.5},
+    {"id": "test_a.py::test_rows[7]", "duration": 0.5}
+  ]
+}

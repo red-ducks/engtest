@@ -30,5 +30,5 @@ From a uv project, choose the version that matches your guide.
 
 On `main`, `uv run engtest` selects affected tests when possible.
 Use `uv run engtest --all` for the full suite. Use
-`uv run engtest times` to list saved timings from slowest to fastest or
+`uv run engtest times` to see the 10 slowest cases and their share of total test time or
 `uv run engtest coverage` to inspect coverage. On 0.1.1, `uv run engtest` runs the suite.

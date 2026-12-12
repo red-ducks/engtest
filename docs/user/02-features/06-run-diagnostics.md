@@ -7,14 +7,18 @@ aliases:
 ## Find the slowest tests
 
 Run `uv run engtest times` from the same directory as your last run.
-It lists each case that ran, including failures and individual parameter rows,
-from slowest to fastest.
+It shows the 10 slowest cases, including failures and individual parameter rows.
+Use `uv run engtest times --limit 3` for the slowest three or `--limit 0` for all.
 
 ```text
-1.500 min  test_export.py::test_archive
-2.314 s  test_sync.py::test_fetch
-12.345 ms  test_math.py::test_add[0]
+8.000 s  80.0%  test_export.py::test_archive
+1.000 s  10.0%  test_sync.py::test_fetch
+Total 10.000 s across 12 tests
 ```
+
+Here `--limit 2` hides ten cases. Their durations still count toward the total
+and each percentage. The total sums all case durations in the saved run and
+can exceed elapsed time when tests run in parallel.
 
 Times switch to seconds at one second and minutes at 60 seconds.
 When automatic selection skips every case, `engtest times` shows the last

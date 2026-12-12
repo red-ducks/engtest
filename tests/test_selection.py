@@ -376,9 +376,9 @@ def test_times_reuses_full_report_after_an_unchanged_run() -> None:
     measured_run(root, 6)
     repeated = timings(root)
 
-    assert {line.split()[-1] for line in initial.splitlines()} == set(ALL)
+    assert {line.split()[-1] for line in initial.splitlines()[:-1]} == set(ALL)
     assert unchanged == f"{intro} {full.as_posix()}.\n{initial}"
-    assert targeted == f"3.000 s  {SKIPPED}\n"
+    assert targeted == f"3.000 s  100.0%  {SKIPPED}\nTotal 3.000 s across 1 test\n"
     assert latest != initial
     assert repeated == f"{intro} {refreshed.as_posix()}.\n{latest}"
 

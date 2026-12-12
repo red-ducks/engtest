@@ -35,6 +35,7 @@ navbar:
 | Term | Meaning |
 | --- | --- |
 | **Test Result** | A Test Case outcome with its ID, duration and, on failure, traceback. |
+| **Total Test Time** | The sum of all Test Case durations in one run. Cases running in parallel can make this longer than the elapsed time. |
 | **Structural Diff** | Differences by dictionary key, list index or set member in a failed equality assertion. |
 | **Run Diagnostics** | Saved details of selection, order, settings, results, output and traces. |
 | **Coverage Snapshot** | Combined observations from Discovery and the latest valid execution of each Test ID. |
