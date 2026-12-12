@@ -17,6 +17,10 @@ from slowest to fastest.
 ```
 
 Times switch to seconds at one second and minutes at 60 seconds.
+When automatic selection skips every case, `engtest times` shows the last
+measured report and names its source run. The next run that measures any cases
+supplies its own report.
+
 For the whole suite, run `uv run engtest --all` first. To run tests in
 a directory named `times`, use `uv run engtest ./times`.
 

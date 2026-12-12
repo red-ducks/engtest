@@ -26,6 +26,14 @@ def latest_manifest(root: pathlib.Path) -> pathlib.Path | None:
     """
     Select the newest regular run manifest by modification time.
     """
+    latest = max(run_manifests(root), default=None)
+    return latest[1] if latest is not None else None
+
+
+def run_manifests(root: pathlib.Path) -> list[tuple[int, pathlib.Path]]:
+    """
+    Find published regular run manifests and their modification times.
+    """
     runs = root / ".engtest" / "runs"
     candidates = []
     for path in runs.glob("run-*/run.json"):
@@ -35,8 +43,7 @@ def latest_manifest(root: pathlib.Path) -> pathlib.Path | None:
             continue
         if stat.S_ISREG(info.st_mode):
             candidates.append((info.st_mtime_ns, path))
-    latest = max(candidates, default=None)
-    return latest[1] if latest is not None else None
+    return candidates
 
 
 def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:

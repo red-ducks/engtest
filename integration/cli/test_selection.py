@@ -78,6 +78,53 @@ def test_explicit_target_and_all_bypass_affected_selection() -> None:
     assert unchanged_run["selection"]["mode"] == "selected"
 
 
+def test_times_reuses_full_report_after_an_unchanged_run() -> None:
+    """
+    Show the latest measured timings across skips, a Target and a coverage refresh.
+    """
+    root = _git_project()
+    runs = root / ".engtest/runs"
+    full, _ = _run(root, "--all")
+    full_manifest = next(runs.glob("*/run.json")).relative_to(root)
+    full_times = run_engtest(root, "times")
+    source_intro = "Latest run skipped all Test Cases. Showing timings from"
+
+    unchanged, unchanged_run = _run(root)
+    unchanged_times = run_engtest(root, "times")
+    targeted, _ = _run(root, UNRELATED_ROW)
+    targeted_times = run_engtest(root, "times")
+    before_refresh = set(runs.glob("*/run.json"))
+    refresh, refresh_run = _run(root)
+    refreshed_times = run_engtest(root, "times")
+    (refresh_manifest,) = set(runs.glob("*/run.json")) - before_refresh
+    first_repeat, first_run = _run(root)
+    second_repeat, second_run = _run(root)
+    repeated_times = run_engtest(root, "times")
+
+    assert full.returncode == 0, full.stderr + full.stdout
+    assert full_times.returncode == 0, full_times.stderr + full_times.stdout
+    assert {line.split()[-1] for line in full_times.stdout.splitlines()} == INITIAL_TESTS
+    assert unchanged.returncode == 0, unchanged.stderr + unchanged.stdout
+    assert "no affected" in unchanged.stdout.lower()
+    assert _ids(unchanged_run) == set()
+    assert unchanged_times.returncode == 0, unchanged_times.stderr + unchanged_times.stdout
+    assert unchanged_times.stdout == f"{source_intro} {full_manifest.as_posix()}.\n{full_times.stdout}"
+    assert targeted.returncode == 0, targeted.stderr + targeted.stdout
+    assert targeted_times.returncode == 0, targeted_times.stderr + targeted_times.stdout
+    assert [line.split()[-1] for line in targeted_times.stdout.splitlines()] == [UNRELATED_ROW]
+    assert refresh.returncode == 0, refresh.stderr + refresh.stdout
+    assert _ids(refresh_run) == INITIAL_TESTS
+    assert refreshed_times.returncode == 0, refreshed_times.stderr + refreshed_times.stdout
+    assert _ids(first_run) == _ids(second_run) == set()
+    assert first_repeat.returncode == 0, first_repeat.stderr + first_repeat.stdout
+    assert second_repeat.returncode == 0, second_repeat.stderr + second_repeat.stdout
+    assert repeated_times.returncode == 0, repeated_times.stderr + repeated_times.stdout
+    assert (
+        repeated_times.stdout
+        == f"{source_intro} {refresh_manifest.relative_to(root).as_posix()}.\n{refreshed_times.stdout}"
+    )
+
+
 def test_coverage_thresholds_run_all_cases_with_an_unchanged_baseline() -> None:
     """
     Configured minimums still measure full-suite coverage on a repeat run.

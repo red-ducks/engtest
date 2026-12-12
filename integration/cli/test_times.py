@@ -48,9 +48,26 @@ def test_times_without_diagnostics() -> None:
     assert not (root / ".engtest").exists()
 
 
+def test_times_after_an_all_skipped_run_with_no_prior_timings() -> None:
+    """
+    Report unavailable times when there is no measured run to show.
+    """
+    root = data.tempdir()
+    run = root / ".engtest/runs/run-skipped/run.json"
+    run.parent.mkdir(parents=True)
+    shutil.copy(FIXTURES / "skipped.json", run)
+
+    result = run_engtest(root, "times")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.stdout == "No test times available\n"
+
+
 @param("empty.json")
 @param("broken.json")
 @param("invalid.json")
+@param("incomplete-skip.json")
+@param("targeted-skip.json")
 def test_times_does_not_fall_back_to_older_results(filename: str) -> None:
     """
     Report unavailable times when the latest run is empty or invalid.
