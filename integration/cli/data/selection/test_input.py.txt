@@ -1,0 +1,5 @@
+from engtest import data
+
+
+def test_input():
+    assert data.text("input.txt")

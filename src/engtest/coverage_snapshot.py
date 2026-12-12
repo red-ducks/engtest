@@ -8,7 +8,7 @@ import pathlib
 import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, Literal, TypeGuard
 
 from engtest.coverage_artifact import FileCoverage, RunCoverage
 from engtest.git_snapshot import read_snapshot_bytes
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from engtest.selection_baseline import Baseline
 
 CoverageByFile = dict[str, list[FileCoverage]]
+SnapshotScope = Literal["project", "default", "explicit"]
 VERSION = 2
 
 
@@ -30,13 +31,36 @@ class Snapshot:
     incomplete: bool
     stale: set[str]
     inputs: "Baseline | None" = None
+    suites: tuple[str, ...] = ()
 
 
-def _path(root: pathlib.Path) -> pathlib.Path:
+def _scope_path(root: pathlib.Path) -> pathlib.Path:
+    """
+    Locate the marker for the latest suite report.
+    """
+    return root / ".engtest" / "coverage-scope"
+
+
+def latest_scope(root: pathlib.Path) -> SnapshotScope:
+    """
+    Default to project reports for snapshots saved before suite reporting.
+    """
+    path = _scope_path(root)
+    try:
+        value = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return "project"
+    if value in ("default", "explicit"):
+        return value
+    raise ValueError("unknown coverage scope")
+
+
+def _path(root: pathlib.Path, scope: SnapshotScope) -> pathlib.Path:
     """
     Locate the suite snapshot next to the selection baseline.
     """
-    return root / ".engtest" / "coverage-snapshot.json"
+    prefix = "" if scope == "project" else f"{scope}-"
+    return root / ".engtest" / f"{prefix}coverage-snapshot.json"
 
 
 def _owners(files: CoverageByFile) -> set[str]:
@@ -113,12 +137,14 @@ def _checksum(payload: dict[str, object]) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
-def load_snapshot(root: pathlib.Path, *, verify_source: bool = True) -> Snapshot | None:
+def load_snapshot(
+    root: pathlib.Path, *, verify_source: bool = True, scope: SnapshotScope = "project"
+) -> Snapshot | None:
     """
     Recheck source bytes even if the user has not run any tests since editing.
     """
     try:
-        payload = json.loads(_path(root).read_bytes())
+        payload = json.loads(_path(root, scope).read_bytes())
         if payload.pop("checksum") != _checksum(payload) or payload["version"] not in {1, VERSION}:
             raise ValueError("unsupported coverage snapshot")
         files, incomplete = payload["files"], payload["incomplete"]
@@ -128,9 +154,12 @@ def load_snapshot(root: pathlib.Path, *, verify_source: bool = True) -> Snapshot
 
         inputs = payload.get("inputs") if payload["version"] == VERSION else None
         inputs = inputs if valid_baseline(inputs) else None
-        if verify_source:
-            return verify_snapshot(root, files, incomplete, inputs)
-        return Snapshot(files, incomplete, set(), inputs)
+        suites = tuple(payload.get("suites", ()))
+        if not verify_source:
+            return Snapshot(files, incomplete, set(), inputs, suites)
+        snapshot = verify_snapshot(root, files, incomplete, inputs)
+        snapshot.suites = suites
+        return snapshot
     except FileNotFoundError:
         return None
     except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
@@ -185,17 +214,25 @@ def refresh_selection(
     skipped = {"case:" + case.id for case in cases if case.id not in included}
     verified = verify_snapshot(root, saved.files, saved.incomplete)
     owners = case_owners(verified.files)
-    unsafe_skip = not suite_scoped and not included and (verified.stale or owners != skipped)
+    narrowing = suite_scoped and not saved.suites
+    unsafe_skip = not narrowing and not included and (verified.stale or owners != skipped)
     if skipped - owners or unsafe_skip:
         return Selection("full", "stale coverage could not be attributed to affected Test Cases")
-    if not suite_scoped and 0 < len(included) < len(cases):
-        try:
-            worker_hits = _has_worker_only_hits(saved.files)
-        except TypeError:
-            return Selection("full", "the coverage snapshot has invalid Discovery evidence")
-        if worker_hits:
-            return Selection("full", "coverage refresh requires complete worker Discovery")
-    return Selection("selected", selection.reason, included, len(cases) - len(included))
+    if skipped and (included or narrowing) and (reason := _worker_refresh_reason(saved.files)):
+        return Selection("full", reason)
+    return Selection("selected", selection.reason, included, len(skipped))
+
+
+def _worker_refresh_reason(files: CoverageByFile) -> str | None:
+    """
+    Require fresh Discovery when skipped workers could leave gaps in a new report.
+    """
+    try:
+        if _has_worker_only_hits(files):
+            return "coverage refresh requires complete worker Discovery"
+    except TypeError:
+        return "the coverage snapshot has invalid Discovery evidence"
+    return None
 
 
 def _has_worker_only_hits(files: CoverageByFile) -> bool:
@@ -270,7 +307,8 @@ def update_snapshot(
     selected = run.selection is not None and run.selection.mode == "selected"
     expected = {"case:" + test_id for test_id in discovered}
     no_work = selected and not run.tests and not run.discovery_errors
-    if no_work and previous is not None and case_owners(previous.files) == expected:
+    if no_work and previous and previous.suites == run.suites and case_owners(previous.files) == expected:
+        _activate_scope(run.root, "default" if run.suites else "project")
         return
     if run.target is not None:
         previous = load_snapshot(run.root)
@@ -286,9 +324,22 @@ def update_snapshot(
     # Target discovery cannot establish complete suite import coverage.
     current.incomplete |= run.target is not None
     current.incomplete |= not expected or not expected.issubset(_owners(current.files))
-    path = _path(run.root)
+    _publish_snapshot(run, current, inputs)
+    if not run.suites and not selected and run.target is None:
+        _path(run.root, "default").unlink(missing_ok=True)
+
+
+def _publish_snapshot(run: "RunResult", current: Snapshot, inputs: "Baseline | None") -> None:
+    """
+    Keep one snapshot per scope and switch reports only after replacing its evidence.
+    """
+    scope: SnapshotScope = "project"
+    if run.suites:
+        scope = "explicit" if run.suite_override is not None else "default"
+    path = _path(run.root, scope)
     payload: dict[str, object] = {
         "version": VERSION,
+        "suites": run.suites,
         "files": current.files,
         "incomplete": current.incomplete,
         "inputs": None if current.incomplete else inputs,
@@ -298,6 +349,21 @@ def update_snapshot(
         temporary = pathlib.Path(directory) / path.name
         temporary.write_text(json.dumps(payload), encoding="utf-8")
         temporary.replace(path)
+    _activate_scope(run.root, scope)
+
+
+def _activate_scope(root: pathlib.Path, scope: SnapshotScope) -> None:
+    """
+    Switch the report without rewriting unchanged observations.
+    """
+    marker = _scope_path(root)
+    if scope == "project":
+        marker.unlink(missing_ok=True)
+        return
+    with tempfile.TemporaryDirectory(dir=marker.parent) as directory:
+        temporary = pathlib.Path(directory) / marker.name
+        temporary.write_text(scope, encoding="utf-8")
+        temporary.replace(marker)
 
 
 def _add_skipped(current: CoverageByFile, previous: CoverageByFile, keep: set[str], *, targeted: bool) -> None:

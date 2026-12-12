@@ -9,6 +9,7 @@ import py_compile
 import shutil
 import subprocess
 from typing import Any
+from unittest.mock import patch
 
 from engtest import data, param
 from integration.cli_support import CliResult, run_engtest
@@ -90,9 +91,32 @@ def _check_coverage_minimum(root: pathlib.Path) -> None:
     assert _ids(measured) == INITIAL_TESTS | {NEW_TEST}
 
 
+def test_default_suite_reuses_its_own_evidence() -> None:
+    """
+    Run the defaults once per environment, even without a full project baseline.
+    """
+    root = _named_suite_project()
+    initial, unit = _run(root)
+
+    repeated, skipped = _run(root)
+    with patch.dict(os.environ, {"ENGTEST_FIXTURE_SETTING": "changed"}):
+        changed, refreshed = _run(root)
+        stable, unchanged = _run(root)
+
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    assert _ids(unit) == {f"tests/{MAPPED_ROW}", f"tests/{UNRELATED_ROW}"}
+    assert repeated.returncode == 0, repeated.stderr + repeated.stdout
+    assert skipped["selection"]["skipped"] == 2 and not _ids(skipped)
+    assert changed.returncode == 0, changed.stderr + changed.stdout
+    assert "execution environment changed" in refreshed["selection"]["reason"]
+    assert _ids(refreshed) == _ids(unit)
+    assert stable.returncode == 0, stable.stderr + stable.stdout
+    assert unchanged["selection"]["skipped"] == 2 and not _ids(unchanged)
+
+
 def test_default_suite_preserves_full_project_evidence() -> None:
     """
-    Keep valid integration coverage and ignore stale unit hits after narrowed runs.
+    Report fresh unit hits and skipped rows while preserving full project evidence.
     """
     root = _named_suite_project()
     full, manifest = _run(root, "--all")
@@ -107,7 +131,8 @@ def test_default_suite_preserves_full_project_evidence() -> None:
     _copy(root, "changed_subject.py.txt", "subject.py")
     edited, selected = _run(root)
     saved = run_engtest(root, "coverage")
-    stale_case = run_engtest(root, "coverage", "--test", f"tests/{MAPPED_ROW}")
+    refreshed = run_engtest(root, "coverage", "subject.py", "--test", f"tests/{MAPPED_ROW}")
+    retained = run_engtest(root, "coverage", "--test", f"tests/{UNRELATED_ROW}")
 
     assert _ids(manifest) == {
         f"tests/{MAPPED_ROW}",
@@ -125,9 +150,58 @@ def test_default_suite_preserves_full_project_evidence() -> None:
     assert baseline_after_unchanged == (root / BASELINE).read_bytes() == baseline
     assert after_unchanged == coverage_path.read_bytes() == coverage
     assert saved.returncode == 0, saved.stderr + saved.stdout
-    assert "integration/test_other.py" in saved.stdout
-    assert "No matching saved Test ID" in stale_case.stdout
-    assert "Source differs from the saved run" in run_engtest(root, "coverage", "subject.py").stdout
+    assert "unit" in saved.stdout.splitlines()[0]
+    assert "integration/test_other.py" not in saved.stdout
+    assert "subject.py  100.0%" in saved.stdout
+    assert "hit         return VALUE + 1" in refreshed.stdout
+    assert "tests/test_rows.py  " in retained.stdout
+
+
+def test_coverage_follows_the_latest_suite_or_project() -> None:
+    """
+    Return to unit coverage after skipping every case and to project coverage after --all.
+    """
+    root = _named_suite_project()
+    initial, _ = _run(root)
+    unit = run_engtest(root, "coverage")
+
+    explicit, _ = _run(root, "--suite", "integration")
+    integration = run_engtest(root, "coverage")
+    repeated, skipped = _run(root)
+    restored = run_engtest(root, "coverage")
+    full, _ = _run(root, "--all")
+    project = run_engtest(root, "coverage")
+
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    assert "unit" in unit.stdout.splitlines()[0] and "subject.py  100.0%" in unit.stdout
+    assert explicit.returncode == 0, explicit.stderr + explicit.stdout
+    assert "integration/test_other.py  100.0%" in integration.stdout
+    assert "tests/test_rows.py" not in integration.stdout
+    assert repeated.returncode == 0, repeated.stderr + repeated.stdout
+    assert skipped["selection"]["skipped"] == 2
+    assert restored.stdout == unit.stdout
+    assert full.returncode == 0, full.stderr + full.stdout
+    assert "integration/test_other.py" in project.stdout and "tests/test_rows.py" in project.stdout
+
+
+def test_explicit_suite_excludes_stale_data() -> None:
+    """
+    A changed Test Data file invalidates its case in the explicit suite report.
+    """
+    root = _named_suite_project()
+    (root / "integration/testdata").mkdir()
+    _copy(root, "test_input.py.txt", "integration/test_input.py")
+    _copy(root, "subject.py.txt", "integration/testdata/input.txt")
+    case = "integration/test_input.py::test_input"
+    explicit, _ = _run(root, "--suite", "integration")
+    before = run_engtest(root, "coverage", "--test", case)
+
+    _copy(root, "changed_subject.py.txt", "integration/testdata/input.txt")
+    after = run_engtest(root, "coverage", "--test", case)
+
+    assert explicit.returncode == 0, explicit.stderr + explicit.stdout
+    assert "integration/test_input.py  " in before.stdout
+    assert "No matching saved Test ID" in after.stdout
 
 
 def test_explicit_suite_and_target_override_defaults() -> None:

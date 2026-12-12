@@ -26,6 +26,7 @@ from engtest.coverage_snapshot import (
     CoverageByFile,
     Snapshot,
     case_owners,
+    latest_scope,
     load_snapshot,
     retain_owners,
     verify_snapshot,
@@ -66,22 +67,35 @@ def _render_saved(
     if file is None:
         return _summary_report(root, title, files, console)
     report = _source_report(root, file, title, files, console)
-    if test is not None and isinstance(report, str) and not report.startswith(title):
+    if not isinstance(report, str) or report.startswith(title):
+        return report
+    if test is not None or latest_scope(root) != "project":
         return f"{title} / {report}"
     return report
+
+
+def _latest_coverage(root: pathlib.Path) -> tuple[str, Snapshot | None]:
+    """
+    Use legacy evidence only for projects that predate snapshots.
+    """
+    scope = latest_scope(root)
+    snapshot = load_snapshot(root, scope=scope)
+    title = "Saved coverage"
+    if scope == "project" and snapshot is None:
+        return "Legacy run", _legacy_coverage(root)
+    if scope != "project" and snapshot is not None:
+        label = "Default suites" if scope == "default" else "Named suite"
+        title += f" / {label} {terminal_label(', '.join(snapshot.suites))}"
+    return title, snapshot
 
 
 def _saved_coverage(
     root: pathlib.Path, test: str | None, file: pathlib.Path | None
 ) -> tuple[str, CoverageByFile] | None:
     """
-    Prefer the suite snapshot and clearly identify older run-only evidence.
+    Apply source validation and Test ID filters within the most recent scope.
     """
-    snapshot = load_snapshot(root)
-    title = "Saved coverage"
-    if snapshot is None:
-        snapshot = _legacy_coverage(root)
-        title = "Legacy run"
+    title, snapshot = _latest_coverage(root)
     if snapshot is None:
         return None
     if snapshot.incomplete:

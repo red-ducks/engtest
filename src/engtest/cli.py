@@ -431,13 +431,10 @@ def _finish_run(
     from engtest.diagnostics import TracePaths, write_diagnostics
 
     exit_code = _exit_code(run)
-    inputs = (
-        None if run.suites else _coverage_inputs(run, discovery, coverage, snapshot, environment, exit_code, previous)
-    )
+    inputs = _coverage_inputs(run, discovery, coverage, snapshot, environment, exit_code, previous)
     try:
         paths = write_diagnostics(run, coverage)
-        if not run.suites:
-            update_snapshot(run, coverage, {case.id for case in discovery.tests}, previous, inputs)
+        update_snapshot(run, coverage, {case.id for case in discovery.tests}, previous, inputs)
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:
@@ -468,6 +465,21 @@ def _snapshot(root: pathlib.Path, target: str | None) -> tuple[GitSnapshot | Non
         return None, str(exc)
 
 
+def _selection_evidence(root: pathlib.Path, suite_scoped: bool) -> tuple[Baseline, Snapshot | None]:
+    """
+    Use the defaults' own observations once available, or seed them from the project.
+    """
+    from engtest.coverage_snapshot import load_snapshot
+    from engtest.selection_baseline import load_baseline
+
+    previous = load_snapshot(root, verify_source=False, scope="default") if suite_scoped else None
+    if previous is None:
+        return load_baseline(root), load_snapshot(root, verify_source=False)
+    if previous.incomplete or previous.inputs is None:
+        raise ValueError("the default suites have no complete input evidence")
+    return previous.inputs, previous
+
+
 def _automatic_selection(
     root: pathlib.Path,
     discovery: Discovery,
@@ -480,22 +492,20 @@ def _automatic_selection(
     """
     Select affected Test Cases when Discovery and the Git snapshot support it.
     """
-    from engtest.coverage_snapshot import load_snapshot, refresh_selection
+    from engtest.coverage_snapshot import refresh_selection
     from engtest.selection import Selection, select
-    from engtest.selection_baseline import load_baseline
 
     if discovery.errors or not discovery.tests:
         return Selection("full", "Discovery did not collect a complete suite"), None
     if coverage_error:
         return Selection("full", "coverage is unavailable in the current run"), None
     try:
-        baseline = load_baseline(root)
+        baseline, previous = _selection_evidence(root, suite_scoped)
     except ValueError as exc:
         return Selection("full", str(exc)), None
     selection = select(root, snapshot, baseline, environment, discovery.tests)
     if selection.mode == "full":
         return selection, None
-    previous = load_snapshot(root, verify_source=False)
     selection = refresh_selection(
         root, snapshot, environment, discovery.tests, selection, previous, suite_scoped=suite_scoped
     )
@@ -518,7 +528,9 @@ def _coverage_inputs(
     """
     from engtest.selection_baseline import build_baseline, environment_signature
 
-    if snapshot is None or exit_code != ExitCode.SUCCESS or not run.tests:
+    if snapshot is None or exit_code != ExitCode.SUCCESS:
+        return None
+    if not run.tests and previous is not None and previous.suites == run.suites:
         return None
     if snapshot != _snapshot(run.root, None)[0] or environment != environment_signature(run.workers):
         return None

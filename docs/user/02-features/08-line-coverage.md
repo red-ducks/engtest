@@ -2,12 +2,15 @@
 title: Inspect per-test coverage
 ---
 
-Read the **Coverage Snapshot** without rerunning tests. A full run builds
-it. Each rerun replaces that Test ID’s lines and branches, including hits
-it lost. Skipped cases keep their valid observations.
+Run `uv run engtest coverage` to inspect saved results without rerunning tests.
+The report follows the latest run. For example, if your Default Suites contain
+only `unit`, a plain `uv run engtest` gives you unit coverage. Run
+`uv run engtest --suite integration` to see integration coverage next, or
+`uv run engtest --all` for the whole project.
 
-Named Suite runs save their own run artifacts and leave the project snapshot
-intact. Saved reports continue to exclude stale observations.
+The heading identifies the suites. File annotations and `--test` use the same
+scope. Each rerun replaces that Test ID’s lines and branches, including hits
+it lost. Skipped cases keep their valid observations.
 
 An automatic run also checks the inputs behind the saved coverage. If you
 revert an edit, it can rerun the cases whose observations came from the
@@ -20,8 +23,7 @@ the current scope. An all-skipped run leaves valid coverage alone.
 | `uv run engtest coverage` | Line and branch percentages by observed file |
 | `uv run engtest coverage test_math.py` | Numbered source, `hit` or `missed` lines and branch destinations |
 
-For a fresh full report, run `uv run engtest --all` first. The report
-includes discovery. [Coverage minimums](09-coverage-thresholds.md) also
+The summary includes Discovery. [Coverage minimums](09-coverage-thresholds.md) also
 count unexecuted production files.
 
 ## Read the report
@@ -35,8 +37,8 @@ count unexecuted production files.
 - **A dash** means no measurable opportunities or unavailable data.
   Both percentages and annotated source require matching file contents.
   Older line-only runs lack branch data.
-- **No coverage stats available** means there is no usable saved project
-  coverage. Named Suite run artifacts can still contain observations.
+- **No coverage stats available** means the current scope has no usable
+  saved coverage.
 
 Engtest tracks the main thread of each participating process, including
 workers. It covers the working directory and the directory of an external
@@ -45,9 +47,9 @@ and test-created subprocesses.
 
 ## Run artifacts
 
-The suite snapshot lives in `.engtest/coverage-snapshot.json`. It saves
-those observations and their input identities as one record. Using a
-single snapshot keeps storage bounded and can require a rerun after a revert.
+The project Coverage Snapshot lives in `.engtest/coverage-snapshot.json`.
+Default Suites and the latest explicit suite keep separate snapshots.
+A suite run leaves project coverage intact.
 For one run, open `.engtest/runs/<run>/run.json` and check `coverage.workers` for the resolved
 count and `coverage.status` for availability.
 
