@@ -27,6 +27,7 @@ navbar:
 | **Discovery** | Finding and loading Test Files and collecting Test Cases within the requested scope. |
 | **Discovery Error** | A collection problem such as a failed import, invalid Target or invalid Parameter Row. |
 | **Full Run Baseline** | Evidence from a full suite with passing tests and complete coverage observations, tied to project files and the execution environment. |
+| **Default Suites Baseline** | Evidence from passing Test Cases in the Default Suites, tied to their dependencies and execution environment. |
 | **Affected Test Case** | A Test Case whose Test File changed or whose observed dependencies include a changed file. |
 | **Seed** | An integer that determines shuffled dispatch and report order for the same Test IDs and Python version. |
 
@@ -37,7 +38,7 @@ navbar:
 | **Test Result** | A Test Case outcome with its ID, duration and, on failure, traceback. |
 | **Structural Diff** | Differences by dictionary key, list index or set member in a failed equality assertion. |
 | **Run Diagnostics** | Saved details of selection, order, settings, results, output and traces. |
-| **Coverage Snapshot** | Combined observations from Discovery and the latest valid execution of each Test ID. |
+| **Coverage Snapshot** | Combined observations from Discovery and the latest valid execution of each Test ID in a project or suite scope. |
 | **Branch Exit** | One possible transition from a line with multiple destinations, including a possible function exit. |
 | **Observed Arc** | A recorded line transition, including entry to or exit from a code object. |
 

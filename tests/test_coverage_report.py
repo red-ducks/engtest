@@ -11,14 +11,15 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from engtest import data, param
+from engtest import data, expect_error, param
 from engtest.capture import CapturedOutput
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
 from engtest.coverage_report import report_saved_coverage
-from engtest.coverage_snapshot import update_snapshot
+from engtest.coverage_snapshot import load_snapshot, update_snapshot
 from engtest.diagnostics import write_diagnostics
 from engtest.execution import RunResult, TestResult
 from engtest.failures import Failure
+from engtest.selection import Selection
 
 FIXTURES = Path(__file__).parent / "data" / "coverage-report"
 
@@ -127,13 +128,13 @@ def test_coverage_human_terminal_keeps_rich_output() -> None:
     assert "\x1b[32mhit" in source and "\x1b[31mmissed" in source
 
 
-def report(root: Path, name: str | None = None) -> str:
+def report(root: Path, name: str | None = None, *, test: str | None = None) -> str:
     """
     Capture the redirected summary or annotated source.
     """
     stream = io.StringIO()
     with redirect_stdout(stream):
-        report_saved_coverage(root, Path(name) if name else None)
+        report_saved_coverage(root, Path(name) if name else None, test=test)
     return stream.getvalue()
 
 
@@ -289,3 +290,129 @@ def test_coverage_retains_cases_across_a_failed_target() -> None:
     assert "Incomplete" in summary and "Incomplete" in source
     assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
     assert "hit         return 3" in source
+
+
+@param(("unit", "fast"), None, "Default suites unit, fast")
+@param(("integration",), "integration", "Named suite integration")
+def test_suite_report_isolated_from_project(suites: tuple[str, ...], override: str | None, label: str) -> None:
+    """
+    Read only the latest suite's hits in summaries, annotated source and filters.
+    """
+    root = project()
+    save_full_run(root)
+    results = [TestResult(PATH, 0, None)]
+    run = RunResult(root, None, None, 0, results, [], CapturedOutput(), suites=suites, suite_override=override)
+
+    update_snapshot(run, observations(root, rerun=True), {PATH})
+    summary = report(root)
+    source = report(root, "production.py", test=PATH)
+    excluded = report(root, test=KEEP)
+    missing = report(root, "missing.py")
+
+    assert label in summary and label in source and label in excluded
+    assert label in missing and "No saved coverage" in missing
+    assert coverage_percentages(summary, "production.py") == ("60.0%", "50.0%")
+    assert "hit -> exit" in source
+    assert "No matching saved Test ID" in excluded
+
+
+@param({PATH}, "No matching saved Test ID")
+@param({PATH, KEEP}, "production.py  ")
+def test_skipped_defaults_report_only_discovered_cases(discovered: set[str], expected: str) -> None:
+    """
+    Project coverage seeds a narrower report even if every default case skipped.
+    """
+    root = project()
+    save_full_run(root)
+    previous = load_snapshot(root, verify_source=False)
+    selection = Selection("selected", "unchanged", skipped=len(discovered))
+    run = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=selection, suites=("unit",))
+    coverage = RunCoverage([str(root)], 0, [CoverageShard(id="serial", files={})])
+
+    update_snapshot(run, coverage, discovered, previous)
+    summary = report(root)
+    other = report(root, test=KEEP)
+
+    assert "Default suites unit" in summary
+    assert coverage_percentages(summary, "production.py")[1] == "50.0%"
+    assert expected in other
+
+
+def test_full_project_supersedes_default_evidence() -> None:
+    """
+    A newer project run replaces the default evidence available for selection.
+    """
+    root = project()
+    run = RunResult(root, None, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput(), suites=("unit",))
+    update_snapshot(run, observations(root, rerun=True), {PATH})
+    default = load_snapshot(root, scope="default")
+
+    save_full_run(root)
+    summary = report(root)
+
+    assert default is not None and load_snapshot(root, scope="default") is None
+    assert "Default suites" not in summary
+    assert coverage_percentages(summary, "production.py") == ("100.0%", "50.0%")
+
+
+def test_all_skipped_project_returns_to_project_reporting() -> None:
+    """
+    An explicit suite must not hide the next automatic project report.
+    """
+    root = project()
+    save_full_run(root)
+    previous = load_snapshot(root, verify_source=False)
+    explicit = RunResult(
+        root, None, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput(), suites=("unit",), suite_override="unit"
+    )
+    update_snapshot(explicit, observations(root, rerun=True), {PATH})
+    selection = Selection("selected", "unchanged", skipped=2)
+    run = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=selection)
+
+    update_snapshot(run, RunCoverage([str(root)], 0, []), {PATH, KEEP}, previous)
+    summary = report(root)
+
+    assert "Named suite" not in summary
+    assert coverage_percentages(summary, "production.py") == ("100.0%", "50.0%")
+
+
+def test_unchanged_defaults_keep_discovery_coverage() -> None:
+    """
+    Keep worker Discovery hits when an unchanged run needs no workers.
+    """
+    root = project()
+    results = [TestResult(name, 0, None) for name in (PATH, KEEP)]
+    run = RunResult(root, None, None, 0, results, [], CapturedOutput(), suites=("unit",))
+    measured = observations(root)
+    source = measured.shards[0]["files"]["production.py"]
+    source["contexts"]["discovery"] = [1]
+    source["contexts"]["worker-discovery"] = [6]
+    source["observed_arcs"]["worker-discovery"] = [(-1, 6)]
+    source["observed_branches"]["worker-discovery"] = []
+    update_snapshot(run, measured, {PATH, KEEP})
+    before = report(root)
+    previous = load_snapshot(root, verify_source=False, scope="default")
+    selection = Selection("selected", "unchanged", skipped=2)
+    skipped = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=selection, suites=("unit",))
+
+    update_snapshot(skipped, RunCoverage([str(root)], 0, []), {PATH, KEEP}, previous)
+    after = report(root)
+
+    assert coverage_percentages(before, "production.py") == ("100.0%", "50.0%")
+    assert after == before
+
+
+def test_failed_project_publication_keeps_default_report() -> None:
+    """
+    Preserve the default report when the project snapshot cannot be replaced.
+    """
+    root = project()
+    run = RunResult(root, None, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput(), suites=("unit",))
+    update_snapshot(run, observations(root, rerun=True), {PATH})
+    (root / ".engtest/coverage-snapshot.json").mkdir()
+
+    expect_error(OSError, save_full_run, root)
+    summary = report(root)
+
+    assert "Default suites unit" in summary
+    assert coverage_percentages(summary, "production.py") == ("60.0%", "50.0%")
