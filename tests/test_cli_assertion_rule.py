@@ -31,6 +31,7 @@ def test_report(root):
     ]
 
 
+@param("result = invoke_cli(root, 'times')\nassert result.returncode == 0", True)
 @param("assert run_engtest(root, '--all').returncode == 0", True)
 @param("outcome: CliResult = run_engtest(root)\nassert 5 == outcome.returncode", True)
 @param("result = run_engtest(root)\nassert (\n    result.returncode == 1\n)", True)

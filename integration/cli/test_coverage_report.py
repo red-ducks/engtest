@@ -1,5 +1,5 @@
 """
-Read saved coverage through the installed command.
+Read saved coverage through the CLI.
 """
 
 import os
@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from engtest import data
-from integration.cli_support import run_engtest
+from integration.cli_support import invoke_cli, run_engtest
 
 FIXTURES = Path(__file__).parent / "data" / "coverage-thresholds"
 
@@ -31,7 +31,7 @@ def test_coverage_reports_saved_line_and_branch_percentages() -> None:
     manifests_after_summary = set(root.glob(".engtest/runs/*/run.json"))
     unobserved = run_engtest(root, "coverage", "app/unimported.py", env=env)
     source = run_engtest(root, "coverage", str(app / "production.py"), env=env)
-    selected = run_engtest(root, "coverage", "test_production.py", "--test", "test_production.py::test_fin*")
+    selected = invoke_cli(root, "coverage", "test_production.py", "--test", "test_production.py::test_fin*")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert result.stdout.splitlines() == [
@@ -65,7 +65,7 @@ def test_target_cannot_credit_source_edited_during_execution() -> None:
     shutil.copy(fixtures / "test_changed.py.txt", root / "test_changed.py")
 
     result = run_engtest(root, "-n", "0", "test_changed.py")
-    report = run_engtest(root, "coverage")
+    report = invoke_cli(root, "coverage")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert "Incomplete" in report.stdout

@@ -13,9 +13,13 @@ uv run --locked ty check
 ```
 
 Plain `uv run --locked engtest` defaults to unit tests in `tests/`.
-Use `uv run --locked engtest --suite integration` for the installed CLI scenarios.
+Use `uv run --locked engtest --suite integration` for CLI scenarios.
 The Tests workflow checks Python 3.11–3.15. It runs `--suite unit` on pull
 requests and `--all` on pushes to `main`.
+
+Use `invoke_cli` for in-process checks such as help and saved reports.
+Use `run_engtest` for the installed command, including scenarios that run
+tests, import project code or depend on the process environment.
 
 ## Fix a project lint failure
 

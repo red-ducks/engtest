@@ -1,5 +1,5 @@
 """
-Select affected Test Cases through the installed command.
+Select affected Test Cases through the CLI.
 """
 
 import json
@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import patch
 
 from engtest import data, param
-from integration.cli_support import CliResult, run_engtest
+from integration.cli_support import CliResult, invoke_cli, run_engtest
 
 DATA = pathlib.Path(__file__).parent / "data" / "selection"
 MAPPED_ROW = "test_rows.py::test_value[0]"
@@ -134,9 +134,9 @@ def test_default_suite_preserves_full_project_evidence() -> None:
     baseline_after_unchanged = (root / BASELINE).read_bytes()
     _copy(root, "changed_subject.py.txt", "subject.py")
     edited, selected = _run(root)
-    saved = run_engtest(root, "coverage")
-    refreshed = run_engtest(root, "coverage", "subject.py", "--test", f"tests/{MAPPED_ROW}")
-    retained = run_engtest(root, "coverage", "--test", f"tests/{UNRELATED_ROW}")
+    saved = invoke_cli(root, "coverage")
+    refreshed = invoke_cli(root, "coverage", "subject.py", "--test", f"tests/{MAPPED_ROW}")
+    retained = invoke_cli(root, "coverage", "--test", f"tests/{UNRELATED_ROW}")
 
     assert _ids(manifest) == {
         f"tests/{MAPPED_ROW}",
@@ -167,14 +167,14 @@ def test_coverage_follows_the_latest_suite_or_project() -> None:
     """
     root = _named_suite_project()
     initial, _ = _run(root)
-    unit = run_engtest(root, "coverage")
+    unit = invoke_cli(root, "coverage")
 
     explicit, _ = _run(root, "--suite", "integration")
-    integration = run_engtest(root, "coverage")
+    integration = invoke_cli(root, "coverage")
     repeated, skipped = _run(root)
-    restored = run_engtest(root, "coverage")
+    restored = invoke_cli(root, "coverage")
     full, _ = _run(root, "--all")
-    project = run_engtest(root, "coverage")
+    project = invoke_cli(root, "coverage")
 
     assert initial.returncode == 0, initial.stderr + initial.stdout
     assert "unit" in unit.stdout.splitlines()[0] and "subject.py  100.0%" in unit.stdout
@@ -198,10 +198,10 @@ def test_explicit_suite_excludes_stale_data() -> None:
     _copy(root, "subject.py.txt", "integration/testdata/input.txt")
     case = "integration/test_input.py::test_input"
     explicit, _ = _run(root, "--suite", "integration")
-    before = run_engtest(root, "coverage", "--test", case)
+    before = invoke_cli(root, "coverage", "--test", case)
 
     _copy(root, "changed_subject.py.txt", "integration/testdata/input.txt")
-    after = run_engtest(root, "coverage", "--test", case)
+    after = invoke_cli(root, "coverage", "--test", case)
 
     assert explicit.returncode == 0, explicit.stderr + explicit.stdout
     assert "integration/test_input.py  " in before.stdout
@@ -218,9 +218,9 @@ def test_explicit_suite_and_target_override_defaults() -> None:
     fallback, unit = _run(root)
     explicit, integration = _run(root, "--suite=-integration")
     targeted, target = _run(root, row)
-    unknown = run_engtest(root, "--suite", "unknown")
-    contradictory = run_engtest(root, "--suite", "unit", "--all")
-    contradictory_target = run_engtest(root, "--suite", "integration", row)
+    unknown = invoke_cli(root, "--suite", "unknown")
+    contradictory = invoke_cli(root, "--suite", "unit", "--all")
+    contradictory_target = invoke_cli(root, "--suite", "integration", row)
 
     assert fallback.returncode == 0, fallback.stderr + fallback.stdout
     assert unit["suites"] == ["unit"] and _ids(unit) == {row, f"tests/{MAPPED_ROW}"}

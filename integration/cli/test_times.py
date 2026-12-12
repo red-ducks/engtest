@@ -1,5 +1,5 @@
 """
-Inspect saved Test Case durations through the installed command.
+Inspect saved Test Case durations through the CLI.
 """
 
 import os
@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from engtest import data, param
-from integration.cli_support import run_engtest
+from integration.cli_support import invoke_cli, run_engtest
 
 FIXTURES = Path(__file__).parent / "data" / "times"
 
@@ -35,9 +35,9 @@ def test_times_limits_saved_cases() -> None:
     ]
     total = "Total 3.567 min across 11 tests"
 
-    default = run_engtest(root, "times")
-    limited = run_engtest(root, "times", "--limit", "2")
-    complete = run_engtest(root, "times", "--limit", "0")
+    default = invoke_cli(root, "times")
+    limited = invoke_cli(root, "times", "--limit", "2")
+    complete = invoke_cli(root, "times", "--limit", "0")
 
     assert default.returncode == 0, default.stderr + default.stdout
     assert limited.returncode == 0, limited.stderr + limited.stdout
@@ -53,7 +53,7 @@ def test_times_without_diagnostics() -> None:
     """
     root = data.tempdir()
 
-    result = run_engtest(root, "times")
+    result = invoke_cli(root, "times")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert result.stdout == "No test times available\n"
@@ -69,7 +69,7 @@ def test_times_after_an_all_skipped_run_with_no_prior_timings() -> None:
     run.parent.mkdir(parents=True)
     shutil.copy(FIXTURES / "skipped.json", run)
 
-    result = run_engtest(root, "times")
+    result = invoke_cli(root, "times")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert result.stdout == "No test times available\n"
@@ -93,7 +93,7 @@ def test_times_does_not_fall_back_to_older_results(filename: str) -> None:
     os.utime(older, (1, 1))
     shutil.copy(FIXTURES / filename, latest)
 
-    result = run_engtest(root, "times")
+    result = invoke_cli(root, "times")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert result.stdout == "No test times available\n"
@@ -105,8 +105,8 @@ def test_times_command_usage() -> None:
     """
     root = data.tempdir()
 
-    overview = run_engtest(root, "--help")
-    help_text = run_engtest(root, "times", "--help")
+    overview = invoke_cli(root, "--help")
+    help_text = invoke_cli(root, "times", "--help")
     extra = run_engtest(root, "times", "tests")
 
     assert "engtest times" in " ".join(overview.stdout.split())
@@ -173,7 +173,7 @@ def test_times_requires_a_non_negative_integer(*values: str) -> None:
     """
     root = data.tempdir()
 
-    result = run_engtest(root, "times", "--limit", *values)
+    result = invoke_cli(root, "times", "--limit", *values)
 
     assert result.returncode == 2, result.stderr + result.stdout
     assert "--limit" in result.stderr

@@ -1,5 +1,5 @@
 """
-Exercise lint discovery and reporting through the installed CLI.
+Exercise lint discovery and reporting through the CLI.
 """
 
 import json
@@ -7,7 +7,7 @@ import shutil
 from pathlib import Path
 
 from engtest import data, param
-from integration.cli_support import run_engtest
+from integration.cli_support import invoke_cli, run_engtest
 
 DISCOVERY_PROJECT = Path(__file__).parent / "data" / "lint-discovery" / "project"
 
@@ -73,7 +73,7 @@ def test_lint_explicit_empty_rules_are_invalid() -> None:
     with (root / "pyproject.toml").open("a", encoding="utf-8") as config:
         config.write("rules = []\n")
 
-    result = run_engtest(root, "lint")
+    result = invoke_cli(root, "lint")
 
     assert result.returncode == 2, result.stderr + result.stdout
     assert "configure at least one rule in tool.engtest.lint.rules" in result.stderr
