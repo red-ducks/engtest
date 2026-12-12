@@ -30,7 +30,7 @@ from engtest.coverage_snapshot import (
     retain_owners,
     verify_snapshot,
 )
-from engtest.diagnostics import latest_manifest
+from engtest.diagnostics import run_manifests
 from engtest.discovery import TEST_FILE_PATTERN, DiscoveryError, Target, skipped_directory_name, target_path
 from engtest.reporting import terminal_label, use_colour
 
@@ -155,10 +155,12 @@ def _legacy_coverage(root: pathlib.Path) -> Snapshot | None:
     """
     Normalize older line-only and branch artifacts without importing them into suite state.
     """
-    manifest = latest_manifest(root)
-    if manifest is None:
+    for _, manifest in sorted(run_manifests(root), reverse=True):
+        run = json.loads(manifest.read_bytes())
+        if not run.get("suites"):
+            break
+    else:
         return None
-    run = json.loads(manifest.read_bytes())
     coverage = run["coverage"]
     status = coverage.get("status")
     if status not in ("complete", "partial") or coverage.get("path") != "coverage.json":

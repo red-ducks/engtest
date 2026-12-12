@@ -6,11 +6,14 @@ Read the **Coverage Snapshot** without rerunning tests. A full run builds
 it. Each rerun replaces that Test ID’s lines and branches, including hits
 it lost. Skipped cases keep their valid observations.
 
+Named Suite runs save their own run artifacts and leave the project snapshot
+intact. Saved reports continue to exclude stale observations.
+
 An automatic run also checks the inputs behind the saved coverage. If you
 revert an edit, it can rerun the cases whose observations came from the
 edited source. If the saved evidence is missing, incomplete, or too broad
-to identify those cases safely, Engtest explains why it runs the full
-suite. An all-skipped run leaves valid coverage alone.
+to identify those cases safely, Engtest explains why it runs every case in
+the current scope. An all-skipped run leaves valid coverage alone.
 
 | Command | Result |
 | --- | --- |
@@ -25,14 +28,15 @@ count unexecuted production files.
 
 - **Incomplete** means the report may cover only part of the suite.
   A Target refreshes Discovery only within its scope.
-- **Stale source** means a file changed or disappeared. Engtest excludes
-  cases that observed it and drops shared Discovery hits until refreshed.
+- **Stale source** means a recorded source or Test Data dependency changed or
+  disappeared. Engtest excludes affected cases and drops shared Discovery hits
+  until refreshed.
 - **Legacy run** identifies older run data when no snapshot exists.
 - **A dash** means no measurable opportunities or unavailable data.
   Both percentages and annotated source require matching file contents.
   Older line-only runs lack branch data.
-- **No coverage stats available** means the latest run has no usable
-  coverage or no run is saved.
+- **No coverage stats available** means there is no usable saved project
+  coverage. Named Suite run artifacts can still contain observations.
 
 Engtest tracks the main thread of each participating process, including
 workers. It covers the working directory and the directory of an external
@@ -50,7 +54,7 @@ count and `coverage.status` for availability.
 | Status | Meaning |
 | --- | --- |
 | `complete` | Full suite or explicit target passed with complete observations |
-| `partial` | Automatic subset, failures, discovery errors, empty run or incomplete observations |
+| `partial` | Named suite, automatic subset, failures, discovery errors, empty run or incomplete observations |
 | `uncollected` | No usable observations. See `coverage.reason` |
 
 Engtest saves these results before evaluating minimums. Even a run marked
@@ -81,7 +85,8 @@ jq --arg file 'test_math.py' --argjson line 11 '
 ```
 
 Each shard holds one process's observations. Paths are relative to the
-working directory when possible. `test_scope` is `full`, `selected` or `target`.
+working directory when possible. `test_scope` is `full`, `selected`, `suite` or `target`.
+See `suites` in `run.json` for any Named Suites active in the run.
 
 | Context | Includes |
 | --- | --- |

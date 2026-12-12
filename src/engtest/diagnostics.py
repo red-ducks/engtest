@@ -22,14 +22,6 @@ class TracePaths:
     discovery_errors: dict[int, str] = dataclasses.field(default_factory=dict)
 
 
-def latest_manifest(root: pathlib.Path) -> pathlib.Path | None:
-    """
-    Select the newest regular run manifest by modification time.
-    """
-    latest = max(run_manifests(root), default=None)
-    return latest[1] if latest is not None else None
-
-
 def run_manifests(root: pathlib.Path) -> list[tuple[int, pathlib.Path]]:
     """
     Find published regular run manifests and their modification times.
@@ -65,6 +57,7 @@ def write_diagnostics(run: RunResult, coverage: RunCoverage) -> TracePaths:
             "coverage": coverage_info,
             "cwd": str(run.root),
             "target": run.target,
+            "suites": run.suites,
             "selection": dataclasses.asdict(run.selection) if run.selection else None,
             "seed": run.seed,
             "workers": run.workers if run.workers is not None else "auto",
@@ -144,9 +137,12 @@ def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Pa
             coverage_info["reason"] = coverage.partial_reason
         elif selected:
             coverage_info["reason"] = "affected Test Cases only"
+        elif run.suites:
+            coverage_info["reason"] = "named suites only"
         partial = (
             bool(coverage.partial_reason)
             or selected
+            or bool(run.suites)
             or not run.tests
             or bool(run.discovery_errors)
             or any(result.failure for result in run.tests)

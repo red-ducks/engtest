@@ -4,7 +4,9 @@ title: Enforce coverage minimums
 
 Add a source directory and at least one minimum to the working directory's
 `pyproject.toml`. Run **`uv run engtest --all`**. With minimums enabled,
-`uv run engtest` also runs the full suite.
+`uv run engtest` also runs the full suite when no Default Suites are configured.
+A Named Suite run reports that it skipped the project coverage minimums. Use
+`--all` to evaluate them with suite defaults configured.
 
 ```toml
 [tool.engtest.coverage]

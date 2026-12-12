@@ -67,6 +67,8 @@ class RunResult:
     workers: WorkerCount | None = None
     selection: "Selection | None" = None
     replay_all: bool = False
+    suites: tuple[str, ...] = ()
+    suite_override: str | None = None
 
     @property
     def replay_args(self) -> list[str]:
@@ -78,6 +80,8 @@ class RunResult:
             args.extend(["-n", str(self.workers)])
         if self.replay_all:
             args.append("--all")
+        if self.suite_override is not None:
+            args.append(f"--suite={self.suite_override}")
         if self.target is not None:
             args.extend(["--", self.target])
         return args

@@ -19,7 +19,7 @@ class Selection:
     Machine-readable scope and explanations for a run.
     """
 
-    mode: Literal["full", "selected", "target"]
+    mode: Literal["full", "selected", "suite", "target"]
     reason: str
     included: dict[str, str] = dataclasses.field(default_factory=dict)
     skipped: int = 0

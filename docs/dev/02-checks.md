@@ -12,9 +12,10 @@ uv run --locked ruff format --check
 uv run --locked ty check
 ```
 
-Use `uv run --locked engtest integration/cli` for just the CLI scenarios.
-The Tests workflow checks Python 3.11–3.15 on pull requests and pushes to
-`main`.
+Plain `uv run --locked engtest` defaults to unit tests in `tests/`.
+Use `uv run --locked engtest --suite integration` for the installed CLI scenarios.
+The Tests workflow checks Python 3.11–3.15. It runs `--suite unit` on pull
+requests and `--all` on pushes to `main`.
 
 ## Fix a project lint failure
 

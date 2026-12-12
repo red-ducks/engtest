@@ -90,6 +90,91 @@ def _check_coverage_minimum(root: pathlib.Path) -> None:
     assert _ids(measured) == INITIAL_TESTS | {NEW_TEST}
 
 
+def test_default_suite_preserves_full_project_evidence() -> None:
+    """
+    Keep valid integration coverage and ignore stale unit hits after narrowed runs.
+    """
+    root = _named_suite_project()
+    full, manifest = _run(root, "--all")
+    assert full.returncode == 0, full.stderr + full.stdout
+    baseline = (root / BASELINE).read_bytes()
+    coverage_path = root / ".engtest" / "coverage-snapshot.json"
+    coverage = coverage_path.read_bytes()
+
+    unchanged, skipped = _run(root)
+    after_unchanged = coverage_path.read_bytes()
+    baseline_after_unchanged = (root / BASELINE).read_bytes()
+    _copy(root, "changed_subject.py.txt", "subject.py")
+    edited, selected = _run(root)
+    saved = run_engtest(root, "coverage")
+    stale_case = run_engtest(root, "coverage", "--test", f"tests/{MAPPED_ROW}")
+
+    assert _ids(manifest) == {
+        f"tests/{MAPPED_ROW}",
+        f"tests/{UNRELATED_ROW}",
+        f"integration/{UNRELATED_TEST}",
+        NEW_TEST,
+    }
+    assert unchanged.returncode == 0, unchanged.stderr + unchanged.stdout
+    assert skipped["selection"]["mode"] == "selected" and skipped["selection"]["skipped"] == 2
+    assert _ids(skipped) == set()
+    assert edited.returncode == 0, edited.stderr + edited.stdout
+    assert "Project coverage minimums skipped" in unchanged.stdout
+    assert "Project coverage minimums skipped" in edited.stdout
+    assert _ids(selected) == {f"tests/{MAPPED_ROW}"}
+    assert baseline_after_unchanged == (root / BASELINE).read_bytes() == baseline
+    assert after_unchanged == coverage_path.read_bytes() == coverage
+    assert saved.returncode == 0, saved.stderr + saved.stdout
+    assert "integration/test_other.py" in saved.stdout
+    assert "No matching saved Test ID" in stale_case.stdout
+    assert "Source differs from the saved run" in run_engtest(root, "coverage", "subject.py").stdout
+
+
+def test_explicit_suite_and_target_override_defaults() -> None:
+    """
+    Fall back to all default cases and support explicit suite and row selection.
+    """
+    root = _named_suite_project()
+    row = f"tests/{UNRELATED_ROW}"
+
+    fallback, unit = _run(root)
+    explicit, integration = _run(root, "--suite=-integration")
+    targeted, target = _run(root, row)
+    unknown = run_engtest(root, "--suite", "unknown")
+    contradictory = run_engtest(root, "--suite", "unit", "--all")
+    contradictory_target = run_engtest(root, "--suite", "integration", row)
+
+    assert fallback.returncode == 0, fallback.stderr + fallback.stdout
+    assert unit["suites"] == ["unit"] and _ids(unit) == {row, f"tests/{MAPPED_ROW}"}
+    assert not (root / BASELINE).exists()
+    assert explicit.returncode == 0, explicit.stderr + explicit.stdout
+    assert "Project coverage minimums skipped" in explicit.stdout
+    assert integration["suites"] == ["-integration"] and _ids(integration) == {f"integration/{UNRELATED_TEST}"}
+    assert integration["coverage"]["status"] == "partial"
+    assert integration["replay_args"][-1] == "--suite=-integration"
+    assert targeted.returncode == 2, targeted.stderr + targeted.stdout
+    assert _ids(target) == {row} and target["suites"] == []
+    assert unknown.returncode == 2, unknown.stderr + unknown.stdout
+    assert "unknown suite 'unknown'" in unknown.stderr
+    assert contradictory.returncode == 2, contradictory.stderr + contradictory.stdout
+    assert contradictory_target.returncode == 2, contradictory_target.stderr + contradictory_target.stdout
+
+
+def _named_suite_project() -> pathlib.Path:
+    """
+    Configure the fixture with default unit tests, integration tests and an unassigned test.
+    """
+    root = _git_project()
+    for directory, file in (("tests", "test_rows.py"), ("integration", "test_other.py")):
+        (root / directory).mkdir()
+        (root / file).rename(root / directory / file)
+    _copy(root, "test_new.py.txt", "test_new.py")
+    _copy(root, "named-suites.toml", "pyproject.toml")
+    _git(root, "add", "--all")
+    _git(root, "commit", "--quiet", "-m", "Configure named suites")
+    return root
+
+
 @param("0", "--all")
 @param("2", "--all")
 @param("0", "test_rows.py")

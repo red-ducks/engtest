@@ -1,0 +1,11 @@
+[tool.engtest]
+default-suites = ["unit"]
+
+[tool.engtest.suites]
+unit = ["tests"]
+integration = ["integration"]
+"-integration" = ["integration"]
+
+[tool.engtest.coverage]
+source = "tests"
+min_line = 0

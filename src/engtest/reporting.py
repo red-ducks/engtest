@@ -103,6 +103,9 @@ def _report_selection(run: RunResult) -> None:
         return
     if selection.mode == "full" and (run.replay_all or (run.root / ".git").exists()):
         print(f"Running full suite ({_one_line(selection.reason)})")
+    elif selection.mode == "suite":
+        suites = ", ".join(_one_line(name) for name in run.suites)
+        print(f"Running named suites {suites} ({_one_line(selection.reason)})")
     elif selection.mode == "selected" and run.tests:
         print(f"Selected {len(selection.included)} Test Cases, skipped {selection.skipped}")
 
