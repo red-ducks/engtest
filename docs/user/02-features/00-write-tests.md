@@ -11,6 +11,7 @@ defined in that file and skips imported functions.
 | One scenario | A function callable with no arguments |
 | Several inputs | [One `@param` per row](03-parameterize-tests.md) |
 | An expected exception | [`expect_error`](11-expect-errors.md) |
+| A temporary change to a dependency | [`patch`](13-patch.md) |
 | Checked-in inputs or expected results | [`data.json`, `data.text` or `data.path`](04-load-test-data.md) |
 | One result per file or directory | [`data.files` or `data.directories` with `@param`](04-load-test-data.md#run-one-test-case-per-file) |
 | An empty workspace or writable copy | [`data.tempdir`](04-load-test-data.md#work-in-a-temporary-directory) |
@@ -34,7 +35,7 @@ def test_strip_name(raw, expected):
 ```
 
 **Version check.** The example works on [PyPI 0.1.1](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md).
-Use [GitHub main](../01-quickstart.md) for `data`, `expect_error`,
+Use [GitHub main](../01-quickstart.md) for `data`, `expect_error`, `patch`,
 [`--all`](01-select-tests.md) and [coverage](08-line-coverage.md).
 
 [Test concepts](../03-concepts/01-test-concepts.md) ·

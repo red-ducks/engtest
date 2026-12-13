@@ -10,6 +10,7 @@ import random
 import time
 from typing import TYPE_CHECKING
 
+from engtest._patch import patch_context
 from engtest._testdata import (
     record_data_file,
     temporary_data_context,
@@ -142,7 +143,8 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         try:
             with temporary_data_context():
                 try:
-                    with case_context(test.id) if case_context else contextlib.nullcontext():
+                    context = case_context(test.id) if case_context else contextlib.nullcontext()
+                    with context, patch_context():
                         test.function()
                 except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
                     duration = time.perf_counter() - start

@@ -12,6 +12,7 @@ navbar:
 | **Test File** | A Python file matching `test_*.py`. |
 | **Test Function** | A synchronous, non-generator function defined in a Test File under a module-level name starting with `test_`. |
 | **Test Case** | One collected call to a Test Function. |
+| **Patch** | A temporary change to a value or callable that Engtest restores when the current Test Case ends. |
 | **Parameter Row** | One set of positional arguments for a Test Case. |
 | **Test Data** | Files used as inputs or expected outputs. Local files belong to one test directory. Shared files belong to its enclosing tests tree. |
 | **Data Case** | A directory of related Test Data supplied as one Parameter Row. |
