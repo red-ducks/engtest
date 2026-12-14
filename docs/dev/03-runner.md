@@ -2,8 +2,8 @@
 title: Follow a test run through the code
 ---
 
-Start at `src/engtest/cli.py`. The CLI routes `lint` and `coverage` to
-separate commands. A test run follows these steps.
+Start at `src/engtest/cli.py`. Common runs start directly. Other arguments
+go through Cyclopts in `_commands.py`. A test run follows these steps.
 
 | Step | Where to look |
 | --- | --- |

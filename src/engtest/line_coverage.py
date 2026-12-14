@@ -24,16 +24,10 @@ from engtest.coverage_artifact import (
     source_label,
 )
 from engtest.coverage_branches import BranchAnalyzer
+from engtest.tracing import tracing_active
 
 if TYPE_CHECKING:
     from engtest.discovery import TestCase
-
-
-def tracing_active() -> bool:
-    """
-    Respect another tracer even when no fresh observations are expected.
-    """
-    return bool(sys.gettrace() or threading.gettrace() or Coverage.current() is not None)
 
 
 class CoverageCollector:

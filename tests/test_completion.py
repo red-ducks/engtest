@@ -6,7 +6,7 @@ import os
 from unittest.mock import patch
 
 from engtest import param
-from engtest.cli import app
+from engtest._commands import app
 
 
 @param("BASH_VERSION", "complete -o default -F _engtest engtest")

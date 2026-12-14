@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from engtest import data, expect_error, param
+from engtest._commands import app
 from engtest.capture import CapturedOutput
-from engtest.cli import app
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
 from engtest.coverage_snapshot import load_snapshot, refresh_selection, unchanged_cases, update_snapshot
 from engtest.diagnostics import write_diagnostics

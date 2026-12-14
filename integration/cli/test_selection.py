@@ -12,7 +12,7 @@ from typing import Any
 from unittest.mock import patch
 
 from engtest import data, param
-from integration.cli_support import CliResult, invoke_cli, run_engtest
+from integration.cli_support import CliResult, invoke_cli, read_run, run_engtest
 
 DATA = pathlib.Path(__file__).parent / "data" / "selection"
 MAPPED_ROW = "test_rows.py::test_value[0]"
@@ -21,6 +21,74 @@ UNRELATED_TEST = "test_other.py::test_unrelated"
 NEW_TEST = "test_new.py::test_new"
 INITIAL_TESTS = {MAPPED_ROW, UNRELATED_ROW, UNRELATED_TEST}
 BASELINE = pathlib.Path(".engtest/selection-baseline.json")
+
+
+def _profile(root: pathlib.Path, *args: str) -> tuple[CliResult, set[str]]:
+    """
+    Record modules loaded by the installed command in a fresh interpreter.
+    """
+    result = run_engtest(root, *args, env={**os.environ, "PYTHONPROFILEIMPORTTIME": "1"})
+    modules = {line.split("|")[-1].strip() for line in result.stderr.splitlines() if line.startswith("import time:")}
+    return result, modules
+
+
+@param((), "suite", "auto", None)
+@param(("--all", "--workers", "1", "--seed", "0"), "full", 1, 0)
+@param(("--seed", "42", "-n", "auto"), "suite", "auto", 42)
+@param(("--seed", "17", "-n", "0", "--all"), "full", 0, 17)
+def test_common_runs_start_lightly(args: tuple[str, ...], mode: str, workers: str | int, seed: int | None) -> None:
+    """
+    Common successful runs respect selection and overrides without loading the command parser.
+    """
+    root = _named_suite_project()
+
+    result, modules = _profile(root, *args)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "PASS:" in result.stdout
+    run = read_run(root)
+    assert run["selection"]["mode"] == mode
+    assert run["workers"] == workers
+    if seed is not None:
+        assert run["seed"] == seed
+    assert "coverage" in modules
+    assert "cyclopts" not in modules
+    assert "rich" not in modules
+
+
+def test_unchanged_run_skips_coverage_import() -> None:
+    """
+    An unchanged rerun reuses evidence without loading coverage or terminal tooling.
+    """
+    root = _git_project()
+    initial, _ = _profile(root, "--all")
+
+    repeated, modules = _profile(root)
+
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    assert repeated.returncode == 0, repeated.stderr + repeated.stdout
+    assert "No affected Test Cases (3 skipped)" in repeated.stdout
+    assert "engtest.cli" in modules
+    assert modules.isdisjoint({"coverage", "cyclopts", "rich"})
+
+
+def test_active_coverage_prevents_reuse() -> None:
+    """
+    An outer coverage session starting on the second run prevents skipping unchanged tests.
+    """
+    root = _git_project()
+    hooks = data.tempdir()
+    _copy(hooks, "sitecustomize.py.txt", "sitecustomize.py")
+    env = {**os.environ, "PYTHONPATH": str(hooks)}
+    initial = run_engtest(root, env=env)
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    assert (root / BASELINE).is_file()
+
+    repeated = run_engtest(root, env=env)
+
+    assert repeated.returncode == 0, repeated.stderr + repeated.stdout
+    assert "PASS: 3 tests passed" in repeated.stdout
+    assert "another tracer is active" in repeated.stderr
 
 
 def test_git_selection_and_explicit_overrides() -> None:
