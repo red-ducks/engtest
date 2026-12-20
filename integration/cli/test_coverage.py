@@ -28,6 +28,20 @@ def _linked_paths() -> tuple[Path, Path]:
     return link, source
 
 
+def assert_worker_coverage(file: dict, case: str, branch: int) -> None:
+    """
+    Verify discovery and the lines, branches and arcs owned by one row.
+    """
+    contexts = file["contexts"]
+    owner = "case:test_workers.py::" + case
+    assert 3 in contexts["worker-discovery"]
+    assert {k: v for k, v in contexts.items() if k.startswith("case:")} == {owner: [13, 14, 15, 17, 21, branch]}
+    assert file["possible_branches"] == [[21, 22], [21, 23]]
+    assert file["observed_branches"][owner] == [[21, branch]]
+    assert file["observed_branches"]["worker-discovery"] == []
+    assert [21, branch] in file["observed_arcs"][owner]
+
+
 # --- Tests ---
 
 
@@ -89,24 +103,9 @@ def test_parallel_row_ownership():
     parent, *workers = json.loads(artifact.read_text())["shards"]
     assert parent["files"]["subject.py"]["contexts"]["discovery"]
     assert len(workers) == 2
-    expected = {
-        "worker-" + (root / "True").read_text(): ("test_choice[0]", 22),
-        "worker-" + (root / "False").read_text(): ("test_choice[1]", 23),
-    }
-    for worker in workers:
-        file = worker["files"]["subject.py"]
-        contexts = file["contexts"]
-        assert 3 in contexts["worker-discovery"]
-        case, branch = expected.pop(worker["id"])
-        assert {k: v for k, v in contexts.items() if k.startswith("case:")} == {
-            "case:test_workers.py::" + case: [13, 14, 15, 17, 21, branch]
-        }
-        owner = "case:test_workers.py::" + case
-        assert file["possible_branches"] == [[21, 22], [21, 23]]
-        assert file["observed_branches"][owner] == [[21, branch]]
-        assert file["observed_branches"]["worker-discovery"] == []
-        assert [21, branch] in file["observed_arcs"][owner]
-    assert not expected
+    files = {worker["id"]: worker["files"]["subject.py"] for worker in workers}
+    assert_worker_coverage(files["worker-" + (root / "True").read_text()], "test_choice[0]", 22)
+    assert_worker_coverage(files["worker-" + (root / "False").read_text()], "test_choice[1]", 23)
 
 
 def test_serial_distinguishes_a_covered_line_from_a_missed_exit():

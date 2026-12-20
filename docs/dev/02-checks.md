@@ -30,7 +30,7 @@ tests, import project code or depend on the process environment.
 | Conditions | Keep each `if` or `elif` through its colon on one line. Name long conditions. Ruff uses 120 columns. |
 | Test files | Group helpers, ordinary tests and failure cases under [section headings](../user/02-features/10-lint-python-source.md#choose-defaults). Omit headings for ordinary tests alone. |
 | Test layout | Separate optional Arrange, Act and Assert with one blank line. A single block must contain only assertions. |
-| Test control flow | Keep `if` and `try` statements and explicit `else:` clauses out of test bodies. Use [`expect_error`](../user/02-features/11-expect-errors.md) to check exceptions. |
+| Test control flow | Keep `if`, `try`, `for`, `async for`, `while` and explicit `else:` clauses out of test bodies. Use parameter rows for independent cases and helpers for repeated setup. Use [`expect_error`](../user/02-features/11-expect-errors.md) to check exceptions. |
 | Temporary projects | Use `data.tempdir()` or `data.tempdir(template)`. Avoid the reserved name `temporary_project`. |
 | CLI exit codes | Include captured output in direct comparisons, e.g. `assert result.returncode == 0, result.stderr + result.stdout`. |
 

@@ -99,6 +99,15 @@ def no_if_in_tests(function: Function) -> None:
     _check_test_body(function, {cst.If: "Split the cases into separate tests or move conditional setup into a helper"})
 
 
+@rule
+def no_loops_in_tests(function: Function) -> None:
+    """
+    Keep loop statements out of test bodies.
+    """
+    message = "Use parameter rows, compare collections or move repeated setup into a helper"
+    _check_test_body(function, {cst.For: message, cst.While: message})
+
+
 def _check_test_body(function: Function, forbidden: dict[type[cst.CSTNode], str]) -> None:
     """
     Report the first forbidden statement in a module-level test.

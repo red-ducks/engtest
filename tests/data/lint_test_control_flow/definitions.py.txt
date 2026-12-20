@@ -81,3 +81,33 @@ def test_filtered_values():
             label = "ready"
 
     assert values
+
+
+def test_nested_while():
+    with resource():
+        while ready:
+            work()
+
+
+async def test_async_for():
+    async for item in items:
+        work(item)
+
+
+def test_collections():
+    def inner():
+        while ready:
+            work()
+
+    class Nested:
+        for item in items:
+            work(item)
+
+    assert {item for item in items}
+    assert {item: item for item in items}
+    assert all(item for item in items)
+
+
+def helper_with_loop():
+    for item in items:
+        work(item)

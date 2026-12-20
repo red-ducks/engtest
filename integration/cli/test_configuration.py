@@ -2,6 +2,9 @@
 Configure execution order through the project's pyproject.toml.
 """
 
+import shutil
+from pathlib import Path
+
 from engtest import data, param
 from integration.cli_support import (
     PASSING_TEST,
@@ -39,14 +42,9 @@ def test_explicit_seed_overrides_random_order_false() -> None:
     root = data.tempdir()
     default_root = data.tempdir()
     write(root, "pyproject.toml", "[tool.engtest]", "random_order = false")
-    for project in (root, default_root):
-        write(
-            project,
-            "test_order.py",
-            "def test_a():\n    pass\n",
-            "def test_b():\n    pass\n",
-            "def test_c():\n    pass\n",
-        )
+    fixture = Path(__file__).with_name("data") / "test_order.py.txt"
+    shutil.copyfile(fixture, root / "test_order.py")
+    shutil.copyfile(fixture, default_root / "test_order.py")
     default_result = run_engtest(default_root, "--seed", "1")
 
     result = run_engtest(root, "--seed", "1")

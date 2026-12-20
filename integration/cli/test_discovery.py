@@ -73,12 +73,10 @@ def test_explicit_hidden_directory_applies_exclusions_to_subdirectories() -> Non
     root = data.tempdir()
     write(root, ".fixtures/nested/test_runner.py", PASSING_TEST)
     write(root, ".fixtures/env/pyvenv.cfg", "")
-    for directory in (".hidden", "__pycache__", "env"):
-        write(
-            root,
-            f".fixtures/{directory}/test_ignored.py",
-            "raise RuntimeError('excluded directory')",
-        )
+    excluded = "raise RuntimeError('excluded directory')"
+    write(root, ".fixtures/.hidden/test_ignored.py", excluded)
+    write(root, ".fixtures/__pycache__/test_ignored.py", excluded)
+    write(root, ".fixtures/env/test_ignored.py", excluded)
 
     result = run_engtest(root, ".fixtures")
 
@@ -156,8 +154,8 @@ def test_parallel_run_combines_initial_and_worker_discovery_errors() -> None:
     """
     fixture = pathlib.Path(__file__).parent / "data" / "worker-discovery"
     root = data.tempdir()
-    for source in fixture.glob("*.py.txt"):
-        shutil.copyfile(source, root / source.stem)
+    shutil.copyfile(fixture / "test_completed.py.txt", root / "test_completed.py")
+    shutil.copyfile(fixture / "test_worker.py.txt", root / "test_worker.py")
 
     result = run_engtest(root, "-n", "2", "--seed", "9")
 

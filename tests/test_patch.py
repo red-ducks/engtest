@@ -258,9 +258,9 @@ def test_patch_requires_a_running_case() -> None:
 
     assert result.failure is None
     assert len(contexts) == 2
-    for context in contexts:
-        error = expect_error(RuntimeError, context.run, patch, os)
-        assert "Test Case" in str(error)
+    empty, expired = contexts
+    assert "Test Case" in str(expect_error(RuntimeError, empty.run, patch, os))
+    assert "Test Case" in str(expect_error(RuntimeError, expired.run, patch, os))
 
 
 def test_private_target_attribute() -> None:
