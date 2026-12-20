@@ -13,7 +13,7 @@ from engtest.discovery import TEST_FILE_PATTERN
 from engtest.lint import Function, IfHeader, Rule, rule
 from engtest.lint._complexity import complexity
 from engtest.lint._sections import check_sections
-from engtest.lint._source import _Module, is_indented
+from engtest.lint._source import _Docstring, _Module, is_indented
 
 
 def _is_test_file(path: str) -> bool:
@@ -182,3 +182,15 @@ def test_file_sections(module: _Module) -> None:
     """
     if _is_test_file(module.path):
         check_sections(module.tree)
+
+
+@rule
+def multiline_docstring(docstring: _Docstring) -> None:
+    """
+    Keep triple double quotes on their own physical lines.
+    """
+    literal = docstring.literal
+    message = "Put opening and closing triple double quotes on separate lines by themselves"
+    assert isinstance(literal, cst.SimpleString), message
+    assert docstring.opening_line.strip().lower() == literal.prefix + '"""', message
+    assert docstring.closing_line.strip() == '"""', message

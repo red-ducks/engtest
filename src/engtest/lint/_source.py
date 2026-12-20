@@ -49,7 +49,15 @@ class _Module:
     path: str
 
 
-SourceObject = Function | IfHeader | _Module
+@dataclass(frozen=True, slots=True)
+class _Docstring:
+    literal: libcst.SimpleString | libcst.ConcatenatedString
+    opening_line: str
+    closing_line: str
+    name: str
+
+
+SourceObject = Function | IfHeader | _Module | _Docstring
 
 
 @dataclass(frozen=True)
@@ -99,6 +107,38 @@ class _SourceObjects(libcst.CSTVisitor):
         self.path = path
         self.objects: list[tuple[SourceObject, CodePosition]] = []
 
+    def visit_Module(self, node: libcst.Module) -> None:
+        """
+        Locate a module docstring before visiting its definitions.
+        """
+        if node.body:
+            self._docstring(node.body[0])
+
+    def visit_ClassDef(self, node: libcst.ClassDef) -> None:
+        """
+        Locate a class docstring before visiting its members.
+        """
+        self._docstring(node.body)
+
+    def _docstring(self, statement: libcst.CSTNode, name: str = "") -> str | None:
+        """
+        Follow only the first statement to a leading string expression.
+        """
+        while isinstance(statement, (libcst.BaseSuite, libcst.SimpleStatementLine)):
+            statement = statement.body[0]
+        if not isinstance(statement, libcst.Expr):
+            return None
+        literal = statement.value
+        if not isinstance(literal, (libcst.SimpleString, libcst.ConcatenatedString)):
+            return None
+        value = literal.evaluated_value
+        if not isinstance(value, str):
+            return None
+        span = self.positions[literal]
+        docstring = _Docstring(literal, self.lines[span.start.line - 1], self.lines[span.end.line - 1], name)
+        self.objects.append((docstring, span.start))
+        return value
+
     def visit_FunctionDef(self, node: libcst.FunctionDef) -> None:
         """
         Capture a lint source view and its location before visiting nested definitions.
@@ -106,9 +146,9 @@ class _SourceObjects(libcst.CSTVisitor):
         position = self.positions[node].start
         start = CodePosition(self._start(node).line, 0)
         source = self._text(start, self.whitespace[node].end)
-        docstring = node.get_docstring(clean=False)
-        blocks = self._blocks(node.body, has_docstring=docstring is not None)
         name = unicodedata.normalize("NFKC", node.name.value)
+        docstring = self._docstring(node.body, name)
+        blocks = self._blocks(node.body, has_docstring=docstring is not None)
         function = Function(
             name,
             _line_count(source),

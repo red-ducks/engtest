@@ -1,12 +1,37 @@
 """
-Exercise the project docstring rule through Engtest's public check API.
+Exercise the default docstring rules through Engtest's public check API.
 """
 
 from pathlib import Path
 
 from engtest import param
 
-DEFINITIONS = Path(__file__).parent / "data" / "lint_docstrings" / "definitions.py.txt"
+FIXTURES = Path(__file__).parent / "data" / "lint_docstrings"
+
+
+# --- Tests ---
+
+
+@param('"""\nOne line.\n"""')
+@param('R"""\r\nRaw \\n text.\r\n"""')
+@param('U"""\n\n"""')
+@param('b"bytes"')
+@param('f"formatted"')
+@param('"not" + " a docstring"')
+@param('value = "assignment"\n"later string"')
+@param('class Reader:\n    """\n    Read files.\n    """')
+@param('async def read():\n    r"""\n    Read files.\n    """')
+@param("def missing(): pass")
+def test_allowed_docstring_layouts_and_other_strings(source: str) -> None:
+    """
+    Allow prefixed and blank layouts and skip statements without a docstring.
+    """
+    from engtest.lint import check
+    from engtest.lint.defaults import multiline_docstring
+
+    violations = check(multiline_docstring, source)
+
+    assert violations == []
 
 
 # --- Failures ---
@@ -16,7 +41,7 @@ def test_docstrings_cover_every_definition() -> None:
     """
     Require docs on private, async, nested, test, and stub definitions.
     """
-    source = DEFINITIONS.read_text(encoding="utf-8")
+    source = (FIXTURES / "definitions.py.txt").read_text(encoding="utf-8")
     from engtest.lint import check
     from engtest.lint.defaults import function_docstring
 
@@ -51,3 +76,34 @@ def test_docstrings_must_be_leading_nonblank_strings(first_line: str, valid: boo
     violations = check(function_docstring, source)
 
     assert [item.message for item in violations] == ([] if valid else ["Function must have a nonblank docstring"])
+
+
+@param('"""Inline."""')
+@param("'''\nText.\n'''")
+@param('"""\\nText.\\n"""')
+@param('"Joined" " strings."')
+@param('"""\nText.\n"""  # comment')
+def test_malformed_module_docstring(literal: str) -> None:
+    """
+    Report a malformed module docstring at the opening quote.
+    """
+    from engtest.lint import check
+    from engtest.lint.defaults import multiline_docstring
+
+    violations = check(multiline_docstring, f"# Header\n{literal}\n")
+
+    assert [(item.line, item.column) for item in violations] == [(2, 1)]
+
+
+def test_docstring_positions_across_scopes() -> None:
+    """
+    Locate every malformed docstring, including nested and async definitions.
+    """
+    source = (FIXTURES / "layout.py.txt").read_text(encoding="utf-8")
+    from engtest.lint import check
+    from engtest.lint.defaults import multiline_docstring
+
+    violations = check(multiline_docstring, source, path="layout.py")
+
+    assert [(item.line, item.column) for item in violations] == [(1, 1), (4, 5), (8, 9), (11, 23)]
+    assert all(item.path == "layout.py" for item in violations)

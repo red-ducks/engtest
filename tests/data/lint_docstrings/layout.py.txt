@@ -1,0 +1,11 @@
+"Module."
+
+class Reader:
+    """Read a file.
+    """
+
+    async def read(self):
+        """
+        Read the contents."""
+
+        def decode(): "Decode text."

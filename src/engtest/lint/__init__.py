@@ -10,7 +10,7 @@ from typing import Protocol, TypeGuard, cast, get_type_hints, overload
 from libcst.metadata import CodePosition
 
 from engtest.failures import AssertionDetails, describe_assertion
-from engtest.lint._source import Block, Function, IfHeader, SourceObject, _Module, source_objects
+from engtest.lint._source import Block, Function, IfHeader, SourceObject, _Docstring, _Module, source_objects
 
 __all__ = ["Block", "Function", "IfHeader", "Violation", "check", "rule"]
 
@@ -45,7 +45,17 @@ class _ModuleRule(Protocol):
         ...
 
 
-LintRule = Rule | _IfHeaderRule | _ModuleRule
+class _DocstringRule(Protocol):
+    __name__: str
+
+    def __call__(self, docstring: _Docstring, /) -> None:
+        """
+        Check one docstring's source layout.
+        """
+        ...
+
+
+LintRule = Rule | _IfHeaderRule | _ModuleRule | _DocstringRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +87,13 @@ def rule(function: _IfHeaderRule) -> _IfHeaderRule:
 def rule(function: _ModuleRule) -> _ModuleRule:
     """
     Declare an internal rule for a whole module.
+    """
+
+
+@overload
+def rule(function: _DocstringRule) -> _DocstringRule:
+    """
+    Declare an internal rule for individual docstrings.
     """
 
 
@@ -137,7 +154,7 @@ def _apply_rule(
     """
     Turn assertions into violations and let CLI callers collect unexpected rule errors.
     """
-    name = subject.name if isinstance(subject, Function) else ""
+    name = subject.name if isinstance(subject, (Function, _Docstring)) else ""
     try:
         # Each selected rule is registered for this subject type.
         cast(Callable[[SourceObject], None], lint_rule)(subject)
@@ -175,4 +192,4 @@ def _supported_source(value: object) -> TypeGuard[type[SourceObject]]:
     """
     Match only the source classes provided by the lint engine.
     """
-    return value is Function or value is IfHeader or value is _Module
+    return value is Function or value is IfHeader or value is _Module or value is _Docstring
