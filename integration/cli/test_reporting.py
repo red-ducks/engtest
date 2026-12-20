@@ -429,3 +429,25 @@ def test_install_completion() -> None:
     assert str(script) in (root / ".bashrc").read_text()
     assert "--workers" in script.read_text()
     assert "coverage" in script.read_text()
+
+
+@param("0")
+@param("2")
+def test_capture_preserves_row_diagnostics(workers: str) -> None:
+    """
+    Preserve full failure output for each row after clearing its Python view.
+    """
+    root = data.tempdir()
+    fixture = Path(__file__).parent / "data" / "capture_rows.py"
+    shutil.copyfile(fixture, root / "test_capture.py")
+
+    result = run_engtest(root, "-n", workers)
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert result.stdout.count("ValueError: intentional failure") == 2
+    traces = [json.loads(path.read_text(encoding="utf-8")) for path in root.glob(".engtest/runs/*/f*.json")]
+    assert sorted(trace["stdout"] for trace in traces) == [
+        "first\nchild\nready\nfirst\n",
+        "second\nchild\nready\nsecond\n",
+    ]
+    assert all(trace["stderr"] == "descriptor\nbefore\nafter\n" for trace in traces)
