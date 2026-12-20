@@ -15,6 +15,24 @@ from integration.cli_support import (
 )
 
 
+def _invalid_data_layout(root: Path, layout: str) -> Path:
+    """
+    Build the invalid layout and return the path the diagnostic should identify.
+    """
+    directory = root / "tests/local/testdata"
+    location = directory
+    if layout == "wrong-directory":
+        write(root, "tests/local/testdata", "not a directory")
+    elif layout == "directory-as-file":
+        location = directory / "fixture.txt"
+        location.mkdir(parents=True)
+    elif layout == "shared-only":
+        directory.mkdir(parents=True)
+        write(root, "tests/testdata/fixture.txt", "shared")
+        location = directory / "fixture.txt"
+    return location
+
+
 @param("0")
 @param("2")
 def test_tempdirs_are_removed_after_each_case(workers: str) -> None:
@@ -232,17 +250,7 @@ def test_load():
     data.path("fixture.txt")
 """,
     )
-    directory = root / "tests/local/testdata"
-    location = directory
-    if layout == "wrong-directory":
-        write(root, "tests/local/testdata", "not a directory")
-    elif layout == "directory-as-file":
-        location = directory / "fixture.txt"
-        location.mkdir(parents=True)
-    elif layout == "shared-only":
-        directory.mkdir(parents=True)
-        write(root, "tests/testdata/fixture.txt", "shared")
-        location = directory / "fixture.txt"
+    location = _invalid_data_layout(root, layout)
 
     result = run_engtest(root)
 

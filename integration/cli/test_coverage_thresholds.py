@@ -18,13 +18,16 @@ from integration.cli_support import (
 FIXTURE = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
-def prepare_project(root: Path) -> None:
+def prepare_project(root: Path, replacement: str | None = None) -> None:
     """
     Install a production fixture with both executed and unimported source.
     """
     (root / "app").mkdir()
     for source in ("production.py", "unimported.py"):
         shutil.copy(FIXTURE / source, root / "app")
+    if replacement is not None:
+        write(root, "test_production.py", replacement)
+        return
     shutil.copy(FIXTURE / "test_production.py.txt", root / "test_production.py")
 
 
@@ -127,9 +130,7 @@ def test_threshold_requires_a_successful_full_run(
     Keep prior outcomes and reject coverage from a selected or unsuccessful run.
     """
     root = data.tempdir()
-    prepare_project(root)
-    if replacement is not None:
-        write(root, "test_production.py", replacement)
+    prepare_project(root, replacement)
     configure(root, "min_line = 0")
 
     result = run_engtest(root, *args)

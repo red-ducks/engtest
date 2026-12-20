@@ -50,6 +50,24 @@ def _record(
     update_snapshot(run, coverage, discovered, load_snapshot(root, verify_source=False) if selected else None, inputs)
 
 
+def _damage_snapshot(root: pathlib.Path, problem: str) -> None:
+    """
+    Corrupt the saved snapshot while preserving the checksum for schema errors.
+    """
+    path = root / ".engtest/coverage-snapshot.json"
+    payload = json.loads(path.read_bytes())
+    if problem in {"version", "shape"}:
+        del payload["checksum"]
+        if problem == "version":
+            payload["version"] = 999
+        if problem == "shape":
+            payload["files"] = []
+        payload["checksum"] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    if problem == "damage":
+        payload["incomplete"] = True
+    path.write_text("{" if problem == "truncated" else json.dumps(payload), encoding="utf-8")
+
+
 @param(True)
 @param(False)
 def test_removed_row_cannot_contribute_after_discovery(selected: bool) -> None:
@@ -116,18 +134,7 @@ def test_bad_snapshot_does_not_supply_skipped_cases(problem: str) -> None:
     """
     root = data.tempdir()
     _record(root, False, {FIRST, SECOND}, FIRST, SECOND)
-    path = root / ".engtest/coverage-snapshot.json"
-    payload = json.loads(path.read_bytes())
-    if problem in {"version", "shape"}:
-        del payload["checksum"]
-        if problem == "version":
-            payload["version"] = 999
-        if problem == "shape":
-            payload["files"] = []
-        payload["checksum"] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    if problem == "damage":
-        payload["incomplete"] = True
-    path.write_text("{" if problem == "truncated" else json.dumps(payload), encoding="utf-8")
+    _damage_snapshot(root, problem)
 
     _record(root, True, {FIRST, SECOND}, SECOND)
 

@@ -72,29 +72,49 @@ def no_try_or_else_in_tests(function: Function) -> None:
     """
     Keep try statements and explicit else clauses out of test bodies.
     """
+    try_message = "Use expect_error for expected exceptions or move try into a helper"
+    _check_test_body(
+        function,
+        {
+            cst.Try: try_message,
+            cst.TryStar: try_message,
+            cst.Else: "Replace the else clause with a separate test case or an early exit",
+        },
+    )
+
+
+@rule
+def no_if_in_tests(function: Function) -> None:
+    """
+    Keep if statements out of test bodies.
+    """
+    _check_test_body(function, {cst.If: "Split the cases into separate tests or move conditional setup into a helper"})
+
+
+def _check_test_body(function: Function, forbidden: dict[type[cst.CSTNode], str]) -> None:
+    """
+    Report the first forbidden statement in a module-level test.
+    """
     if not _is_test(function):
         return
 
     definition = cst.parse_module(function.source).body[0]
     assert isinstance(definition, cst.FunctionDef)
-    message = _test_control_flow_violation(definition.body)
+    message = _test_control_flow_violation(definition.body, forbidden)
     assert message is None, message
 
 
-def _test_control_flow_violation(node: cst.CSTNode) -> str | None:
+def _test_control_flow_violation(node: cst.CSTNode, forbidden: dict[type[cst.CSTNode], str]) -> str | None:
     """
     Find the first disallowed statement within the current function scope.
     """
-    match node:
-        case cst.FunctionDef() | cst.ClassDef():
-            return None
-        case cst.Try() | cst.TryStar():
-            return "Use expect_error for expected exceptions or move try into a helper"
-        case cst.Else():
-            return "Replace the else clause with a separate test case or an early exit"
+    if isinstance(node, (cst.FunctionDef, cst.ClassDef)):
+        return None
+    if type(node) in forbidden:
+        return forbidden[type(node)]
 
     for child in node.children:
-        message = _test_control_flow_violation(child)
+        message = _test_control_flow_violation(child, forbidden)
         if message is not None:
             return message
     return None

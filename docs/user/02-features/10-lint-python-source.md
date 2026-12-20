@@ -27,9 +27,10 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | `function_docstring` | A nonblank docstring for every function, including methods and nested functions |
 | `single_line_if_header` | Each `if` or `elif` header fits on one line |
 | `arrange_act_assert` | Separate test phases with a blank line. A single block contains only assertions. |
+| `no_if_in_tests` | Keep `if` statements out of tests. Conditional expressions and comprehension filters are allowed. |
 | `no_try_or_else_in_tests` | Keep `try` and explicit `else` clauses out of tests |
 
-The last two checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
+The last three checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
 
 To keep only your own rules, add this to `pyproject.toml`.
 

@@ -41,7 +41,7 @@ def helper():
         recover()
 
 
-def test_allowed_constructs():
+def test_if_and_elif():
     """A try or else clause in a string is permitted."""
     # A literal else: in a comment is also permitted.
     label = "try:" if ready else "else:"
@@ -62,3 +62,22 @@ def test_allowed_constructs():
                 work()
             else:
                 recover()
+
+
+def helper_with_if():
+    if ready:
+        work()
+
+
+def test_filtered_values():
+    values = [item if ready else fallback for item in items if item]
+
+    def inner():
+        if ready:
+            work()
+
+    class Nested:
+        if ready:
+            label = "ready"
+
+    assert values

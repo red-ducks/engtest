@@ -41,3 +41,21 @@ def test_ignores_files_outside_the_test_scope(path: str) -> None:
     violations = check(no_try_or_else_in_tests, source, path=path)
 
     assert violations == []
+
+
+@param("src/test_examples.py", ["test_nested_else", "test_if_and_elif"])
+@param("test_examples.py", ["test_nested_else", "test_if_and_elif"])
+@param("tests/helpers.py", [])
+def test_reports_if_statements_only_in_test_bodies(path: str, expected: list[str]) -> None:
+    """
+    Catch nested and direct branches while allowing expressions, filters and helpers.
+    """
+    source = DEFINITIONS.read_text(encoding="utf-8")
+    from engtest.lint import check
+    from engtest.lint.defaults import no_if_in_tests
+
+    violations = check(no_if_in_tests, source, path=path)
+
+    assert [(item.function, item.message) for item in violations] == [
+        (name, "Split the cases into separate tests or move conditional setup into a helper") for name in expected
+    ]

@@ -73,6 +73,19 @@ def legacy_project() -> Path:
     return root
 
 
+def _remove_attribution(coverage: RunCoverage, remove: tuple[str, ...], empty_arcs: bool) -> None:
+    """
+    Simulate missing or empty branch evidence for one case.
+    """
+    source = coverage.shards[0]["files"]["production.py"]
+    if "observed_arcs" in remove:
+        del source["observed_arcs"]["case:" + PATH]
+    if "observed_branches" in remove:
+        del source["observed_branches"]["case:" + PATH]
+    if empty_arcs:
+        source["observed_arcs"]["case:" + PATH] = []
+
+
 def test_coverage_reads_line_only_runs() -> None:
     """
     Display the calculated line percentage from a version 1 artifact.
@@ -278,13 +291,7 @@ def test_coverage_reports_incomplete_branch_attribution(remove: tuple[str, ...],
     """
     root = project()
     coverage = observations(root)
-    source = coverage.shards[0]["files"]["production.py"]
-    if "observed_arcs" in remove:
-        del source["observed_arcs"]["case:" + PATH]
-    if "observed_branches" in remove:
-        del source["observed_branches"]["case:" + PATH]
-    if empty_arcs:
-        source["observed_arcs"]["case:" + PATH] = []
+    _remove_attribution(coverage, remove, empty_arcs)
     run = RunResult(root, None, None, 0, [TestResult(PATH, 0, None), TestResult(KEEP, 0, None)], [], CapturedOutput())
     write_diagnostics(run, coverage)
 

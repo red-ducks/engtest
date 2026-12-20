@@ -15,7 +15,7 @@ from engtest import data, expect_error, param
 from engtest.capture import CapturedOutput
 from engtest.cli import app
 from engtest.coverage_artifact import CoverageShard, FileCoverage, RunCoverage
-from engtest.coverage_snapshot import load_snapshot, refresh_selection, unchanged_cases, update_snapshot
+from engtest.coverage_snapshot import Snapshot, load_snapshot, refresh_selection, unchanged_cases, update_snapshot
 from engtest.diagnostics import write_diagnostics
 from engtest.discovery import TestCase
 from engtest.execution import RunResult, TestResult
@@ -67,6 +67,52 @@ def cases(root: Path, *ids: str) -> list[TestCase]:
     Associate each Test ID with its declaring file.
     """
     return [TestCase(name, lambda: None, root / name.partition("::")[0]) for name in ids]
+
+
+def _prepare_baseline(root: Path, problem: str) -> None:
+    """
+    Leave the baseline missing or replace a saved baseline with malformed JSON.
+    """
+    if problem == "malformed":
+        full_run(root)
+        (root / ".engtest/selection-baseline.json").write_text("{")
+
+
+def _edit_subject(root: Path, keep_helper_edit: bool) -> None:
+    """
+    Change the subject and optionally its helper before the first rerun.
+    """
+    shutil.copy(DATA / "coverage_subject_b.py.txt", root / "subject.py")
+    if keep_helper_edit:
+        shutil.copy(DATA / "coverage_helper_changed.py.txt", root / "coverage_helper.py")
+
+
+def _create_glob_entry(inputs: Path, entry: str) -> None:
+    """
+    Create a glob match that Git does not track.
+    """
+    if entry == "empty_directory":
+        (inputs / entry).mkdir()
+    if entry == "ignored_file":
+        (inputs / entry).touch()
+
+
+def _unusable_snapshot(root: Path, state: str) -> Snapshot | None:
+    """
+    Simulate unavailable or incomplete coverage from a previous full run.
+    """
+    saved = load_snapshot(root, verify_source=False)
+    assert saved is not None and saved.inputs is not None
+    if state == "failed":
+        saved.incomplete = True
+    if state == "partial":
+        saved.files.pop("test_other.py")
+    if state == "missing":
+        saved = None
+    if state == "damaged":
+        (root / SNAPSHOT).write_bytes(b"{")
+        saved = load_snapshot(root, verify_source=False)
+    return saved
 
 
 def test_a_new_case_in_an_edited_test_file_keeps_selection_local() -> None:
@@ -189,9 +235,7 @@ def test_unusable_baseline_rejects_selection(problem: str) -> None:
     Missing and malformed baselines both explain why selection is unavailable.
     """
     root = project()
-    if problem == "malformed":
-        full_run(root)
-        (root / ".engtest/selection-baseline.json").write_text("{")
+    _prepare_baseline(root, problem)
 
     error = expect_error(ValueError, load_baseline, root)
 
@@ -280,9 +324,7 @@ def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool) -> No
     root = project()
     full_run(root)
     original = load_snapshot(root)
-    shutil.copy(DATA / "coverage_subject_b.py.txt", root / "subject.py")
-    if keep_helper_edit:
-        shutil.copy(DATA / "coverage_helper_changed.py.txt", root / "coverage_helper.py")
+    _edit_subject(root, keep_helper_edit)
     first = affected(root)
     rerun_row(root)
     shutil.copy(DATA / "coverage_subject_c.py.txt", root / "subject.py")
@@ -434,10 +476,7 @@ def test_unchanged_git_files_can_gain_a_glob_row(entry: str) -> None:
     baseline = full_run(root)
     saved = load_snapshot(root, verify_source=False)
     original = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
-    if entry == "empty_directory":
-        (inputs / entry).mkdir()
-    if entry == "ignored_file":
-        (inputs / entry).touch()
+    _create_glob_entry(inputs, entry)
 
     repeated = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
 
@@ -490,17 +529,7 @@ def test_missing_or_incomplete_coverage_requires_discovery(state: str) -> None:
     root = project()
     baseline = full_run(root)
     current = files(root)
-    saved = load_snapshot(root, verify_source=False)
-    assert saved is not None and saved.inputs is not None
-    if state == "failed":
-        saved.incomplete = True
-    if state == "partial":
-        saved.files.pop("test_other.py")
-    if state == "missing":
-        saved = None
-    if state == "damaged":
-        (root / SNAPSHOT).write_bytes(b"{")
-        saved = load_snapshot(root, verify_source=False)
+    saved = _unusable_snapshot(root, state)
 
     unchanged = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
 

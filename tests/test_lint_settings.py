@@ -6,6 +6,8 @@ from pathlib import Path
 
 from engtest import data, expect_error, param
 
+# --- Helpers ---
+
 
 def lint_config(options: str) -> Path:
     """
@@ -14,6 +16,26 @@ def lint_config(options: str) -> Path:
     config = data.tempdir() / "pyproject.toml"
     config.write_text(f"[tool.engtest.lint]\n{options}\n", encoding="utf-8")
     return config
+
+
+# --- Tests ---
+
+
+@param("", True, True)
+@param('ignore = ["no_if_in_tests"]', False, True)
+@param('ignore = ["no_try_or_else_in_tests"]', True, False)
+@param("defaults = false", False, False)
+def test_independent_control_flow_rules(options: str, check_if: bool, check_try: bool) -> None:
+    """
+    Enable both rules by default and allow each to be disabled independently.
+    """
+    config = lint_config(options)
+    from engtest.lint._settings import load_settings
+
+    enabled = {rule.__name__ for rule in load_settings(config).rules([])}
+
+    assert ("no_if_in_tests" in enabled) == check_if
+    assert ("no_try_or_else_in_tests" in enabled) == check_try
 
 
 def test_configured_rules() -> None:
@@ -35,6 +57,9 @@ def test_configured_rules() -> None:
         ("function_length", "Function has 5 lines, limit is 4"),
         ("function_complexity", "Cognitive complexity is 3, limit is 1"),
     ]
+
+
+# --- Failures ---
 
 
 @param("defaults = 1", "defaults", TypeError)
