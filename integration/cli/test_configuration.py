@@ -12,32 +12,7 @@ from integration.cli_support import (
     write,
 )
 
-
-def test_random_order_false_runs_in_test_id_order_without_a_seed() -> None:
-    """
-    Preserve Test ID order and omit the Seed when random ordering is disabled.
-    """
-    root = data.tempdir()
-    target = "suite/test_order.py"
-    write(root, "pyproject.toml", "[tool.engtest]", "random_order = false")
-    write(
-        root,
-        target,
-        "def test_z():\n    pass\n",
-        "def test_a():\n    assert False\n",
-    )
-
-    result = run_engtest(root, target)
-
-    assert result.returncode == 1, result.stderr + result.stdout
-    run = read_run(root)
-    assert run["seed"] is None
-    assert [test["id"] for test in run["tests"]] == [
-        f"{target}::test_a",
-        f"{target}::test_z",
-    ]
-    assert run["replay_args"] == ["--", target]
-    assert "Seed:" not in result.stdout
+# --- Tests ---
 
 
 @param('[project]\nname = "example"')
@@ -80,6 +55,36 @@ def test_explicit_seed_overrides_random_order_false() -> None:
     assert default_result.returncode == 0, default_result.stderr
     assert read_run(root)["seed"] == 1
     assert executed_ids(root) == executed_ids(default_root)
+
+
+# --- Failures ---
+
+
+def test_random_order_false_runs_in_test_id_order_without_a_seed() -> None:
+    """
+    Preserve Test ID order and omit the Seed when random ordering is disabled.
+    """
+    root = data.tempdir()
+    target = "suite/test_order.py"
+    write(root, "pyproject.toml", "[tool.engtest]", "random_order = false")
+    write(
+        root,
+        target,
+        "def test_z():\n    pass\n",
+        "def test_a():\n    assert False\n",
+    )
+
+    result = run_engtest(root, target)
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    run = read_run(root)
+    assert run["seed"] is None
+    assert [test["id"] for test in run["tests"]] == [
+        f"{target}::test_a",
+        f"{target}::test_z",
+    ]
+    assert run["replay_args"] == ["--", target]
+    assert "Seed:" not in result.stdout
 
 
 @param('[tool.engtest]\nrandom_order = "false"', "tool.engtest.random_order")

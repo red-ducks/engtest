@@ -16,35 +16,24 @@ from integration.cli_support import (
     write,
 )
 
+# --- Helpers ---
 
-def test_function_selection_runs_each_parameter_row() -> None:
+
+def _run_mixed_rows(workers: str, target: str) -> dict[str, Any]:
     """
-    Each decorator gets an independent result with an ID in declaration order.
+    Assert the mixed-row fixture fails Discovery and return its run manifest.
     """
     root = data.tempdir()
-    write(
-        root,
-        "test_math.py",
-        """from engtest import param
+    fixture = pathlib.Path(__file__).parent / "data" / "mixed_rows.py"
+    shutil.copyfile(fixture, root / "test_rows.py")
 
-@param(1, 2, 4)
-@param(2, 3, 5)
-@param(0, 0, 0)
-def test_add(a: int, b: int, expected: int):
-    assert a + b == expected
-""",
-        PASSING_TEST,
-    )
+    result = run_engtest(root, "-n", workers, target)
 
-    result = run_engtest(root, "test_math.py::test_add", "--seed", "12345")
+    assert result.returncode == 2, result.stderr + result.stdout
+    return read_run(root)
 
-    assert result.returncode == 1, result.stderr + result.stdout
-    assert result.stderr == ""
-    assert "FAIL test_math.py::test_add[0]" in result.stdout
-    assert "test_math.py::test_add[1]" in executed_ids(root)
-    assert "test_math.py::test_add[2]" in executed_ids(root)
-    assert "2 passed, 1 failed" in result.stdout
-    assert "test_success" not in result.stdout
+
+# --- Tests ---
 
 
 def test_function_pattern_runs_matching_functions_and_parameter_rows() -> None:
@@ -80,6 +69,65 @@ def test_add_with_inputs(a, b, expected):
     ]
 
 
+def test_parameter_binding_uses_the_decorated_function() -> None:
+    """
+    A decorator can supply an argument when the runner calls the test.
+    """
+    root = data.tempdir()
+    write(
+        root,
+        "test_math.py",
+        """import os
+from unittest.mock import patch
+
+from engtest import param
+
+@param()
+@patch("os.getcwd")
+def test_cwd(mock_getcwd):
+    assert os.getcwd is mock_getcwd
+""",
+    )
+
+    result = run_engtest(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert executed_ids(root) == ["test_math.py::test_cwd[0]"]
+
+
+# --- Failures ---
+
+
+def test_function_selection_runs_each_parameter_row() -> None:
+    """
+    Each decorator gets an independent result with an ID in declaration order.
+    """
+    root = data.tempdir()
+    write(
+        root,
+        "test_math.py",
+        """from engtest import param
+
+@param(1, 2, 4)
+@param(2, 3, 5)
+@param(0, 0, 0)
+def test_add(a: int, b: int, expected: int):
+    assert a + b == expected
+""",
+        PASSING_TEST,
+    )
+
+    result = run_engtest(root, "test_math.py::test_add", "--seed", "12345")
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    assert result.stderr == ""
+    assert "FAIL test_math.py::test_add[0]" in result.stdout
+    assert "test_math.py::test_add[1]" in executed_ids(root)
+    assert "test_math.py::test_add[2]" in executed_ids(root)
+    assert "2 passed, 1 failed" in result.stdout
+    assert "test_success" not in result.stdout
+
+
 def test_invalid_parameter_row_preserves_valid_rows_and_their_ids() -> None:
     """
     A binding error is reported at discovery, and valid rows still run.
@@ -107,46 +155,6 @@ def test_add(a=2, b=3, /):
     assert "test_math.py::test_add[2]" in executed_ids(root)
     assert "test_math.py::test_success" in executed_ids(root)
     assert "3 passed, 0 failed, 1 discovery error" in result.stdout
-
-
-def test_parameter_binding_uses_the_decorated_function() -> None:
-    """
-    A decorator can supply an argument when the runner calls the test.
-    """
-    root = data.tempdir()
-    write(
-        root,
-        "test_math.py",
-        """import os
-from unittest.mock import patch
-
-from engtest import param
-
-@param()
-@patch("os.getcwd")
-def test_cwd(mock_getcwd):
-    assert os.getcwd is mock_getcwd
-""",
-    )
-
-    result = run_engtest(root)
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert executed_ids(root) == ["test_math.py::test_cwd[0]"]
-
-
-def _run_mixed_rows(workers: str, target: str) -> dict[str, Any]:
-    """
-    Assert the mixed-row fixture fails Discovery and return its run manifest.
-    """
-    root = data.tempdir()
-    fixture = pathlib.Path(__file__).parent / "data" / "mixed_rows.py"
-    shutil.copyfile(fixture, root / "test_rows.py")
-
-    result = run_engtest(root, "-n", workers, target)
-
-    assert result.returncode == 2, result.stderr + result.stdout
-    return read_run(root)
 
 
 @param("0")

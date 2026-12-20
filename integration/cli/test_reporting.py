@@ -20,6 +20,20 @@ from integration.cli_support import (
     write,
 )
 
+# --- Helpers ---
+
+
+def _invalid_project() -> Path:
+    """
+    Create a project that would fail if the command loaded its settings.
+    """
+    root = data.tempdir()
+    shutil.copyfile(Path(__file__).parent / "data/invalid-pyproject.toml.txt", root / "pyproject.toml")
+    return root
+
+
+# --- Tests ---
+
 
 def test_help_lists_directory_targets() -> None:
     """
@@ -36,6 +50,101 @@ def test_help_lists_directory_targets() -> None:
     assert "coverage" in result.stdout
     assert "0 or 1" in result.stdout
     assert "up to N workers" in result.stdout
+
+
+def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:
+    """
+    Capture import and test output without adding console lines.
+    """
+    root = data.tempdir()
+    shutil.copyfile(data.path("reporting/output_capture.py"), root / "test_output.py")
+
+    result = run_engtest(root, "--seed", "0")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert re.fullmatch(r"PASS: 1 test passed in \d+\.\d{2}s\n", result.stdout)
+    assert result.stderr == ""
+
+
+def test_version_reports_installed_release() -> None:
+    """
+    Version works without a valid project and leaves no run diagnostics.
+    """
+    root = _invalid_project()
+
+    result = run_engtest(root, "--version")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.stdout.strip() == importlib.metadata.version("engtest")
+    assert not result.stderr
+    assert not (root / ".engtest").exists()
+
+
+@param(("-h",), "--workers", "engtest --all")
+@param(("--help",), "--workers", "engtest --all")
+@param(("lint", "-h"), "--json", "engtest lint src")
+@param(("lint", "--help"), "--json", "engtest lint src")
+@param(("coverage", "-h"), "FILE", "engtest coverage src")
+@param(("coverage", "--help"), "FILE", "engtest coverage src")
+def test_command_help(args: tuple[str, ...], option: str, example: str) -> None:
+    """
+    Help shows command-specific arguments and examples without loading the project.
+    """
+    root = _invalid_project()
+
+    result = invoke_cli(root, *args)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert option in result.stdout
+    assert example in result.stdout
+    assert not result.stderr
+    assert not (root / ".engtest").exists()
+
+
+def test_version_after_delimiter_selects_directory() -> None:
+    """
+    Replay treats --version after the delimiter as a literal Target.
+    """
+    root = data.tempdir()
+    write(root, "--version/test_math.py", ADDITION_TEST)
+
+    result = run_engtest(root, "--seed", "42", "--", "--version")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert executed_ids(root) == ["--version/test_math.py::test_addition"]
+
+
+def test_repeated_options_use_last_value() -> None:
+    """
+    A caller can override worker and seed defaults supplied by a wrapper.
+    """
+    root = data.tempdir()
+    write(root, "test_math.py", ADDITION_TEST)
+
+    result = run_engtest(root, "--all", "--all", "-n", "auto", "--workers", "0", "--seed", "1", "--seed", "2")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert read_run(root)["workers"] == 0
+    assert read_run(root)["seed"] == 2
+
+
+def test_install_completion() -> None:
+    """
+    Install command and option completion into an isolated Bash home.
+    """
+    root = data.tempdir()
+    env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
+
+    result = run_engtest(root, "--install-completion", "--shell", "bash", env=env)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    script = root / ".local/share/bash-completion/completions/engtest"
+    assert str(script) in (root / ".bashrc").read_text()
+    assert "--workers" in script.read_text()
+    assert "coverage" in script.read_text()
+
+
+# --- Failures ---
 
 
 def test_reported_seed_replays_execution_order() -> None:
@@ -126,20 +235,6 @@ def test_exception_excerpt_keeps_existing_truncation(message: str, excerpt: str)
 
     assert result.returncode == 1, result.stderr + result.stdout
     assert f"  Exception: ValueError: {excerpt}" in result.stdout.splitlines()
-
-
-def test_success_is_one_line_even_when_imports_and_tests_write_output() -> None:
-    """
-    Capture import and test output without adding console lines.
-    """
-    root = data.tempdir()
-    shutil.copyfile(data.path("reporting/output_capture.py"), root / "test_output.py")
-
-    result = run_engtest(root, "--seed", "0")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert re.fullmatch(r"PASS: 1 test passed in \d+\.\d{2}s\n", result.stdout)
-    assert result.stderr == ""
 
 
 def test_failed_run_prints_assertion_values_and_keeps_full_diagnostics_in_json() -> None:
@@ -342,93 +437,6 @@ def test_exception_summary_identifies_failure_and_call_site() -> None:
     cause = trace["exceptions"][trace["exceptions"][0]["cause"]]
     assert cause["type"] == "KeyError"
     assert cause["frames"][-1]["locals"]["payload"] == "{}"
-
-
-def _invalid_project() -> Path:
-    """
-    Create a project that would fail if the command loaded its settings.
-    """
-    root = data.tempdir()
-    shutil.copyfile(Path(__file__).parent / "data/invalid-pyproject.toml.txt", root / "pyproject.toml")
-    return root
-
-
-def test_version_reports_installed_release() -> None:
-    """
-    Version works without a valid project and leaves no run diagnostics.
-    """
-    root = _invalid_project()
-
-    result = run_engtest(root, "--version")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert result.stdout.strip() == importlib.metadata.version("engtest")
-    assert not result.stderr
-    assert not (root / ".engtest").exists()
-
-
-@param(("-h",), "--workers", "engtest --all")
-@param(("--help",), "--workers", "engtest --all")
-@param(("lint", "-h"), "--json", "engtest lint src")
-@param(("lint", "--help"), "--json", "engtest lint src")
-@param(("coverage", "-h"), "FILE", "engtest coverage src")
-@param(("coverage", "--help"), "FILE", "engtest coverage src")
-def test_command_help(args: tuple[str, ...], option: str, example: str) -> None:
-    """
-    Help shows command-specific arguments and examples without loading the project.
-    """
-    root = _invalid_project()
-
-    result = invoke_cli(root, *args)
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert option in result.stdout
-    assert example in result.stdout
-    assert not result.stderr
-    assert not (root / ".engtest").exists()
-
-
-def test_version_after_delimiter_selects_directory() -> None:
-    """
-    Replay treats --version after the delimiter as a literal Target.
-    """
-    root = data.tempdir()
-    write(root, "--version/test_math.py", ADDITION_TEST)
-
-    result = run_engtest(root, "--seed", "42", "--", "--version")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert executed_ids(root) == ["--version/test_math.py::test_addition"]
-
-
-def test_repeated_options_use_last_value() -> None:
-    """
-    A caller can override worker and seed defaults supplied by a wrapper.
-    """
-    root = data.tempdir()
-    write(root, "test_math.py", ADDITION_TEST)
-
-    result = run_engtest(root, "--all", "--all", "-n", "auto", "--workers", "0", "--seed", "1", "--seed", "2")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert read_run(root)["workers"] == 0
-    assert read_run(root)["seed"] == 2
-
-
-def test_install_completion() -> None:
-    """
-    Install command and option completion into an isolated Bash home.
-    """
-    root = data.tempdir()
-    env = {**os.environ, "HOME": str(root), "USERPROFILE": str(root)}
-
-    result = run_engtest(root, "--install-completion", "--shell", "bash", env=env)
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    script = root / ".local/share/bash-completion/completions/engtest"
-    assert str(script) in (root / ".bashrc").read_text()
-    assert "--workers" in script.read_text()
-    assert "coverage" in script.read_text()
 
 
 @param("0")

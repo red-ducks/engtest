@@ -8,6 +8,9 @@ from integration.cli_support import run_engtest
 FIXTURE = Path(__file__).parent / "data" / "expect_error.py.txt"
 
 
+# --- Failures ---
+
+
 def test_reports_expected_error_when_call_returns() -> None:
     """
     A normal return reports the missing exception and the test call site.

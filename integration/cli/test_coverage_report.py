@@ -12,6 +12,9 @@ from integration.cli_support import invoke_cli, run_engtest
 FIXTURES = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
+# --- Helpers ---
+
+
 def _saved_coverage() -> tuple[Path, set[Path], dict[str, str]]:
     """
     Record parallel coverage and configure a narrow terminal with forced color.
@@ -27,6 +30,9 @@ def _saved_coverage() -> tuple[Path, set[Path], dict[str, str]]:
     manifests = set(root.glob(".engtest/runs/*/run.json"))
     env = dict(os.environ, FORCE_COLOR="1", TTY_COMPATIBLE="1", TERM="xterm-256color", COLUMNS="20")
     return root, manifests, env
+
+
+# --- Tests ---
 
 
 def test_coverage_reports_saved_line_and_branch_percentages() -> None:
@@ -89,6 +95,9 @@ def test_coverage_filters_saved_tests() -> None:
     assert "hit         assert finish(True)" in selected.stdout
     assert "missed      assert extra()" in selected.stdout
     assert set(root.glob(".engtest/runs/*/run.json")) == manifests
+
+
+# --- Failures ---
 
 
 def test_target_cannot_credit_source_edited_during_execution() -> None:

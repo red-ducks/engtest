@@ -14,6 +14,155 @@ from integration.cli_support import read_run, run_engtest
 FIXTURE = Path(__file__).parent / "data" / "coverage"
 
 
+# --- Helpers ---
+
+
+def _linked_paths() -> Iterator[tuple[Path, Path]]:
+    """
+    Yield a link and its external source only when the platform permits symlinks.
+    """
+    root = data.tempdir()
+    external = data.tempdir()
+    source = external / "suite.py"
+    shutil.copy(FIXTURE / "test_thread.py.txt", source)
+    link = root / "test_link.py"
+    try:
+        link.symlink_to(source)
+    except (NotImplementedError, PermissionError):
+        return
+    except OSError as error:
+        if error.errno not in {errno.ENOSYS, errno.ENOTSUP} and getattr(error, "winerror", None) != 1314:
+            raise
+        return
+    yield link, source
+
+
+# --- Tests ---
+
+
+def test_automatic_single_case_collects_on_the_runner_thread():
+    """
+    Resolve automatic workers to serial and omit background thread execution.
+    """
+    root = data.tempdir()
+    shutil.copy(FIXTURE / "test_thread.py.txt", root / "test_thread.py")
+
+    result = run_engtest(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    run = read_run(root)
+    assert run["workers"] == "auto"
+    assert run["coverage"] == {
+        "workers": 1,
+        "status": "complete",
+        "path": "coverage.json",
+    }
+    artifact = json.loads(next(root.glob(".engtest/runs/*/coverage.json")).read_text())
+    file = artifact["shards"][0]["files"]["test_thread.py"]
+    assert 12 in file["contexts"]["case:test_thread.py::test_thread"]
+    assert all(5 not in lines for lines in file["contexts"].values())
+
+
+def test_symlinked_test_records_its_source_scope():
+    """
+    Include the resolved file target in coverage for an explicit symlink.
+    """
+    links = _linked_paths()
+
+    for link, source in links:
+        root = link.parent
+        targeted = run_engtest(root, link.name)
+
+        assert targeted.returncode == 0, targeted.stderr
+        run = read_run(root)
+        assert run["coverage"]["status"] == "complete"
+        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+        files = json.loads(artifact.read_text())["shards"][0]["files"]
+        assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
+
+
+def test_parallel_row_ownership():
+    """
+    Observe separate discovery and shared and distinct lines in two real workers.
+    """
+    root = data.tempdir()
+    shutil.copy(FIXTURE / "test_workers.py.txt", root / "test_workers.py")
+    shutil.copy(FIXTURE / "subject.py", root)
+
+    result = run_engtest(root, "-n", "2", "--seed", "1")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert (root / "True").read_text() != (root / "False").read_text()
+    info = read_run(root)["coverage"]
+    assert info == {"status": "complete", "workers": 2, "path": "coverage.json"}
+    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+    parent, *workers = json.loads(artifact.read_text())["shards"]
+    assert parent["files"]["subject.py"]["contexts"]["discovery"]
+    assert len(workers) == 2
+    expected = {
+        "worker-" + (root / "True").read_text(): ("test_choice[0]", 22),
+        "worker-" + (root / "False").read_text(): ("test_choice[1]", 23),
+    }
+    for worker in workers:
+        file = worker["files"]["subject.py"]
+        contexts = file["contexts"]
+        assert 3 in contexts["worker-discovery"]
+        case, branch = expected.pop(worker["id"])
+        assert {k: v for k, v in contexts.items() if k.startswith("case:")} == {
+            "case:test_workers.py::" + case: [13, 14, 15, 17, 21, branch]
+        }
+        owner = "case:test_workers.py::" + case
+        assert file["possible_branches"] == [[21, 22], [21, 23]]
+        assert file["observed_branches"][owner] == [[21, branch]]
+        assert file["observed_branches"]["worker-discovery"] == []
+        assert [21, branch] in file["observed_arcs"][owner]
+    assert not expected
+
+
+def test_serial_distinguishes_a_covered_line_from_a_missed_exit():
+    """
+    Keep existing line ownership and mark an untaken function exit separately.
+    """
+    root = data.tempdir()
+    shutil.copy(FIXTURE / "test_branch.py.txt", root / "test_λ[1].py")
+
+    result = run_engtest(root, "-n", "0")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+    coverage = json.loads(artifact.read_text())
+    assert coverage["schema_version"] == 2
+    file = coverage["shards"][0]["files"]["test_λ[1].py"]
+    owner = "case:test_λ[1].py::test_choice[0]"
+    # CPython 3.11 emits another line event on the multiline if header.
+    assert file["contexts"][owner] in ([6, 8, 9, 14], [5, 6, 8, 9, 14])
+    assert file["possible_branches"] == [[5, -4], [5, 8], [8, -4], [8, 9]]
+    assert file["observed_branches"][owner] == [[5, 8], [8, 9]]
+    assert [8, 9] in file["observed_arcs"][owner]
+
+
+def test_resuming_a_generator_preserves_line_attribution():
+    """
+    Attribute a resume arc without crediting the previous row's yield line.
+    """
+    root = data.tempdir()
+    shutil.copy(FIXTURE / "test_generator_resume.py.txt", root / "test_resume.py")
+
+    result = run_engtest(root, "-n", "0", "--seed", "0")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+    file = json.loads(artifact.read_text())["shards"][0]["files"]["test_resume.py"]
+    first = "case:test_resume.py::test_first"
+    second = "case:test_resume.py::test_second"
+    assert file["contexts"][first] == [2, 10]
+    assert file["contexts"][second] == [3, 14]
+    assert [2, 3] in file["observed_arcs"][second]
+
+
+# --- Failures ---
+
+
 def test_serial_row_ownership():
     """
     Attribute shared and distinct lines to exact rows across failure and cleanup.
@@ -44,29 +193,6 @@ def test_serial_row_ownership():
     assert file["observed_branches"][first] == [[21, 22]]
     assert file["observed_branches"][second] == [[21, 23]]
     assert [8, -7] in file["observed_arcs"]["runner"]
-
-
-def test_automatic_single_case_collects_on_the_runner_thread():
-    """
-    Resolve automatic workers to serial and omit background thread execution.
-    """
-    root = data.tempdir()
-    shutil.copy(FIXTURE / "test_thread.py.txt", root / "test_thread.py")
-
-    result = run_engtest(root)
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    run = read_run(root)
-    assert run["workers"] == "auto"
-    assert run["coverage"] == {
-        "workers": 1,
-        "status": "complete",
-        "path": "coverage.json",
-    }
-    artifact = json.loads(next(root.glob(".engtest/runs/*/coverage.json")).read_text())
-    file = artifact["shards"][0]["files"]["test_thread.py"]
-    assert 12 in file["contexts"]["case:test_thread.py::test_thread"]
-    assert all(5 not in lines for lines in file["contexts"].values())
 
 
 def test_worker_rediscovery_error_retains_discovery_hits():
@@ -137,44 +263,6 @@ def test_displaced_collector_keeps_failed_result():
     assert run["coverage"]["reason"] in result.stderr
 
 
-def _linked_paths() -> Iterator[tuple[Path, Path]]:
-    """
-    Yield a link and its external source only when the platform permits symlinks.
-    """
-    root = data.tempdir()
-    external = data.tempdir()
-    source = external / "suite.py"
-    shutil.copy(FIXTURE / "test_thread.py.txt", source)
-    link = root / "test_link.py"
-    try:
-        link.symlink_to(source)
-    except (NotImplementedError, PermissionError):
-        return
-    except OSError as error:
-        if error.errno not in {errno.ENOSYS, errno.ENOTSUP} and getattr(error, "winerror", None) != 1314:
-            raise
-        return
-    yield link, source
-
-
-def test_symlinked_test_records_its_source_scope():
-    """
-    Include the resolved file target in coverage for an explicit symlink.
-    """
-    links = _linked_paths()
-
-    for link, source in links:
-        root = link.parent
-        targeted = run_engtest(root, link.name)
-
-        assert targeted.returncode == 0, targeted.stderr
-        run = read_run(root)
-        assert run["coverage"]["status"] == "complete"
-        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-        files = json.loads(artifact.read_text())["shards"][0]["files"]
-        assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
-
-
 def test_full_run_flags_missing_external_source() -> None:
     """
     Flag missing externally linked source during full discovery.
@@ -188,44 +276,6 @@ def test_full_run_flags_missing_external_source() -> None:
         assert full.returncode == 0, full.stderr
         info = read_run(root)["coverage"]
         assert info["status"] == "partial" and "test_link.py" in info["reason"]
-
-
-def test_parallel_row_ownership():
-    """
-    Observe separate discovery and shared and distinct lines in two real workers.
-    """
-    root = data.tempdir()
-    shutil.copy(FIXTURE / "test_workers.py.txt", root / "test_workers.py")
-    shutil.copy(FIXTURE / "subject.py", root)
-
-    result = run_engtest(root, "-n", "2", "--seed", "1")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert (root / "True").read_text() != (root / "False").read_text()
-    info = read_run(root)["coverage"]
-    assert info == {"status": "complete", "workers": 2, "path": "coverage.json"}
-    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-    parent, *workers = json.loads(artifact.read_text())["shards"]
-    assert parent["files"]["subject.py"]["contexts"]["discovery"]
-    assert len(workers) == 2
-    expected = {
-        "worker-" + (root / "True").read_text(): ("test_choice[0]", 22),
-        "worker-" + (root / "False").read_text(): ("test_choice[1]", 23),
-    }
-    for worker in workers:
-        file = worker["files"]["subject.py"]
-        contexts = file["contexts"]
-        assert 3 in contexts["worker-discovery"]
-        case, branch = expected.pop(worker["id"])
-        assert {k: v for k, v in contexts.items() if k.startswith("case:")} == {
-            "case:test_workers.py::" + case: [13, 14, 15, 17, 21, branch]
-        }
-        owner = "case:test_workers.py::" + case
-        assert file["possible_branches"] == [[21, 22], [21, 23]]
-        assert file["observed_branches"][owner] == [[21, branch]]
-        assert file["observed_branches"]["worker-discovery"] == []
-        assert [21, branch] in file["observed_arcs"][owner]
-    assert not expected
 
 
 def test_worker_loss_preserves_returned_case():
@@ -293,44 +343,3 @@ def test_worker_incompatible_source():
         for w in workers
         for field in ("contexts", "observed_arcs", "observed_branches")
     )
-
-
-def test_serial_distinguishes_a_covered_line_from_a_missed_exit():
-    """
-    Keep existing line ownership and mark an untaken function exit separately.
-    """
-    root = data.tempdir()
-    shutil.copy(FIXTURE / "test_branch.py.txt", root / "test_λ[1].py")
-
-    result = run_engtest(root, "-n", "0")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-    coverage = json.loads(artifact.read_text())
-    assert coverage["schema_version"] == 2
-    file = coverage["shards"][0]["files"]["test_λ[1].py"]
-    owner = "case:test_λ[1].py::test_choice[0]"
-    # CPython 3.11 emits another line event on the multiline if header.
-    assert file["contexts"][owner] in ([6, 8, 9, 14], [5, 6, 8, 9, 14])
-    assert file["possible_branches"] == [[5, -4], [5, 8], [8, -4], [8, 9]]
-    assert file["observed_branches"][owner] == [[5, 8], [8, 9]]
-    assert [8, 9] in file["observed_arcs"][owner]
-
-
-def test_resuming_a_generator_preserves_line_attribution():
-    """
-    Attribute a resume arc without crediting the previous row's yield line.
-    """
-    root = data.tempdir()
-    shutil.copy(FIXTURE / "test_generator_resume.py.txt", root / "test_resume.py")
-
-    result = run_engtest(root, "-n", "0", "--seed", "0")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-    file = json.loads(artifact.read_text())["shards"][0]["files"]["test_resume.py"]
-    first = "case:test_resume.py::test_first"
-    second = "case:test_resume.py::test_second"
-    assert file["contexts"][first] == [2, 10]
-    assert file["contexts"][second] == [3, 14]
-    assert [2, 3] in file["observed_arcs"][second]

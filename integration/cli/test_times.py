@@ -12,6 +12,9 @@ from integration.cli_support import invoke_cli, run_engtest
 FIXTURES = Path(__file__).parent / "data" / "times"
 
 
+# --- Tests ---
+
+
 @param(10)
 @param(2, "--limit", "2")
 @param(11, "--limit", "0")
@@ -122,6 +125,27 @@ def test_times_help() -> None:
     assert not (root / ".engtest").exists()
 
 
+def test_times_escapes_ids_for_ascii_terminals() -> None:
+    """
+    Preserve identifiers when the terminal cannot display every character.
+    """
+    root = data.tempdir()
+    run = root / ".engtest/runs/run-example"
+    run.mkdir(parents=True)
+    shutil.copy(FIXTURES / "unicode.json", run / "run.json")
+
+    result = run_engtest(root, "times", env={**os.environ, "PYTHONIOENCODING": "ascii"})
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.stdout.splitlines() == [
+        "250.000 ms  100.0%  test_caf\\xe9.py::test_value",
+        "Total 250.000 ms across 1 test",
+    ]
+
+
+# --- Failures ---
+
+
 def test_times_rejects_targets() -> None:
     """
     Reject unexpected targets without creating a run.
@@ -161,24 +185,6 @@ def test_times_reads_the_latest_target_without_rerunning_it(workers: str) -> Non
     ]
     assert len(saved) == 2
     assert {path: path.read_bytes() for path in root.glob(".engtest/runs/*/run.json")} == saved
-
-
-def test_times_escapes_ids_for_ascii_terminals() -> None:
-    """
-    Preserve identifiers when the terminal cannot display every character.
-    """
-    root = data.tempdir()
-    run = root / ".engtest/runs/run-example"
-    run.mkdir(parents=True)
-    shutil.copy(FIXTURES / "unicode.json", run / "run.json")
-
-    result = run_engtest(root, "times", env={**os.environ, "PYTHONIOENCODING": "ascii"})
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert result.stdout.splitlines() == [
-        "250.000 ms  100.0%  test_caf\\xe9.py::test_value",
-        "Total 250.000 ms across 1 test",
-    ]
 
 
 @param("-1")
