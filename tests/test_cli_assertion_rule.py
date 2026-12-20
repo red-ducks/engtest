@@ -9,6 +9,27 @@ from engtest import param
 CLI_TEST = "integration/cli/test_report.py"
 
 
+# --- Tests ---
+
+
+@param("tests/test_report.py", "test_report")
+@param(CLI_TEST, "prepare_report")
+def test_cli_exit_code_rule_scope(path: str, name: str) -> None:
+    """
+    Leave other suites and setup helpers outside the CLI assertion convention.
+    """
+    source = f"def {name}(root):\n    assert run_engtest(root).returncode == 0\n"
+    from engtest.lint import check
+    from lint.rules import cli_exit_code_message
+
+    violations = check(cli_exit_code_message, source, path=path)
+
+    assert violations == []
+
+
+# --- Failures ---
+
+
 def test_bare_cli_exit_code_assertion_reports_a_message() -> None:
     """
     Help contributors include command output when an exit code is unexpected.
@@ -67,18 +88,3 @@ def test_cli_exit_code_assertion_shapes(body: str, should_report: bool) -> None:
     violations = check(cli_exit_code_message, source, path=CLI_TEST)
 
     assert bool(violations) is should_report
-
-
-@param("tests/test_report.py", "test_report")
-@param(CLI_TEST, "prepare_report")
-def test_cli_exit_code_rule_scope(path: str, name: str) -> None:
-    """
-    Leave other suites and setup helpers outside the CLI assertion convention.
-    """
-    source = f"def {name}(root):\n    assert run_engtest(root).returncode == 0\n"
-    from engtest.lint import check
-    from lint.rules import cli_exit_code_message
-
-    violations = check(cli_exit_code_message, source, path=path)
-
-    assert violations == []

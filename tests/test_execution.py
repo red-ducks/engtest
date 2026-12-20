@@ -9,7 +9,7 @@ from engtest.execution import run_tests
 from engtest.parallel import run_parallel
 from engtest.worker_plan import WorkerPlan
 
-# ---- Helpers ----
+# --- Helpers ---
 
 
 def succeeds() -> None:
@@ -26,23 +26,7 @@ def fails_an_assertion() -> None:
     assert False, "deliberate failure"
 
 
-# ---- Tests ----
-
-
-def test_failure() -> None:
-    """
-    A failed assertion produces a timed result with the original exception
-    type and message.
-    """
-    failing_test = TestCase("test_math.py::test_addition", fails_an_assertion)
-
-    (result,) = run_tests([failing_test], seed=12345).tests
-
-    assert result.id == "test_math.py::test_addition"
-    assert result.failure is not None
-    assert result.failure.name == "AssertionError"
-    assert "AssertionError: deliberate failure" in result.failure.traceback
-    assert result.duration >= 0
+# --- Tests ---
 
 
 def test_passing_function_has_no_failure() -> None:
@@ -58,30 +42,6 @@ def test_passing_function_has_no_failure() -> None:
     assert execution.discovery_errors == []
     assert result.id == "test_math.py::test_addition"
     assert result.failure is None
-
-
-def test_temporary_data_context_ends_with_the_case() -> None:
-    """
-    A saved context cannot reuse a case's temporary directory scope after it ends.
-    """
-    paths: list[pathlib.Path] = []
-    contexts: list[Context] = []
-
-    def create_directory() -> None:
-        """
-        Create Test Data in the active thread and retain its execution context.
-        """
-        paths.append(data.tempdir())
-        contexts.append(copy_context())
-
-    case = TestCase("test_project.py::test_project", create_directory)
-    (result,) = run_tests([case], seed=None).tests
-    assert result.failure is None
-    (root,) = paths
-    assert not root.exists()
-    (context,) = contexts
-    error = expect_error(TestDataError, context.run, data.tempdir)
-    assert "requires an executing Engtest Test Case" in str(error)
 
 
 def test_same_seed_replays_order_with_reversed_input() -> None:
@@ -137,21 +97,6 @@ def test_running_tests_preserves_the_input_order() -> None:
     assert tests == [subtraction, division, addition]
 
 
-def test_parallel_execution_returns_worker_discovery_errors() -> None:
-    """
-    An unavailable test file produces a worker error and preserves the initial discovery.
-    """
-    root = data.tempdir()
-    case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
-    discovery = Discovery(tests=[case])
-
-    execution = run_parallel(root, None, discovery, seed=None, plan=WorkerPlan(2))
-
-    assert discovery.errors == []
-    assert execution.tests == []
-    assert [error.path for error in execution.discovery_errors] == ["test_gone.py"]
-
-
 def test_worker_file_assignment_preserves_seed_order() -> None:
     """
     Each file stays on one worker while the results follow the Seed.
@@ -187,3 +132,61 @@ def test_serial_progress() -> None:
 
     assert output.stdout == "1 2\n2 2\n"
     assert [test.output.stdout for test in execution.tests] == ["", ""]
+
+
+# --- Failures ---
+
+
+def test_failure() -> None:
+    """
+    A failed assertion produces a timed result with the original exception
+    type and message.
+    """
+    failing_test = TestCase("test_math.py::test_addition", fails_an_assertion)
+
+    (result,) = run_tests([failing_test], seed=12345).tests
+
+    assert result.id == "test_math.py::test_addition"
+    assert result.failure is not None
+    assert result.failure.name == "AssertionError"
+    assert "AssertionError: deliberate failure" in result.failure.traceback
+    assert result.duration >= 0
+
+
+def test_temporary_data_context_ends_with_the_case() -> None:
+    """
+    A saved context cannot reuse a case's temporary directory scope after it ends.
+    """
+    paths: list[pathlib.Path] = []
+    contexts: list[Context] = []
+
+    def create_directory() -> None:
+        """
+        Create Test Data in the active thread and retain its execution context.
+        """
+        paths.append(data.tempdir())
+        contexts.append(copy_context())
+
+    case = TestCase("test_project.py::test_project", create_directory)
+    (result,) = run_tests([case], seed=None).tests
+    assert result.failure is None
+    (root,) = paths
+    assert not root.exists()
+    (context,) = contexts
+    error = expect_error(TestDataError, context.run, data.tempdir)
+    assert "requires an executing Engtest Test Case" in str(error)
+
+
+def test_parallel_execution_returns_worker_discovery_errors() -> None:
+    """
+    An unavailable test file produces a worker error and preserves the initial discovery.
+    """
+    root = data.tempdir()
+    case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
+    discovery = Discovery(tests=[case])
+
+    execution = run_parallel(root, None, discovery, seed=None, plan=WorkerPlan(2))
+
+    assert discovery.errors == []
+    assert execution.tests == []
+    assert [error.path for error in execution.discovery_errors] == ["test_gone.py"]

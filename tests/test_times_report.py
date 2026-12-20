@@ -12,6 +12,8 @@ from unittest.mock import patch
 from engtest import data
 from engtest.times_report import report_saved_times
 
+# --- Helpers ---
+
 
 def saved_run(filename: str = "run.json") -> Path:
     """
@@ -22,6 +24,25 @@ def saved_run(filename: str = "run.json") -> Path:
     saved.mkdir(parents=True)
     shutil.copy(Path(__file__).parent / "data/times" / filename, saved / "run.json")
     return root
+
+
+def terminal_times(root: Path, width: int, **environment: str) -> str:
+    """
+    Show the slowest case in a simulated interactive terminal.
+    """
+    stream = io.StringIO()
+    settings = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "COLUMNS": str(width), **environment}
+
+    with (
+        patch.dict(os.environ, settings, clear=True),
+        patch.object(stream, "isatty", return_value=True),
+        redirect_stdout(stream),
+    ):
+        report_saved_times(root, limit=1)
+    return stream.getvalue()
+
+
+# --- Tests ---
 
 
 def test_default_shows_ten_slowest_but_totals_all_cases() -> None:
@@ -76,22 +97,6 @@ def test_zero_total() -> None:
     ]
 
 
-def terminal_times(root: Path, width: int, **environment: str) -> str:
-    """
-    Show the slowest case in a simulated interactive terminal.
-    """
-    stream = io.StringIO()
-    settings = {"TERM": "xterm-256color", "FORCE_COLOR": "1", "COLUMNS": str(width), **environment}
-
-    with (
-        patch.dict(os.environ, settings, clear=True),
-        patch.object(stream, "isatty", return_value=True),
-        redirect_stdout(stream),
-    ):
-        report_saved_times(root, limit=1)
-    return stream.getvalue()
-
-
 def test_human_terminal_shows_rich_table() -> None:
     """
     Keep parameter labels literal in the styled table.
@@ -105,19 +110,6 @@ def test_human_terminal_shows_rich_table() -> None:
     assert "test_slow[red]" in output and "test_next" not in output
     assert "5.000 s" in output and "50.0%" in output
     assert "Total 10.000 s across 11 tests" in output.splitlines()[-1]
-
-
-def test_overflowing_total_is_unavailable() -> None:
-    """
-    Treat a damaged report as unavailable before printing any timings.
-    """
-    root = saved_run("overflow.json")
-    stream = io.StringIO()
-
-    with redirect_stdout(stream):
-        report_saved_times(root)
-
-    assert stream.getvalue() == "No test times available\n"
 
 
 def test_narrow_terminal_preserves_values_and_ids() -> None:
@@ -145,3 +137,19 @@ def test_explicit_plain_output_in_terminal() -> None:
         "5.000 s  50.0%  test_a.py::test_slow[red]",
         "Total 10.000 s across 11 tests",
     ]
+
+
+# --- Failures ---
+
+
+def test_overflowing_total_is_unavailable() -> None:
+    """
+    Treat a damaged report as unavailable before printing any timings.
+    """
+    root = saved_run("overflow.json")
+    stream = io.StringIO()
+
+    with redirect_stdout(stream):
+        report_saved_times(root)
+
+    assert stream.getvalue() == "No test times available\n"

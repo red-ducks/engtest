@@ -9,6 +9,8 @@ from engtest.discovery import TestCase
 from engtest.execution import TestResult
 from engtest.worker_plan import plan_workers, save_timings
 
+# --- Helpers ---
+
 
 def _cases(count: int, files: int = 4) -> list[TestCase]:
     """
@@ -19,6 +21,9 @@ def _cases(count: int, files: int = 4) -> list[TestCase]:
         path = pathlib.Path(f"test_{index % files}.py")
         cases.append(TestCase(f"{path}::test_{index}", lambda: None, path))
     return cases
+
+
+# --- Tests ---
 
 
 @param(0, 0)

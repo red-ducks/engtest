@@ -4,6 +4,8 @@ import subprocess
 from engtest import data, expect_error, param
 from engtest.git_snapshot import SnapshotError, read_git_snapshot, read_snapshot_bytes
 
+# --- Helpers ---
+
 
 def _prepare_digest(path: pathlib.Path, state: str) -> str | None:
     """
@@ -18,6 +20,16 @@ def _prepare_digest(path: pathlib.Path, state: str) -> str | None:
     if state == "missing":
         path.unlink()
     return digest
+
+
+def _git(root: pathlib.Path, *args: str) -> None:
+    """
+    Run a checked Git command inside the snapshot fixture.
+    """
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+# --- Tests ---
 
 
 def test_snapshot_distinguishes_staged_bytes_from_working_bytes() -> None:
@@ -90,20 +102,6 @@ def test_snapshot_respects_git_ignore_and_omits_generated_cache_files() -> None:
     assert snapshot["new file.txt"]["index"] is None
 
 
-def test_snapshot_requires_the_git_working_tree_root() -> None:
-    """
-    A nested run cannot assume the rest of the repository is out of scope.
-    """
-    root = data.tempdir()
-    _git(root, "init", "-q")
-    nested = root / "nested"
-    nested.mkdir()
-
-    error = expect_error(SnapshotError, read_git_snapshot, nested)
-
-    assert "Git working tree root" in str(error)
-
-
 @param("matching", b"")
 @param("no_digest", None)
 @param("changed", None)
@@ -123,8 +121,18 @@ def test_snapshot_reads_only_matching_bytes(state: str, expected: bytes | None) 
     assert contents == expected
 
 
-def _git(root: pathlib.Path, *args: str) -> None:
+# --- Failures ---
+
+
+def test_snapshot_requires_the_git_working_tree_root() -> None:
     """
-    Run a checked Git command inside the snapshot fixture.
+    A nested run cannot assume the rest of the repository is out of scope.
     """
-    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    root = data.tempdir()
+    _git(root, "init", "-q")
+    nested = root / "nested"
+    nested.mkdir()
+
+    error = expect_error(SnapshotError, read_git_snapshot, nested)
+
+    assert "Git working tree root" in str(error)

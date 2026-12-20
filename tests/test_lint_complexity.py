@@ -10,6 +10,9 @@ from engtest import param
 TALLY = Path(__file__).parent / "data" / "lint_complexity" / "tally.py.txt"
 
 
+# --- Tests ---
+
+
 def test_complexity_accepts_straight_line_and_leading_guards() -> None:
     """
     Keep a straight-line function and many simple leading guards within the limit.
@@ -43,6 +46,23 @@ def test_complexity_accepts_the_limit() -> None:
     assert violations == []
 
 
+@param("class K:\n    pass\n    \fdef outer():\n    return 1\n")
+@param("def outer():\n\f    def inner():\n\f        return 1\n")
+def test_complexity_respects_form_feed_indentation(source: str) -> None:
+    """
+    Handle definitions whose effective indentation resets at a form feed.
+    """
+    from engtest.lint import check
+    from engtest.lint.defaults import function_complexity
+
+    violations = check(function_complexity, source)
+
+    assert violations == []
+
+
+# --- Failures ---
+
+
 def test_complexity_reports_nested_work_at_its_own_definition() -> None:
     """
     Attribute the additional branch to the nested function alone.
@@ -60,20 +80,6 @@ def test_complexity_reports_nested_work_at_its_own_definition() -> None:
     assert [(item.function, item.line, item.column, item.message) for item in violations] == [
         ("tally", 3, 5, "Cognitive complexity is 16, limit is 15")
     ]
-
-
-@param("class K:\n    pass\n    \fdef outer():\n    return 1\n")
-@param("def outer():\n\f    def inner():\n\f        return 1\n")
-def test_complexity_respects_form_feed_indentation(source: str) -> None:
-    """
-    Handle definitions whose effective indentation resets at a form feed.
-    """
-    from engtest.lint import check
-    from engtest.lint.defaults import function_complexity
-
-    violations = check(function_complexity, source)
-
-    assert violations == []
 
 
 @param("if total and accounts and include_closed: total += 1", 17)

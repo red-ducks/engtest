@@ -19,6 +19,9 @@ FIRST = "test_cases.py::test_value[0]"
 SECOND = "test_cases.py::test_value[1]"
 
 
+# --- Helpers ---
+
+
 def _record(
     root: pathlib.Path,
     selected: bool,
@@ -66,6 +69,9 @@ def _damage_snapshot(root: pathlib.Path, problem: str) -> None:
     if problem == "damage":
         payload["incomplete"] = True
     path.write_text("{" if problem == "truncated" else json.dumps(payload), encoding="utf-8")
+
+
+# --- Tests ---
 
 
 @param(True)
@@ -122,6 +128,9 @@ def test_changed_recorded_data_invalidates_its_saved_case() -> None:
     assert saved is not None and saved.incomplete
     assert saved.stale == {fixture.name}
     assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}
+
+
+# --- Failures ---
 
 
 @param("version")

@@ -6,6 +6,8 @@ from engtest import param
 from engtest.coverage_artifact import Arc, CoverageShard, FileCoverage, RunCoverage
 from engtest.worker_coverage import WorkerShards
 
+# --- Helpers ---
+
 
 def _empty_module() -> FileCoverage:
     """
@@ -31,6 +33,9 @@ def _accept(file: FileCoverage) -> RunCoverage:
     return run
 
 
+# --- Tests ---
+
+
 def test_empty_module_retains_raw_arcs_without_line_or_branch_credit() -> None:
     """
     Keep both frame markers and their owner when the module has no executable lines.
@@ -39,6 +44,9 @@ def test_empty_module_retains_raw_arcs_without_line_or_branch_credit() -> None:
 
     assert run.partial_reason is None
     assert run.shards[0]["files"]["pkg/__init__.py"] == _empty_module()
+
+
+# --- Failures ---
 
 
 @param((0, 1))

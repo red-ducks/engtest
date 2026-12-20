@@ -6,6 +6,22 @@ from engtest.capture import Output
 from engtest.discovery import TestCase
 from engtest.execution import run_test
 
+# --- Helpers ---
+
+
+def _record(views: list[Output], contexts: list[Context], fail: bool) -> None:
+    """
+    Keep references beyond the lifetime of the inner Test Case.
+    """
+    views.append(capture())
+    contexts.append(copy_context())
+    print("inner")
+    if fail:
+        raise ValueError("failure")
+
+
+# --- Tests ---
+
 
 def test_read_python_output() -> None:
     """
@@ -44,6 +60,9 @@ def test_independent_views() -> None:
     assert second.stderr == "two\n"
 
 
+# --- Failures ---
+
+
 def test_requires_running_case() -> None:
     """
     Reject calls outside a running Test Case.
@@ -51,17 +70,6 @@ def test_requires_running_case() -> None:
     error = expect_error(RuntimeError, Context().run, capture)
 
     assert "capture() requires an executing Engtest Test Case" in str(error)
-
-
-def _record(views: list[Output], contexts: list[Context], fail: bool) -> None:
-    """
-    Keep references beyond the lifetime of the inner Test Case.
-    """
-    views.append(capture())
-    contexts.append(copy_context())
-    print("inner")
-    if fail:
-        raise ValueError("failure")
 
 
 @param(False)

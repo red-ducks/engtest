@@ -12,6 +12,9 @@ from engtest.discovery import discover
 FIXTURES = pathlib.Path(__file__).parent / "data" / "named-suites"
 
 
+# --- Tests ---
+
+
 def test_default_suites_resolve_to_unique_directories() -> None:
     """
     Combine the directories from each default suite, retaining their project paths.
@@ -26,6 +29,31 @@ def test_default_suites_resolve_to_unique_directories() -> None:
 
     assert config.default_suites == ("unit", "integration")
     assert directories == (root / "tests", root / "tests" / "fast", root / "integration")
+
+
+def test_suite_discovery_skips_links_and_deduplicates_overlaps() -> None:
+    """
+    Collect a nested file once and exclude linked files and directories.
+    """
+    root = data.tempdir()
+    tests = root / "tests"
+    fast = tests / "fast"
+    fast.mkdir(parents=True)
+    outside = root / "outside"
+    outside.mkdir()
+    external = outside / "test_external.py"
+    shutil.copyfile(FIXTURES / "test_pass.py.txt", external)
+    shutil.copyfile(FIXTURES / "test_pass.py.txt", fast / "test_fast.py")
+    (tests / "linked_directory").symlink_to(outside, target_is_directory=True)
+    (tests / "test_linked_file.py").symlink_to(external)
+
+    discovery = discover(root, directories=(fast, tests), suite_scoped=True)
+
+    assert discovery.errors == []
+    assert [case.id for case in discovery.tests] == ["tests/fast/test_fast.py::test_pass"]
+
+
+# --- Failures ---
 
 
 @param('suites = "unit"', "tool.engtest.suites")
@@ -53,28 +81,6 @@ def test_invalid_named_suite_configuration(settings: str, message: str) -> None:
     error = expect_error((TypeError if settings.startswith("suites =") else ValueError), load_configuration, file)
 
     assert message in str(error)
-
-
-def test_suite_discovery_skips_links_and_deduplicates_overlaps() -> None:
-    """
-    Collect a nested file once and exclude linked files and directories.
-    """
-    root = data.tempdir()
-    tests = root / "tests"
-    fast = tests / "fast"
-    fast.mkdir(parents=True)
-    outside = root / "outside"
-    outside.mkdir()
-    external = outside / "test_external.py"
-    shutil.copyfile(FIXTURES / "test_pass.py.txt", external)
-    shutil.copyfile(FIXTURES / "test_pass.py.txt", fast / "test_fast.py")
-    (tests / "linked_directory").symlink_to(outside, target_is_directory=True)
-    (tests / "test_linked_file.py").symlink_to(external)
-
-    discovery = discover(root, directories=(fast, tests), suite_scoped=True)
-
-    assert discovery.errors == []
-    assert [case.id for case in discovery.tests] == ["tests/fast/test_fast.py::test_pass"]
 
 
 def test_suite_discovery_rejects_a_replaced_directory() -> None:

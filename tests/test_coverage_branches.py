@@ -20,6 +20,9 @@ SOURCE = b"""def choose(value):
 """
 
 
+# --- Helpers ---
+
+
 def _file(source: bytes, raw: dict[str, list[Arc]]) -> FileCoverage:
     """
     Prepare one export with the source digest and its physical transitions.
@@ -31,6 +34,9 @@ def _file(source: bytes, raw: dict[str, list[Arc]]) -> FileCoverage:
         possible_branches=None,
         observed_branches={},
     )
+
+
+# --- Tests ---
 
 
 def test_repeated_exports_keep_branch_exits_separate() -> None:

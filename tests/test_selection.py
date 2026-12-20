@@ -40,6 +40,9 @@ ALL = (ROW, SKIPPED, OTHER)
 SNAPSHOT = ".engtest/coverage-snapshot.json"
 
 
+# --- Helpers ---
+
+
 def project() -> Path:
     """
     Prepare two rows, only one of which observes the subject and helper.
@@ -115,22 +118,6 @@ def _unusable_snapshot(root: Path, state: str) -> Snapshot | None:
     return saved
 
 
-def test_a_new_case_in_an_edited_test_file_keeps_selection_local() -> None:
-    """
-    An ordinary declaration runs with its file's cases and skips other files.
-    """
-    root = project()
-    baseline = full_run(root)
-    new = "test_other.py::test_new"
-    with (root / "test_other.py").open("ab") as stream:
-        stream.write(b"\n\n" + (DATA / "test_new.py.txt").read_bytes())
-
-    selected = select(root, files(root), baseline, "same", cases(root, *ALL, new))
-
-    assert selected.mode == "selected"
-    assert set(selected.included) == {OTHER, new}
-
-
 def evidence(root: Path, ids: tuple[str, ...], *, helper: bool = True) -> RunCoverage:
     """
     Supply per-case dependencies for a full run or a rerun of the affected row.
@@ -197,6 +184,79 @@ def full_run(root: Path, environment: str = "same") -> Baseline:
     return baseline
 
 
+def affected(root: Path) -> Selection:
+    """
+    Check the original baseline and then the latest coverage inputs.
+    """
+    current = files(root)
+    discovered = cases(root, *ALL)
+    selected = select(root, current, load_baseline(root), "same", discovered)
+    previous = load_snapshot(root, verify_source=False)
+    return refresh_selection(root, current, "same", discovered, selected, previous)
+
+
+def rerun_row(root: Path, *, helper: bool = True) -> None:
+    """
+    Replace one row's evidence without updating the full-run baseline.
+    """
+    previous = load_snapshot(root, verify_source=False)
+    assert previous is not None and previous.inputs is not None
+    results = [TestResult(ROW, 1, None)]
+    coverage = evidence(root, (ROW,), helper=helper)
+    inputs = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage, previous=previous.inputs)
+    assert inputs is not None
+    run = RunResult(root, None, None, 0, results, [], CapturedOutput(), selection=Selection("selected", "edit"))
+    update_snapshot(run, coverage, set(ALL), previous, inputs)
+
+
+def measured_run(root: Path, sequence: int, *ids: str, target: str | None = None) -> Path:
+    """
+    Publish a run with deterministic ordering even on coarse filesystems.
+    """
+    runs = root / ".engtest/runs"
+    before = set(runs.glob("*/run.json"))
+    selection = Selection("full", "refresh")
+    if target:
+        selection = Selection("target", "explicit Target")
+    if not ids:
+        selection = Selection("selected", "unchanged", skipped=len(ALL))
+    results = [TestResult(name, sequence, None) for name in ids]
+    run = RunResult(root, target, None, 0, results, [], CapturedOutput(), selection=selection)
+    write_diagnostics(run, RunCoverage([str(root)], 0))
+    (manifest,) = set(runs.glob("*/run.json")) - before
+    os.utime(manifest, (sequence, sequence))
+    return manifest.relative_to(root)
+
+
+def timings(root: Path) -> str:
+    """
+    Read the saved timing report.
+    """
+    stream = io.StringIO()
+    with redirect_stdout(stream):
+        report_saved_times(root)
+    return stream.getvalue()
+
+
+# --- Tests ---
+
+
+def test_a_new_case_in_an_edited_test_file_keeps_selection_local() -> None:
+    """
+    An ordinary declaration runs with its file's cases and skips other files.
+    """
+    root = project()
+    baseline = full_run(root)
+    new = "test_other.py::test_new"
+    with (root / "test_other.py").open("ab") as stream:
+        stream.write(b"\n\n" + (DATA / "test_new.py.txt").read_bytes())
+
+    selected = select(root, files(root), baseline, "same", cases(root, *ALL, new))
+
+    assert selected.mode == "selected"
+    assert set(selected.included) == {OTHER, new}
+
+
 @param("changed_constant.py.txt", "subject.py")
 @param("pyproject.toml.txt", "pyproject.toml")
 def test_discovery_or_configuration_changes_widen_selection(fixture: str, path: str) -> None:
@@ -228,38 +288,6 @@ def test_new_discovery_side_effects_widen_selection() -> None:
     assert "test_discovery_effect.py" in selected.reason
 
 
-@param("missing")
-@param("malformed")
-def test_unusable_baseline_rejects_selection(problem: str) -> None:
-    """
-    Missing and malformed baselines both explain why selection is unavailable.
-    """
-    root = project()
-    _prepare_baseline(root, problem)
-
-    error = expect_error(ValueError, load_baseline, root)
-
-    assert "baseline" in str(error)
-
-
-def test_incomplete_full_run_discards_baseline() -> None:
-    """
-    Lost coverage prevents reusing even an earlier successful full run.
-    """
-    root = project()
-    full_run(root)
-    coverage = evidence(root, ALL)
-    coverage.partial_reason = "trace lost"
-    results = [TestResult(name, 0, None) for name in ALL]
-    baseline = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage)
-
-    save_baseline(root, baseline)
-
-    error = expect_error(ValueError, load_baseline, root)
-    assert baseline is None
-    assert "no full-run baseline" in str(error)
-
-
 def test_worker_change_invalidates_the_baseline() -> None:
     """
     Switching from serial to parallel execution forces a full run.
@@ -288,31 +316,6 @@ def test_environment_variable_changes_control_baseline_reuse(variable: str, expe
 
     assert selected.mode == expected
     assert selected.skipped == (len(ALL) if expected == "selected" else 0)
-
-
-def affected(root: Path) -> Selection:
-    """
-    Check the original baseline and then the latest coverage inputs.
-    """
-    current = files(root)
-    discovered = cases(root, *ALL)
-    selected = select(root, current, load_baseline(root), "same", discovered)
-    previous = load_snapshot(root, verify_source=False)
-    return refresh_selection(root, current, "same", discovered, selected, previous)
-
-
-def rerun_row(root: Path, *, helper: bool = True) -> None:
-    """
-    Replace one row's evidence without updating the full-run baseline.
-    """
-    previous = load_snapshot(root, verify_source=False)
-    assert previous is not None and previous.inputs is not None
-    results = [TestResult(ROW, 1, None)]
-    coverage = evidence(root, (ROW,), helper=helper)
-    inputs = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage, previous=previous.inputs)
-    assert inputs is not None
-    run = RunResult(root, None, None, 0, results, [], CapturedOutput(), selection=Selection("selected", "edit"))
-    update_snapshot(run, coverage, set(ALL), previous, inputs)
 
 
 @param(True)
@@ -390,35 +393,6 @@ def test_skipped_run_preserves_snapshot_bytes() -> None:
     update_snapshot(run, evidence(root, ()), set(ALL), load_snapshot(root, verify_source=False))
 
     assert path.read_bytes() == refreshed
-
-
-def measured_run(root: Path, sequence: int, *ids: str, target: str | None = None) -> Path:
-    """
-    Publish a run with deterministic ordering even on coarse filesystems.
-    """
-    runs = root / ".engtest/runs"
-    before = set(runs.glob("*/run.json"))
-    selection = Selection("full", "refresh")
-    if target:
-        selection = Selection("target", "explicit Target")
-    if not ids:
-        selection = Selection("selected", "unchanged", skipped=len(ALL))
-    results = [TestResult(name, sequence, None) for name in ids]
-    run = RunResult(root, target, None, 0, results, [], CapturedOutput(), selection=selection)
-    write_diagnostics(run, RunCoverage([str(root)], 0))
-    (manifest,) = set(runs.glob("*/run.json")) - before
-    os.utime(manifest, (sequence, sequence))
-    return manifest.relative_to(root)
-
-
-def timings(root: Path) -> str:
-    """
-    Read the saved timing report.
-    """
-    stream = io.StringIO()
-    with redirect_stdout(stream):
-        report_saved_times(root)
-    return stream.getvalue()
 
 
 def test_times_reuses_full_report_after_an_unchanged_run() -> None:
@@ -565,3 +539,38 @@ def test_optional_testdata_evidence_is_validated() -> None:
     assert valid_baseline(legacy)
     assert valid_baseline({**legacy, "testdata": None})
     assert not valid_baseline({**legacy, "testdata": []})
+
+
+# --- Failures ---
+
+
+@param("missing")
+@param("malformed")
+def test_unusable_baseline_rejects_selection(problem: str) -> None:
+    """
+    Missing and malformed baselines both explain why selection is unavailable.
+    """
+    root = project()
+    _prepare_baseline(root, problem)
+
+    error = expect_error(ValueError, load_baseline, root)
+
+    assert "baseline" in str(error)
+
+
+def test_incomplete_full_run_discards_baseline() -> None:
+    """
+    Lost coverage prevents reusing even an earlier successful full run.
+    """
+    root = project()
+    full_run(root)
+    coverage = evidence(root, ALL)
+    coverage.partial_reason = "trace lost"
+    results = [TestResult(name, 0, None) for name in ALL]
+    baseline = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage)
+
+    save_baseline(root, baseline)
+
+    error = expect_error(ValueError, load_baseline, root)
+    assert baseline is None
+    assert "no full-run baseline" in str(error)

@@ -9,6 +9,9 @@ from engtest import param
 DEFINITIONS = Path(__file__).parent / "data" / "lint_docstrings" / "definitions.py.txt"
 
 
+# --- Failures ---
+
+
 def test_docstrings_cover_every_definition() -> None:
     """
     Require docs on private, async, nested, test, and stub definitions.
