@@ -2,6 +2,8 @@
 Define fixture rules separately so discovery can skip importing the lint API.
 """
 
+from unittest.mock import ANY
+
 from engtest.lint import Function, rule
 
 
@@ -34,3 +36,12 @@ def inspect_source(function: Function) -> None:
     assert second.blank_lines_before == 1
     assert second.source == "    # Verify the values.\r\n    assert first < second"
     assert second.contains_assertion
+
+
+def invalid_annotation(subject: object) -> None:
+    """
+    Supply a rule whose annotation compares equal to any supported type.
+    """
+
+
+invalid_annotation.__annotations__["subject"] = ANY

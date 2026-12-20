@@ -5,12 +5,12 @@ Test the structure and formatting of Python source with ordinary assertions.
 import inspect
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Protocol, cast, get_type_hints, overload
+from typing import Protocol, TypeGuard, cast, get_type_hints, overload
 
 from libcst.metadata import CodePosition
 
 from engtest.failures import AssertionDetails, describe_assertion
-from engtest.lint._source import Block, Function, IfHeader, SourceObject, source_objects
+from engtest.lint._source import Block, Function, IfHeader, SourceObject, _Module, source_objects
 
 __all__ = ["Block", "Function", "IfHeader", "Violation", "check", "rule"]
 
@@ -35,7 +35,17 @@ class _IfHeaderRule(Protocol):
         ...
 
 
-LintRule = Rule | _IfHeaderRule
+class _ModuleRule(Protocol):
+    __name__: str
+
+    def __call__(self, module: _Module, /) -> None:
+        """
+        Check the structure of one module.
+        """
+        ...
+
+
+LintRule = Rule | _IfHeaderRule | _ModuleRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +73,13 @@ def rule(function: _IfHeaderRule) -> _IfHeaderRule:
     """
 
 
+@overload
+def rule(function: _ModuleRule) -> _ModuleRule:
+    """
+    Declare an internal rule for a whole module.
+    """
+
+
 def rule(function: LintRule) -> LintRule:
     """
     Declare a synchronous lint rule with one source-object parameter.
@@ -79,7 +96,7 @@ def rule(function: LintRule) -> LintRule:
     if not valid_signature:
         raise TypeError("a lint rule must be a synchronous function with one positional parameter")
     annotation = get_type_hints(function).get(parameters[0].name)
-    if annotation is not Function and annotation is not IfHeader:
+    if not _supported_source(annotation):
         raise TypeError("the lint rule parameter must be annotated with Function or IfHeader")
     vars(function)["__engtest_lint_source__"] = annotation
     return function
@@ -149,6 +166,13 @@ def _rule_source(value: object) -> type[SourceObject] | None:
     Identify the source object accepted by a decorated rule.
     """
     source_type = getattr(value, "__engtest_lint_source__", None)
-    if source_type is Function or source_type is IfHeader:
+    if _supported_source(source_type):
         return source_type
     return None
+
+
+def _supported_source(value: object) -> TypeGuard[type[SourceObject]]:
+    """
+    Match only the source classes provided by the lint engine.
+    """
+    return value is Function or value is IfHeader or value is _Module

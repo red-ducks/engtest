@@ -203,3 +203,16 @@ def test_single_line_if_header() -> None:
     violations = check(single_line_if_header, source)
 
     assert [item.line for item in violations] == [2, 5]
+
+
+def test_rule_requires_a_supported_source_type() -> None:
+    """
+    Reject an annotation that compares equal to every source type.
+    """
+    from engtest import expect_error
+    from engtest.lint import rule
+    from tests.lint_fixtures import invalid_annotation
+
+    error = expect_error(TypeError, rule, invalid_annotation)
+
+    assert "must be annotated" in str(error)

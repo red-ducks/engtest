@@ -21,13 +21,14 @@ def lint_config(options: str) -> Path:
 # --- Tests ---
 
 
-@param("", True, True)
-@param('ignore = ["no_if_in_tests"]', False, True)
-@param('ignore = ["no_try_or_else_in_tests"]', True, False)
-@param("defaults = false", False, False)
-def test_independent_control_flow_rules(options: str, check_if: bool, check_try: bool) -> None:
+@param("", True, True, True)
+@param('ignore = ["test_file_sections"]', True, True, False)
+@param('ignore = ["no_if_in_tests"]', False, True, True)
+@param('ignore = ["no_try_or_else_in_tests"]', True, False, True)
+@param("defaults = false", False, False, False)
+def test_independent_test_rules(options: str, check_if: bool, check_try: bool, sections: bool) -> None:
     """
-    Enable both rules by default and allow each to be disabled independently.
+    Enable all test rules by default and allow each to be disabled independently.
     """
     config = lint_config(options)
     from engtest.lint._settings import load_settings
@@ -36,6 +37,7 @@ def test_independent_control_flow_rules(options: str, check_if: bool, check_try:
 
     assert ("no_if_in_tests" in enabled) == check_if
     assert ("no_try_or_else_in_tests" in enabled) == check_try
+    assert ("test_file_sections" in enabled) == sections
 
 
 def test_configured_rules() -> None:

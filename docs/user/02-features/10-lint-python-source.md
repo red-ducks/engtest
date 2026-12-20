@@ -26,11 +26,21 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | `function_complexity` | Cognitive complexity at most 15 |
 | `function_docstring` | A nonblank docstring for every function, including methods and nested functions |
 | `single_line_if_header` | Each `if` or `elif` header fits on one line |
+| `test_file_sections` | Group module-level functions in `test_*.py` files as described below |
 | `arrange_act_assert` | Separate test phases with a blank line. A single block contains only assertions. |
 | `no_if_in_tests` | Keep `if` statements out of tests. Conditional expressions and comprehension filters are allowed. |
 | `no_try_or_else_in_tests` | Keep `try` and explicit `else` clauses out of tests |
 
 The last three checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
+
+Use these standalone headings in order, skipping empty groups.
+
+1. `# --- Helpers ---` for functions without a `test_` prefix.
+2. `# --- Tests ---` for ordinary tests.
+3. `# --- Failures ---` for tests calling `expect_error` or `engtest.expect_error`.
+   You can also put other failure checks here, such as assertions on exit codes.
+
+Place headings before decorators. Omit all headings for ordinary tests alone.
 
 To keep only your own rules, add this to `pyproject.toml`.
 
