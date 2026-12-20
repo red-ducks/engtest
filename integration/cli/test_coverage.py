@@ -2,10 +2,8 @@
 Inspect line attribution from the installed engtest command.
 """
 
-import errno
 import json
 import shutil
-from collections.abc import Iterator
 from pathlib import Path
 
 from engtest import data
@@ -137,57 +135,48 @@ def test_displaced_collector_keeps_failed_result():
     assert run["coverage"]["reason"] in result.stderr
 
 
-def _linked_paths() -> Iterator[tuple[Path, Path]]:
+def _linked_paths() -> tuple[Path, Path]:
     """
-    Yield a link and its external source only when the platform permits symlinks.
+    Create a symlink to a test file outside the project.
     """
     root = data.tempdir()
     external = data.tempdir()
     source = external / "suite.py"
     shutil.copy(FIXTURE / "test_thread.py.txt", source)
     link = root / "test_link.py"
-    try:
-        link.symlink_to(source)
-    except (NotImplementedError, PermissionError):
-        return
-    except OSError as error:
-        if error.errno not in {errno.ENOSYS, errno.ENOTSUP} and getattr(error, "winerror", None) != 1314:
-            raise
-        return
-    yield link, source
+    link.symlink_to(source)
+    return link, source
 
 
 def test_symlinked_test_records_its_source_scope():
     """
     Include the resolved file target in coverage for an explicit symlink.
     """
-    links = _linked_paths()
+    link, source = _linked_paths()
+    root = link.parent
 
-    for link, source in links:
-        root = link.parent
-        targeted = run_engtest(root, link.name)
+    targeted = run_engtest(root, link.name)
 
-        assert targeted.returncode == 0, targeted.stderr
-        run = read_run(root)
-        assert run["coverage"]["status"] == "complete"
-        artifact = next(root.glob(".engtest/runs/*/coverage.json"))
-        files = json.loads(artifact.read_text())["shards"][0]["files"]
-        assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
+    assert targeted.returncode == 0, targeted.stderr
+    run = read_run(root)
+    assert run["coverage"]["status"] == "complete"
+    artifact = next(root.glob(".engtest/runs/*/coverage.json"))
+    files = json.loads(artifact.read_text())["shards"][0]["files"]
+    assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
 
 
 def test_full_run_flags_missing_external_source() -> None:
     """
     Flag missing externally linked source during full discovery.
     """
-    links = _linked_paths()
+    link, _ = _linked_paths()
+    root = link.parent
 
-    for link, _ in links:
-        root = link.parent
-        full = run_engtest(root)
+    full = run_engtest(root)
 
-        assert full.returncode == 0, full.stderr
-        info = read_run(root)["coverage"]
-        assert info["status"] == "partial" and "test_link.py" in info["reason"]
+    assert full.returncode == 0, full.stderr
+    info = read_run(root)["coverage"]
+    assert info["status"] == "partial" and "test_link.py" in info["reason"]
 
 
 def test_parallel_row_ownership():
