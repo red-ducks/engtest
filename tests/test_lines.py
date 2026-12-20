@@ -18,6 +18,14 @@ FIXTURES = Path(__file__).parent / "data/lines"
 # --- Helpers ---
 
 
+def create_empty_files(directory: Path, letters: str) -> None:
+    """
+    Create tied Markdown files in the given order.
+    """
+    for letter in letters:
+        (directory / f"{letter}.md").touch()
+
+
 def report(root: Path, path: Path | None = None) -> tuple[int, list[str], str]:
     """
     Capture printable rows independently of column padding.
@@ -90,8 +98,7 @@ def test_drill_down() -> None:
     root = data.tempdir()
     src = root / "src"
     src.mkdir()
-    for letter in "kjihgfedcba":
-        (src / f"{letter}.md").touch()
+    create_empty_files(src, "kjihgfedcba")
     shutil.copy(FIXTURES / "syntax.txt", src / "bad.py")
     shutil.copy(FIXTURES / "invalid.txt", src / "return.py")
     shutil.copy(FIXTURES / "invalid-utf8.txt", src / "binary.md")
@@ -111,8 +118,7 @@ def test_overview_limit() -> None:
     Limit the overview while retaining all files in totals and escaping control characters.
     """
     root = data.tempdir()
-    for letter in "abcdefghijk":
-        (root / f"{letter}.md").touch()
+    create_empty_files(root, "abcdefghijk")
     shutil.copy(FIXTURES / "guide.txt", root / "large\nfile.md")
 
     _, rows, _ = report(root)

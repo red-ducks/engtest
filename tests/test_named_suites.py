@@ -89,8 +89,9 @@ def test_suite_discovery_rejects_a_replaced_directory() -> None:
     """
     root = data.tempdir()
     first, later, outside = (root / name for name in ("first", "later", "outside"))
-    for directory in (first, later, outside):
-        directory.mkdir()
+    first.mkdir()
+    later.mkdir()
+    outside.mkdir()
     shutil.copyfile(FIXTURES / "test_replace_directory.py.txt", first / "test_replace_directory.py")
     shutil.copyfile(FIXTURES / "test_pass.py.txt", outside / "test_external.py")
 

@@ -30,8 +30,9 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | `arrange_act_assert` | Separate test phases with a blank line. A single block contains only assertions. |
 | `no_if_in_tests` | Keep `if` statements out of tests. Conditional expressions and comprehension filters are allowed. |
 | `no_try_or_else_in_tests` | Keep `try` and explicit `else` clauses out of tests |
+| `no_loops_in_tests` | Keep `for`, `async for` and `while` out of tests. Comprehensions and generator expressions are allowed. |
 
-The last three checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
+The last four checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
 
 Use these standalone headings in order, skipping empty groups.
 

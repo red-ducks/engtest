@@ -21,23 +21,23 @@ def lint_config(options: str) -> Path:
 # --- Tests ---
 
 
-@param("", True, True, True)
-@param('ignore = ["test_file_sections"]', True, True, False)
-@param('ignore = ["no_if_in_tests"]', False, True, True)
-@param('ignore = ["no_try_or_else_in_tests"]', True, False, True)
-@param("defaults = false", False, False, False)
-def test_independent_test_rules(options: str, check_if: bool, check_try: bool, sections: bool) -> None:
+@param("", set())
+@param('ignore = ["test_file_sections"]', {"test_file_sections"})
+@param('ignore = ["no_if_in_tests"]', {"no_if_in_tests"})
+@param('ignore = ["no_try_or_else_in_tests"]', {"no_try_or_else_in_tests"})
+@param('ignore = ["no_loops_in_tests"]', {"no_loops_in_tests"})
+@param("defaults = false", {"test_file_sections", "no_if_in_tests", "no_try_or_else_in_tests", "no_loops_in_tests"})
+def test_independent_test_rules(options: str, disabled: set[str]) -> None:
     """
     Enable all test rules by default and allow each to be disabled independently.
     """
     config = lint_config(options)
+    test_rules = {"test_file_sections", "no_if_in_tests", "no_try_or_else_in_tests", "no_loops_in_tests"}
     from engtest.lint._settings import load_settings
 
     enabled = {rule.__name__ for rule in load_settings(config).rules([])}
 
-    assert ("no_if_in_tests" in enabled) == check_if
-    assert ("no_try_or_else_in_tests" in enabled) == check_try
-    assert ("test_file_sections" in enabled) == sections
+    assert test_rules - enabled == disabled
 
 
 def test_configured_rules() -> None:

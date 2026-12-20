@@ -131,10 +131,8 @@ def test_only_the_failed_rows_data_paths_appear_in_its_trace(workers: str) -> No
     assert result.stderr == ""
     assert "data_files" not in result.stdout
     assert "3 failed" in result.stdout
-    traces = {}
-    for path in root.glob(".engtest/runs/*/f*.json"):
-        trace = json.loads(path.read_text(encoding="utf-8"))
-        traces[trace["id"]] = trace["data_files"]
+    failures = (json.loads(path.read_text(encoding="utf-8")) for path in root.glob(".engtest/runs/*/f*.json"))
+    traces = {trace["id"]: trace["data_files"] for trace in failures}
     assert traces == {
         "tests/parser/test_parser.py::test_parse[bad.txt]": [
             str((root / "tests/parser/testdata/inputs/bad.txt").resolve()),

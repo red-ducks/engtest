@@ -104,8 +104,8 @@ def test_worker_file_assignment_preserves_seed_order() -> None:
     root = data.tempdir()
     source = pathlib.Path(__file__).parent / "data" / "worker-plan" / "siblings.py.txt"
     paths = [root / "test_a.py", root / "test_b.py"]
-    for path in paths:
-        shutil.copyfile(source, path)
+    shutil.copyfile(source, paths[0])
+    shutil.copyfile(source, paths[1])
     cases = [TestCase(f"{p.name}::{name}", succeeds, p) for p in paths for name in ("test_one", "test_two")]
     plan = WorkerPlan(2, {paths[0]: 0, paths[1]: 1})
     serial = run_tests(cases, seed=42)

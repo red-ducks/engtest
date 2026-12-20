@@ -167,8 +167,9 @@ def test_lint_rejects_split_if_headers() -> None:
     fixture = test_dir / "data/if-headers/subject.py.txt"
     repo = test_dir.parents[1]
     shutil.copyfile(repo / "pyproject.toml", root / "pyproject.toml")
-    for name in ("src", "tests", "integration/cli/data"):
-        (root / name).mkdir(parents=True)
+    (root / "src").mkdir()
+    (root / "tests").mkdir()
+    (root / "integration/cli/data").mkdir(parents=True)
     shutil.copytree(repo / "lint", root / "lint", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copyfile(fixture, root / "src/subject.py")
     shutil.copyfile(fixture, root / "integration/cli/data/excluded.py")

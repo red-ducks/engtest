@@ -65,3 +65,23 @@ def test_reports_if_statements_only_in_test_bodies(path: str, expected: list[str
     assert [(item.function, item.message) for item in violations] == [
         (name, "Split the cases into separate tests or move conditional setup into a helper") for name in expected
     ]
+
+
+@param(
+    "tests/test_examples.py",
+    ["test_nested_else", "test_loop_else", "test_nested_while", "test_async_for", "test_optional_link"],
+)
+@param("tests/helpers.py", [])
+def test_reports_loops_only_in_test_bodies(path: str, expected: list[str]) -> None:
+    """
+    Reject loop statements while allowing comprehensions, generators and helper loops.
+    """
+    source = DEFINITIONS.read_text(encoding="utf-8")
+    from engtest.lint import check
+    from engtest.lint.defaults import no_loops_in_tests
+
+    violations = check(no_loops_in_tests, source, path=path)
+
+    assert [(item.function, item.message) for item in violations] == [
+        (name, "Use parameter rows, compare collections or move repeated setup into a helper") for name in expected
+    ]
