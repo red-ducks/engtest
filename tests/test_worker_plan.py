@@ -66,7 +66,9 @@ def test_cold_all(count: int, files: int, cpus: int, expected: int) -> None:
     assert plan.count == expected
 
 
-def test_measured_selection() -> None:
+@param(False, 2)
+@param(True, 1)
+def test_measured_selection(full: bool, expected: int) -> None:
     """
     Refresh measured cases and retain skipped timings across partial and empty runs.
     """
@@ -75,12 +77,12 @@ def test_measured_selection() -> None:
     save_timings(root, [TestResult(case.id, 0.001, None) for case in cases])
     save_timings(root, [TestResult(case.id, 6, None) for case in cases[:2]])
     save_timings(root, [])
+    selected = cases[2:] if full else cases[:2]
+    requested = "auto" if full else None
 
-    slow = plan_workers(root, None, cases[:2], full=False, cpus=8)
-    fast = plan_workers(root, "auto", cases[2:], full=True, cpus=8)
+    plan = plan_workers(root, requested, selected, full=full, cpus=8)
 
-    assert slow.count == 2
-    assert fast.count == 1
+    assert plan.count == expected
 
 
 @param('{"test_0.py::test_0": ' + "9" * 400 + "}")

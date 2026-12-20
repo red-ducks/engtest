@@ -33,8 +33,8 @@ def test_default_shows_ten_slowest_but_totals_all_cases() -> None:
 
     with redirect_stdout(stream):
         report_saved_times(root)
-    lines = stream.getvalue().splitlines()
 
+    lines = stream.getvalue().splitlines()
     assert len(lines) == 11
     assert lines[0] == "5.000 s  50.0%  test_a.py::test_slow[red]"
     assert lines[-2] == "500.000 ms  5.0%  test_a.py::test_rows[7]"
@@ -48,13 +48,13 @@ def test_limit_changes_only_the_number_of_rows() -> None:
     root = saved_run()
     first = io.StringIO()
     all_cases = io.StringIO()
-
     with redirect_stdout(first):
         report_saved_times(root, limit=1)
+
     with redirect_stdout(all_cases):
         report_saved_times(root, limit=0)
-    lines = all_cases.getvalue().splitlines()
 
+    lines = all_cases.getvalue().splitlines()
     assert len(lines) == 12
     assert lines[-2] == "100.000 ms  1.0%  test_a.py::test_last"
     assert first.getvalue().splitlines() == [lines[0], lines[-1]]

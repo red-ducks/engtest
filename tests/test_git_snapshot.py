@@ -1,7 +1,7 @@
 import pathlib
 import subprocess
 
-from engtest import data, expect_error
+from engtest import data, expect_error, param
 from engtest.git_snapshot import SnapshotError, read_git_snapshot, read_snapshot_bytes
 
 
@@ -15,7 +15,6 @@ def test_snapshot_distinguishes_staged_bytes_from_working_bytes() -> None:
     path.write_bytes(b"abc")
     _git(root, "add", "tracked.txt")
     original = read_git_snapshot(root)["tracked.txt"]
-
     path.write_bytes(b"working edit")
     assert read_git_snapshot(root)["tracked.txt"]["index"] == original["index"]
     assert read_git_snapshot(root)["tracked.txt"]["digest"] != original["digest"]
@@ -23,6 +22,7 @@ def test_snapshot_distinguishes_staged_bytes_from_working_bytes() -> None:
     path.write_bytes(b"abc")
 
     current = read_git_snapshot(root)["tracked.txt"]
+
     assert current["index"] != original["index"]
     assert current["digest"] == original["digest"]
     assert current["digest"] == ("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
@@ -38,11 +38,11 @@ def test_snapshot_identifies_both_paths_of_a_rename_and_a_deletion() -> None:
     (root / "deleted.txt").write_text("deleted", encoding="utf-8")
     _git(root, "add", ".")
     before = read_git_snapshot(root)
-
     _git(root, "mv", "original.txt", "renamed.txt")
     (root / "deleted.txt").unlink()
     snapshot = read_git_snapshot(root)
     _git(root, "add", "-u")
+
     staged_snapshot = read_git_snapshot(root)
 
     assert set(snapshot) == {"renamed.txt", "deleted.txt"}
@@ -89,7 +89,11 @@ def test_snapshot_requires_the_git_working_tree_root() -> None:
     assert "Git working tree root" in str(error)
 
 
-def test_snapshot_reads_only_matching_bytes() -> None:
+@param("matching", b"")
+@param("no_digest", None)
+@param("changed", None)
+@param("missing", None)
+def test_snapshot_reads_only_matching_bytes(state: str, expected: bytes | None) -> None:
     """
     Match an empty file and reject changes, deletion, and a missing digest.
     """
@@ -99,18 +103,16 @@ def test_snapshot_reads_only_matching_bytes() -> None:
     path.touch()
     digest = read_git_snapshot(root)["empty.py"]["digest"]
     assert digest is not None
+    if state == "no_digest":
+        digest = None
+    if state == "changed":
+        path.write_bytes(b"# changed")
+    if state == "missing":
+        path.unlink()
 
-    matching = read_snapshot_bytes(path, digest)
-    no_digest = read_snapshot_bytes(path, None)
-    path.write_bytes(b"# changed")
-    changed = read_snapshot_bytes(path, digest)
-    path.unlink()
-    missing = read_snapshot_bytes(path, digest)
+    contents = read_snapshot_bytes(path, digest)
 
-    assert matching == b""
-    assert no_digest is None
-    assert changed is None
-    assert missing is None
+    assert contents == expected
 
 
 def _git(root: pathlib.Path, *args: str) -> None:

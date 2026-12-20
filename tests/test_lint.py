@@ -129,7 +129,9 @@ def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) ->
     assert len(violations) == (0 if failed_assertion is None else 1)
 
 
-def test_arrange_act_assert_matches_test_files() -> None:
+@param("src/test_helpers.py", 1)
+@param("tests/helpers.py", 0)
+def test_arrange_act_assert_matches_test_files(path: str, expected: int) -> None:
     """
     Apply the layout rule to Test Files in any directory.
     """
@@ -137,11 +139,9 @@ def test_arrange_act_assert_matches_test_files() -> None:
     from engtest.lint import check
     from engtest.lint.defaults import arrange_act_assert
 
-    files = check(arrange_act_assert, source, path="src/test_helpers.py")
-    helpers = check(arrange_act_assert, source, path="tests/helpers.py")
+    violations = check(arrange_act_assert, source, path=path)
 
-    assert len(files) == 1
-    assert helpers == []
+    assert len(violations) == expected
 
 
 def test_function_and_block_source() -> None:

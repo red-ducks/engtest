@@ -8,21 +8,22 @@ from engtest.discovery import TestCase
 from engtest.execution import run_tests
 
 
+def _change_timeout(settings: SimpleNamespace) -> None:
+    """
+    Override the same setting twice and fail with its final value.
+    """
+    patch(settings).timeout.set(10)
+    patch(settings).timeout.set(5)
+    raise ValueError(settings.timeout)
+
+
 def test_restore_repeated_attribute_after_failure() -> None:
     """
     Unwind helper changes in reverse order even when the Test Case fails.
     """
-
-    def change_timeout() -> None:
-        """
-        Override the same setting twice and fail with its final value.
-        """
-        patch(settings).timeout.set(10)
-        patch(settings).timeout.set(5)
-        raise ValueError(settings.timeout)
-
     settings = SimpleNamespace(timeout=30)
-    (result,) = run_tests([TestCase("timeout", change_timeout)], seed=None).tests
+
+    (result,) = run_tests([TestCase("timeout", lambda: _change_timeout(settings))], seed=None).tests
 
     assert result.failure is not None
     assert "ValueError: 5" in result.failure.traceback
@@ -41,64 +42,67 @@ def test_missing_attribute_suggests_spelling() -> None:
     assert "DEBUG" in str(error)
 
 
+class Settings:
+    timeout = 30
+
+
 def test_inherited_attribute_is_unshadowed() -> None:
     """
     Restore inheritance without leaving a copy of the previous value.
     """
-
-    class Settings:
-        timeout = 30
-
     settings = Settings()
     case = TestCase("settings", lambda: patch(settings).timeout.set(5))
+
     (result,) = run_tests([case], seed=None).tests
 
     assert result.failure is None
     assert "timeout" not in vars(settings)
 
 
+def _update_mapping(values: dict[int, str | None]) -> None:
+    """
+    Exercise removal, insertion and replacement in a helper.
+    """
+    entries = patch.mapping(values)
+    entries.remove(1)
+    entries.remove(1)
+    entries.set(2, "new")
+    entries.set(3, None)
+    assert values == {2: "new", 3: None}
+    values[4] = "keep"
+
+
 def test_mapping_changes_only_selected_keys() -> None:
     """
     Restore missing and existing keys while retaining unrelated writes.
     """
-
-    def update() -> None:
-        """
-        Exercise removal, insertion and replacement in a helper.
-        """
-        entries = patch.mapping(values)
-        entries.remove(1)
-        entries.remove(1)
-        entries.set(2, "new")
-        entries.set(3, None)
-        assert values == {2: "new", 3: None}
-        values[4] = "keep"
-
     values = {1: None, 2: "old"}
-    (result,) = run_tests([TestCase("mapping", update)], seed=None).tests
+
+    (result,) = run_tests([TestCase("mapping", lambda: _update_mapping(values))], seed=None).tests
 
     assert result.failure is None
     assert values == {1: None, 2: "old", 4: "keep"}
+
+
+def _update_environment(name: str) -> None:
+    """
+    Remove a variable twice and provide a replacement.
+    """
+    patch.env(name).remove()
+    patch.env(name).remove()
+    assert name not in os.environ
+    patch.env(name).set("inner")
+    assert os.environ[name] == "inner"
 
 
 def test_environment_is_restored() -> None:
     """
     Restore an outer value after an inner Test Case changes it.
     """
-
-    def update() -> None:
-        """
-        Remove a variable twice and provide a replacement.
-        """
-        patch.env(name).remove()
-        patch.env(name).remove()
-        assert name not in os.environ
-        patch.env(name).set("inner")
-        assert os.environ[name] == "inner"
-
     name = "ENGTEST_PATCH_SAMPLE"
     patch.env(name).set("outer")
-    (result,) = run_tests([TestCase("env", update)], seed=None).tests
+
+    (result,) = run_tests([TestCase("env", lambda: _update_environment(name))], seed=None).tests
 
     assert result.failure is None
     assert os.environ[name] == "outer"
@@ -227,20 +231,21 @@ def test_private_target_attribute() -> None:
     assert "_target" in str(expect_error(AttributeError, getattr, patch(object()), "_target"))
 
 
+def _clear_override(directory: Directory) -> None:
+    """
+    Delete the instance override before normal cleanup.
+    """
+    patch(directory).find.returns("Alice")
+    delattr(directory, "find")
+
+
 def test_inherited_override_already_deleted() -> None:
     """
     Deleting the temporary override early leaves nothing to remove.
     """
-
-    def clear_override() -> None:
-        """
-        Delete the instance override before normal cleanup.
-        """
-        patch(directory).find.returns("Alice")
-        delattr(directory, "find")
-
     directory = Directory()
-    (result,) = run_tests([TestCase("clear", clear_override)], seed=None).tests
+
+    (result,) = run_tests([TestCase("clear", lambda: _clear_override(directory))], seed=None).tests
 
     assert result.failure is None
     assert directory.find(1) == "1"
@@ -254,8 +259,8 @@ def test_restore_patched_setattr() -> None:
     case = TestCase("setter", lambda: patch(builtins).setattr.returns(None))
 
     (result,) = run_tests([case], seed=None).tests
+
     restored = builtins.setattr
     builtins.setattr = original
-
     assert result.failure is None
     assert restored is original

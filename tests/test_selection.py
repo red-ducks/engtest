@@ -207,11 +207,11 @@ def test_incomplete_full_run_discards_baseline() -> None:
     coverage = evidence(root, ALL)
     coverage.partial_reason = "trace lost"
     results = [TestResult(name, 0, None) for name in ALL]
-
     baseline = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage)
-    save_baseline(root, baseline)
-    error = expect_error(ValueError, load_baseline, root)
 
+    save_baseline(root, baseline)
+
+    error = expect_error(ValueError, load_baseline, root)
     assert baseline is None
     assert "no full-run baseline" in str(error)
 
@@ -290,14 +290,14 @@ def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool) -> No
     rerun_row(root, helper=False)
     dropped = load_snapshot(root)
     shutil.copy(DATA / "coverage_subject.py.txt", root / "subject.py")
-
     reverted = affected(root)
+
     rerun_row(root)
+
     refreshed = load_snapshot(root)
     repeat = affected(root)
     full_run(root)
     fresh = load_snapshot(root)
-
     assert set(first.included) == set(second.included) == set(reverted.included) == {ROW}
     assert dropped is not None and "coverage_helper.py" not in dropped.files
     assert refreshed is not None and not refreshed.incomplete
@@ -318,22 +318,35 @@ def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool) -> No
 @param("[" * 10_000 + "]" * 10_000)
 def test_unreadable_snapshot_triggers_one_full_refresh(contents: str) -> None:
     """
-    A complete refresh restores skipping without rewriting a valid snapshot.
+    A complete refresh restores skipping after an unreadable snapshot.
     """
     root = project()
     full_run(root)
     path = root / SNAPSHOT
     path.write_text(contents)
-
     fallback = affected(root)
-    full_run(root)
-    refreshed = path.read_bytes()
-    repeat = affected(root)
-    run = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=repeat)
-    update_snapshot(run, evidence(root, ()), set(ALL), load_snapshot(root, verify_source=False))
 
+    full_run(root)
+
+    repeat = affected(root)
     assert fallback.mode == "full" and "coverage snapshot" in fallback.reason
     assert repeat.mode == "selected" and repeat.skipped == len(ALL)
+
+
+def test_skipped_run_preserves_snapshot_bytes() -> None:
+    """
+    Leave a valid snapshot untouched when all cases are skipped.
+    """
+    root = project()
+    full_run(root)
+    path = root / SNAPSHOT
+    refreshed = path.read_bytes()
+    repeat = affected(root)
+    assert repeat.mode == "selected" and repeat.skipped == len(ALL)
+    run = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=repeat)
+
+    update_snapshot(run, evidence(root, ()), set(ALL), load_snapshot(root, verify_source=False))
+
     assert path.read_bytes() == refreshed
 
 
@@ -374,7 +387,6 @@ def test_times_reuses_full_report_after_an_unchanged_run() -> None:
     full = measured_run(root, 1, *ALL)
     initial = timings(root)
     intro = "Latest run skipped all Test Cases. Showing timings from"
-
     measured_run(root, 2)
     unchanged = timings(root)
     measured_run(root, 3, SKIPPED, target=SKIPPED)
@@ -383,6 +395,7 @@ def test_times_reuses_full_report_after_an_unchanged_run() -> None:
     latest = timings(root)
     measured_run(root, 5)
     measured_run(root, 6)
+
     repeated = timings(root)
 
     assert {line.split()[-1] for line in initial.splitlines()[:-1]} == set(ALL)
@@ -421,11 +434,11 @@ def test_unchanged_git_files_can_gain_a_glob_row(entry: str) -> None:
     baseline = full_run(root)
     saved = load_snapshot(root, verify_source=False)
     original = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
-
     if entry == "empty_directory":
         (inputs / entry).mkdir()
     if entry == "ignored_file":
         (inputs / entry).touch()
+
     repeated = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
 
     assert original == set(ALL)
@@ -440,8 +453,8 @@ def test_ignored_test_file_requires_discovery() -> None:
     baseline = full_run(root)
     saved = load_snapshot(root, verify_source=False)
     current = files(root)
-
     shutil.copy(DATA / "test_new.py.txt", root / "test_ignored.py")
+
     repeated = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
 
     assert not repeated
@@ -466,7 +479,11 @@ def test_exact_repeat_requires_stable_inputs_and_the_same_scope() -> None:
     assert not unchanged_cases(root, current, "same", (), (root,), baseline, newer)
 
 
-def test_missing_or_incomplete_coverage_requires_discovery() -> None:
+@param("missing")
+@param("failed")
+@param("partial")
+@param("damaged")
+def test_missing_or_incomplete_coverage_requires_discovery(state: str) -> None:
     """
     Never trust missing, failed or damaged coverage or cases without their own source.
     """
@@ -475,20 +492,19 @@ def test_missing_or_incomplete_coverage_requires_discovery() -> None:
     current = files(root)
     saved = load_snapshot(root, verify_source=False)
     assert saved is not None and saved.inputs is not None
+    if state == "failed":
+        saved.incomplete = True
+    if state == "partial":
+        saved.files.pop("test_other.py")
+    if state == "missing":
+        saved = None
+    if state == "damaged":
+        (root / SNAPSHOT).write_bytes(b"{")
+        saved = load_snapshot(root, verify_source=False)
 
-    missing = unchanged_cases(root, current, "same", (), (root,), baseline, None)
-    saved.incomplete = True
-    failed = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
-    saved.incomplete = False
-    saved.files.pop("test_other.py")
-    partial = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
-    (root / SNAPSHOT).write_bytes(b"{")
-    damaged = load_snapshot(root, verify_source=False)
+    unchanged = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
 
-    assert not missing
-    assert not failed
-    assert not partial
-    assert not unchanged_cases(root, current, "same", (), (root,), baseline, damaged)
+    assert not unchanged
 
 
 def test_shared_data_outside_git_prevents_skipping_discovery() -> None:

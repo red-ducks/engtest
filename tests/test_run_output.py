@@ -100,8 +100,8 @@ def test_failed_run() -> None:
 
     with patch.dict(os.environ, {"TERM": "xterm", "COLUMNS": "20"}, clear=True), redirect_stdout(stream):
         report(run, TracePaths())
-    output = stream.getvalue()
 
+    output = stream.getvalue()
     assert output.count("\n\n\x1b[1;31mFAIL " + target) == 2
     assert "36m  Location: test_cart.py:9" in output
     assert "32m  Expected: [90]" in output

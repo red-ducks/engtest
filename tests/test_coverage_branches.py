@@ -41,8 +41,8 @@ def test_repeated_exports_keep_branch_exits_separate() -> None:
     first = _file(SOURCE, {"case:a[0]": [(3, 5)], "case:a[1]": [(3, -1)], "runner": [(1, -1)]})
     second = _file(SOURCE, {"runner": [(3, 5)]})
     sources = {"choose.py": SOURCE}
-
     first_error = analyzer.analyze(sources, {"choose.py": first})
+
     second_error = analyzer.analyze(sources, {"choose.py": second})
 
     assert first_error is second_error is None
@@ -59,8 +59,8 @@ def test_changed_source_can_lose_branch_exits() -> None:
     first = _file(SOURCE, {"runner": [(3, 5)]})
     changed = b"def choose(value):\n    return value\n"
     second = _file(changed, {"runner": [(2, -1)]})
-
     first_error = analyzer.analyze({"choose.py": SOURCE}, {"choose.py": first})
+
     second_error = analyzer.analyze({"choose.py": changed}, {"choose.py": second})
 
     assert first_error is second_error is None
@@ -78,8 +78,8 @@ def test_incompatible_coverage_engine_retains_attribution() -> None:
     raw = {"case:λ[1]": [(3, -1)]}
     expected = _file(SOURCE, raw)
     actual = _file(SOURCE, raw)
-
     reference_error = analyze_branches(sources, {"choose.py": expected})
+
     with patch("coverage.results.analysis_from_file_reporter", side_effect=TypeError("signature changed"), create=True):
         error = analyzer.analyze(sources, {"choose.py": actual})
 
@@ -97,8 +97,8 @@ def test_branch_analysis_matches_public_report() -> None:
     raw = {"case:take": [(3, 4), (9, 10)], "case:skip": [(3, 2), (2, 5)]}
     expected = _file(source, raw)
     actual = _file(source, raw)
-
     reference_error = analyze_branches(sources, {"choose.py": expected})
+
     error = BranchAnalyzer().analyze(sources, {"choose.py": actual})
 
     assert reference_error is error is None
@@ -115,9 +115,9 @@ def test_identical_worker_arcs_reuse_exits_across_owners() -> None:
     sources = {"choose.py": SOURCE}
     first = _file(SOURCE, {"worker-discovery": [(3, 5)]})
     second = _file(SOURCE, {"case:a": [(3, 5)], "case:b": [(3, 5)]})
-
     first_error = analyzer.analyze(sources, {"choose.py": first})
     first["observed_branches"]["worker-discovery"].clear()
+
     with ExitStack() as stack:
         if BRANCH_REUSE_SUPPORTED:
             stack.enter_context(patch.object(coverage.CoverageData, "add_arcs", side_effect=OSError("unavailable")))
@@ -136,8 +136,8 @@ def test_identical_worker_arcs_follow_the_exported_source() -> None:
     changed = b"def choose(value):\n\n    if value:\n\n        return True\n"
     first = _file(SOURCE, {"case:a": [(3, 5)]})
     second = _file(changed, {"case:a": [(3, 5)]})
-
     first_error = analyzer.analyze({"choose.py": SOURCE}, {"choose.py": first})
+
     second_error = analyzer.analyze({"choose.py": changed}, {"choose.py": second})
 
     assert first_error is second_error is None
