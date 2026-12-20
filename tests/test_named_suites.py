@@ -20,8 +20,8 @@ def test_default_suites_resolve_to_unique_directories() -> None:
     shutil.copyfile(FIXTURES / "pyproject.toml", root / "pyproject.toml")
     (root / "tests" / "fast").mkdir(parents=True)
     (root / "integration").mkdir()
-
     config = load_configuration(root / "pyproject.toml")
+
     directories = config.suite_directories(config.default_suites)
 
     assert config.default_suites == ("unit", "integration")

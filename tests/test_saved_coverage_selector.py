@@ -55,8 +55,8 @@ def test_selected_source(target: str, taken: str, missed: str) -> None:
 
     with redirect_stdout(stream):
         report_saved_coverage(root, Path("subject.py"), test=target)
-    output = stream.getvalue()
 
+    output = stream.getvalue()
     assert re.search(rf"hit +{taken}$", output, re.MULTILINE)
     assert re.search(rf"missed +{missed}$", output, re.MULTILINE)
     assert "missed  def choose" in output
@@ -78,8 +78,8 @@ def test_rich_summary_preserves_row_label() -> None:
         redirect_stdout(stream),
     ):
         report_saved_coverage(root, test="tests/test_math.py::test_choose[red]")
-    output = re.sub(r"\x1b\[[0-9;]*m", "", stream.getvalue())
 
+    output = re.sub(r"\x1b\[[0-9;]*m", "", stream.getvalue())
     assert "[red]" in output
     assert "50.0%" in output
 
@@ -113,8 +113,8 @@ def test_selected_evidence_status() -> None:
         report_saved_coverage(root, Path("missing.py"), test=target)
         (root / "subject.py").write_text("# changed")
         report_saved_coverage(root, Path("subject.py"), test=target)
-    missing, unmatched, incomplete, stale = stream.getvalue().splitlines()
 
+    missing, unmatched, incomplete, stale = stream.getvalue().splitlines()
     assert "No coverage stats" in missing
     assert "No matching saved Test ID" in unmatched
     assert "Incomplete" in incomplete and "No saved coverage for missing.py" in incomplete

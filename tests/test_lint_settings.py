@@ -29,8 +29,8 @@ def test_configured_rules() -> None:
     from engtest.lint.defaults import function_length
 
     rules = load_settings(config).rules([function_length])
-    violations = [item for rule in rules for item in check(rule, source)]
 
+    violations = [item for rule in rules for item in check(rule, source)]
     assert [(item.rule_name, item.message) for item in violations] == [
         ("function_length", "Function has 5 lines, limit is 4"),
         ("function_complexity", "Cognitive complexity is 3, limit is 1"),

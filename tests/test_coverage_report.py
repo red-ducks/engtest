@@ -80,10 +80,19 @@ def test_coverage_reads_line_only_runs() -> None:
     root = legacy_project()
 
     result = report(root)
-    source = report(root, "source.py")
 
     assert "Legacy run" in result
     assert coverage_percentages(result, "source.py") == ("50.0%", "-")
+
+
+def test_coverage_line_only_source() -> None:
+    """
+    Annotate line hits without branch information for a version 1 artifact.
+    """
+    root = legacy_project()
+
+    source = report(root, "source.py")
+
     assert "Branch coverage unavailable" in source
     assert [line.split()[:2] for line in source.splitlines()[1:3]] == [
         ["1", "hit"],
@@ -95,15 +104,27 @@ def test_coverage_reads_line_only_runs() -> None:
 @param("ENGTEST_OUTPUT")
 def test_coverage_terminal_respects_plain_output(marker: str) -> None:
     """
-    Keep both reports plain in a recognised agent or an explicitly plain terminal.
+    Keep the summary plain in a recognised agent or an explicitly plain terminal.
     """
     root = legacy_project()
     environment = {marker: "plain", "COLUMNS": "20"}
 
     summary = terminal_coverage(root, **environment)
-    source = terminal_coverage(root, Path("source.py"), **environment)
 
     assert summary == "Legacy run / Incomplete\nFile  Line  Branch\nsource.py  50.0%  -\n"
+
+
+@param("CODEX_THREAD_ID")
+@param("ENGTEST_OUTPUT")
+def test_coverage_source_respects_plain_output(marker: str) -> None:
+    """
+    Keep annotated source plain in agent and plain terminals.
+    """
+    root = legacy_project()
+    environment = {marker: "plain", "COLUMNS": "20"}
+
+    source = terminal_coverage(root, Path("source.py"), **environment)
+
     assert source.splitlines() == [
         "Legacy run / Incomplete / source.py",
         "1  hit     first = 1",
@@ -114,16 +135,25 @@ def test_coverage_terminal_respects_plain_output(marker: str) -> None:
 
 def test_coverage_human_terminal_keeps_rich_output() -> None:
     """
-    Keep the styled summary table and source in a human terminal.
+    Keep the styled summary table in a human terminal.
     """
     root = legacy_project()
 
     summary = terminal_coverage(root)
-    source = terminal_coverage(root, Path("source.py"))
 
     assert any(corner in summary for corner in ("╭", "┌"))
     assert "source.py" in summary
     assert re.search(r"\x1b\[33m *50\.0%\x1b\[0m", summary), summary
+
+
+def test_coverage_human_terminal_styles_source() -> None:
+    """
+    Style hit and missed lines in a human terminal.
+    """
+    root = legacy_project()
+
+    source = terminal_coverage(root, Path("source.py"))
+
     assert "Legacy run / Incomplete / source.py" in source
     assert "\x1b[32mhit" in source and "\x1b[31mmissed" in source
 
@@ -221,10 +251,21 @@ def test_coverage_rejects_saved_branches_after_source_changes() -> None:
     (root / "production.py").write_text("# changed")
 
     summary = report(root)
-    source = report(root, "production.py")
 
     assert coverage_percentages(summary, "production.py") == ("-", "-")
     assert "Stale" in summary
+
+
+def test_coverage_rejects_saved_source_after_changes() -> None:
+    """
+    Reject annotated source when the file has changed.
+    """
+    root = project()
+    save_full_run(root)
+    (root / "production.py").write_text("# changed")
+
+    source = report(root, "production.py")
+
     assert source.strip() == "Source differs from the saved run: production.py"
 
 
@@ -261,14 +302,26 @@ def test_rerun_replaces_lines_and_branches_without_losing_skipped_hits() -> None
     run = RunResult(root, PATH, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput())
 
     update_snapshot(run, observations(root, rerun=True), {PATH})
+
     summary = report(root)
     source = report(root, "production.py")
-    (root / "test_replace.py").rename(root / "test_renamed.py")
-    renamed = report(root)
-
     assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
     assert "missed -> line 3" in source
     assert "hit -> exit" in source
+
+
+def test_renamed_test_file_invalidates_rerun_report() -> None:
+    """
+    Mark the rerun stale after renaming its test file.
+    """
+    root = project()
+    save_full_run(root)
+    run = RunResult(root, PATH, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput())
+    update_snapshot(run, observations(root, rerun=True), {PATH})
+    (root / "test_replace.py").rename(root / "test_renamed.py")
+
+    renamed = report(root)
+
     assert "Stale" in renamed
     assert "production.py" not in renamed
 
@@ -284,9 +337,9 @@ def test_coverage_retains_cases_across_a_failed_target() -> None:
     (root / ".engtest/runs/run-unpublished/run.json").mkdir(parents=True)
 
     update_snapshot(run, observations(root, rerun=True), {PATH})
+
     summary = report(root)
     source = report(root, "production.py")
-
     assert "Incomplete" in summary and "Incomplete" in source
     assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
     assert "hit         return 3" in source
@@ -304,11 +357,11 @@ def test_suite_report_isolated_from_project(suites: tuple[str, ...], override: s
     run = RunResult(root, None, None, 0, results, [], CapturedOutput(), suites=suites, suite_override=override)
 
     update_snapshot(run, observations(root, rerun=True), {PATH})
+
     summary = report(root)
     source = report(root, "production.py", test=PATH)
     excluded = report(root, test=KEEP)
     missing = report(root, "missing.py")
-
     assert label in summary and label in source and label in excluded
     assert label in missing and "No saved coverage" in missing
     assert coverage_percentages(summary, "production.py") == ("60.0%", "50.0%")
@@ -330,9 +383,9 @@ def test_skipped_defaults_report_only_discovered_cases(discovered: set[str], exp
     coverage = RunCoverage([str(root)], 0, [CoverageShard(id="serial", files={})])
 
     update_snapshot(run, coverage, discovered, previous)
+
     summary = report(root)
     other = report(root, test=KEEP)
-
     assert "Default suites unit" in summary
     assert coverage_percentages(summary, "production.py")[1] == "50.0%"
     assert expected in other
@@ -348,8 +401,8 @@ def test_full_project_supersedes_default_evidence() -> None:
     default = load_snapshot(root, scope="default")
 
     save_full_run(root)
-    summary = report(root)
 
+    summary = report(root)
     assert default is not None and load_snapshot(root, scope="default") is None
     assert "Default suites" not in summary
     assert coverage_percentages(summary, "production.py") == ("100.0%", "50.0%")
@@ -370,8 +423,8 @@ def test_all_skipped_project_returns_to_project_reporting() -> None:
     run = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=selection)
 
     update_snapshot(run, RunCoverage([str(root)], 0, []), {PATH, KEEP}, previous)
-    summary = report(root)
 
+    summary = report(root)
     assert "Named suite" not in summary
     assert coverage_percentages(summary, "production.py") == ("100.0%", "50.0%")
 
@@ -396,8 +449,8 @@ def test_unchanged_defaults_keep_discovery_coverage() -> None:
     skipped = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=selection, suites=("unit",))
 
     update_snapshot(skipped, RunCoverage([str(root)], 0, []), {PATH, KEEP}, previous)
-    after = report(root)
 
+    after = report(root)
     assert coverage_percentages(before, "production.py") == ("100.0%", "50.0%")
     assert after == before
 
@@ -412,7 +465,7 @@ def test_failed_project_publication_keeps_default_report() -> None:
     (root / ".engtest/coverage-snapshot.json").mkdir()
 
     expect_error(OSError, save_full_run, root)
-    summary = report(root)
 
+    summary = report(root)
     assert "Default suites unit" in summary
     assert coverage_percentages(summary, "production.py") == ("60.0%", "50.0%")

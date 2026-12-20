@@ -92,8 +92,8 @@ def test_same_seed_replays_order_with_reversed_input() -> None:
     addition = TestCase("test_math.py::test_addition", succeeds)
     division = TestCase("test_math.py::test_division", succeeds)
     subtraction = TestCase("test_math.py::test_subtraction", succeeds)
-
     first_run = run_tests([addition, division, subtraction], seed=12345).tests
+
     replay = run_tests([subtraction, division, addition], seed=12345).tests
 
     first_order = [result.id for result in first_run]
@@ -115,8 +115,8 @@ def test_changing_the_seed_can_change_execution_order() -> None:
         TestCase("test_math.py::test_division", succeeds),
         TestCase("test_math.py::test_subtraction", succeeds),
     ]
-
     first_run = run_tests(tests, seed=12345).tests
+
     second_run = run_tests(tests, seed=10).tests
 
     assert [result.id for result in first_run] != [result.id for result in second_run]
