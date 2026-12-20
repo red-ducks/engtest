@@ -9,6 +9,7 @@ from engtest._patch import patch as patch
 from engtest._testdata import Case as Case
 from engtest._testdata import TestDataError as TestDataError
 from engtest._testdata import data as data
+from engtest.capture import capture as capture
 
 _PARAM_ROWS = "__engtest_param_rows__"
 _TestFunction = collections.abc.Callable[..., object]

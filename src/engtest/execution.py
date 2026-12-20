@@ -16,7 +16,7 @@ from engtest._testdata import (
     temporary_data_context,
     test_data_context,
 )
-from engtest.capture import CapturedOutput, capture_output
+from engtest.capture import CapturedOutput, capture_context, capture_output
 from engtest.configuration import WorkerCount
 from engtest.discovery import DiscoveryError, TestCase
 from engtest.failures import (
@@ -144,7 +144,7 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
             with temporary_data_context():
                 try:
                     context = case_context(test.id) if case_context else contextlib.nullcontext()
-                    with context, patch_context():
+                    with context, patch_context(), capture_context():
                         test.function()
                 except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
                     duration = time.perf_counter() - start

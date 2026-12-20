@@ -6,7 +6,7 @@
 
 | Task | Guides |
 | --- | --- |
-| Write tests | [Choose a test pattern](02-features/00-write-tests.md) · [Use several inputs](02-features/03-parameterize-tests.md) · [Load files](02-features/04-load-test-data.md) · [Expect exceptions](02-features/11-expect-errors.md) · [Patch a dependency](02-features/13-patch.md) |
+| Write tests | [Choose a test pattern](02-features/00-write-tests.md) · [Use several inputs](02-features/03-parameterize-tests.md) · [Load files](02-features/04-load-test-data.md) · [Expect exceptions](02-features/11-expect-errors.md) · [Patch a dependency](02-features/13-patch.md) · [Capture output](02-features/14-capture.md) |
 | Run tests | [Select tests](02-features/01-select-tests.md) · [Use parallel workers](02-features/02-parallel-execution.md) · [Configure order](02-features/07-configure-test-order.md) |
 | Debug | [Replay failures](02-features/05-read-failures.md) · [Inspect diagnostics](02-features/06-run-diagnostics.md) |
 | Explore a project | [Count lines](02-features/12-count-lines.md) |
