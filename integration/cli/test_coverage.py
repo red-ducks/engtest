@@ -135,31 +135,50 @@ def test_displaced_collector_keeps_failed_result():
     assert run["coverage"]["reason"] in result.stderr
 
 
-def test_symlinked_test_records_its_source_scope():
+def _linked_paths() -> tuple[Path, Path]:
     """
-    Include the resolved file target and flag missing externally linked source.
+    Prepare a project link path and a test source outside the project.
     """
     root = data.tempdir()
     external = data.tempdir()
     source = external / "suite.py"
     shutil.copy(FIXTURE / "test_thread.py.txt", source)
     link = root / "test_link.py"
+    return link, source
+
+
+def test_symlinked_test_records_its_source_scope():
+    """
+    Include the resolved file target in coverage for an explicit symlink.
+    """
+    link, source = _linked_paths()
+    root = link.parent
     if not _create_symlink(link, source):
         return
-    other = data.tempdir()
-    (other / link.name).symlink_to(source)
 
     targeted = run_engtest(root, link.name)
-    full = run_engtest(other)
 
     assert targeted.returncode == 0, targeted.stderr
-    assert full.returncode == 0, full.stderr
     run = read_run(root)
     assert run["coverage"]["status"] == "complete"
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     files = json.loads(artifact.read_text())["shards"][0]["files"]
     assert "case:test_link.py::test_thread" in files[source.as_posix()]["contexts"]
-    info = read_run(other)["coverage"]
+
+
+def test_full_run_flags_missing_external_source() -> None:
+    """
+    Flag missing externally linked source during full discovery.
+    """
+    link, source = _linked_paths()
+    root = link.parent
+    if not _create_symlink(link, source):
+        return
+
+    full = run_engtest(root)
+
+    assert full.returncode == 0, full.stderr
+    info = read_run(root)["coverage"]
     assert info["status"] == "partial" and "test_link.py" in info["reason"]
 
 

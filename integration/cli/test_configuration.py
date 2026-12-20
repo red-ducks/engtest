@@ -72,9 +72,9 @@ def test_explicit_seed_overrides_random_order_false() -> None:
             "def test_b():\n    pass\n",
             "def test_c():\n    pass\n",
         )
+    default_result = run_engtest(default_root, "--seed", "1")
 
     result = run_engtest(root, "--seed", "1")
-    default_result = run_engtest(default_root, "--seed", "1")
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert default_result.returncode == 0, default_result.stderr
