@@ -5,6 +5,8 @@ from engtest import param
 DEFINITIONS = Path(__file__).parent / "data" / "lint_test_control_flow" / "definitions.py.txt"
 
 
+@param("src/test_examples.py")
+@param("test_examples.py")
 @param("tests/test_examples.py")
 @param("integration/cli/test_examples.py")
 @param("integration/api/test_examples.py")
@@ -14,7 +16,7 @@ def test_reports_forbidden_control_flow(path: str) -> None:
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
     from engtest.lint import check
-    from lint.rules import no_try_or_else_in_tests
+    from engtest.lint.defaults import no_try_or_else_in_tests
 
     violations = check(no_try_or_else_in_tests, source, path=path)
 
@@ -27,7 +29,6 @@ def test_reports_forbidden_control_flow(path: str) -> None:
     ]
 
 
-@param("src/test_examples.py")
 @param("tests/helpers.py")
 def test_ignores_files_outside_the_test_scope(path: str) -> None:
     """
@@ -35,7 +36,7 @@ def test_ignores_files_outside_the_test_scope(path: str) -> None:
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
     from engtest.lint import check
-    from lint.rules import no_try_or_else_in_tests
+    from engtest.lint.defaults import no_try_or_else_in_tests
 
     violations = check(no_try_or_else_in_tests, source, path=path)
 

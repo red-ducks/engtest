@@ -30,9 +30,11 @@ def test_lint_discovers_project_rules_when_list_is_omitted(configured: bool) -> 
     """
     root = discovery_project()
     args = ["lint", "--json"]
+    expected = ["a_one_line", "z_allowed_name"]
     if not configured:
         (root / "pyproject.toml").unlink()
         args.append("src/subject.py")
+        expected.insert(0, "function_docstring")
 
     result = run_engtest(root, *args)
 
@@ -40,8 +42,7 @@ def test_lint_discovers_project_rules_when_list_is_omitted(configured: bool) -> 
     report = json.loads(result.stdout)
     assert report["errors"] == []
     assert [(item["path"], item["rule_name"]) for item in report["violations"]] == [
-        ("src/subject.py", "a_one_line"),
-        ("src/subject.py", "z_allowed_name"),
+        ("src/subject.py", name) for name in expected
     ]
 
 
@@ -52,7 +53,7 @@ def test_lint_explicit_rules_select_and_order_rules_for_a_target() -> None:
     root = discovery_project()
     shutil.copyfile(root / "src/subject.py", root / "outside.py")
     with (root / "pyproject.toml").open("a", encoding="utf-8") as config:
-        config.write('rules = ["lint.rules:z_allowed_name", "lint.helpers:from_elsewhere"]\n')
+        config.write('rules = ["lint.rules:z_allowed_name", "lint.helpers:from_elsewhere", "lint.rules:alias"]\n')
 
     result = run_engtest(root, "lint", "--json", "outside.py")
 
@@ -62,6 +63,7 @@ def test_lint_explicit_rules_select_and_order_rules_for_a_target() -> None:
     assert [(item["path"], item["rule_name"]) for item in report["violations"]] == [
         ("outside.py", "z_allowed_name"),
         ("outside.py", "from_elsewhere"),
+        ("outside.py", "z_allowed_name"),
     ]
 
 
@@ -79,15 +81,30 @@ def test_lint_explicit_empty_rules_are_invalid() -> None:
     assert "configure at least one rule in tool.engtest.lint.rules" in result.stderr
 
 
-@param("missing", "no lint rules found in lint/rules.py")
-@param("no_rules.py.txt", "no lint rules found in lint/rules.py")
-@param("broken_rules.py.txt", "lint/rules.py: RuntimeError: rule import failed")
-def test_lint_reports_unavailable_default_rules(layout: str, message: str) -> None:
+@param("missing")
+@param("no_rules.py.txt")
+def test_lint_without_project_rules(layout: str) -> None:
     """
-    Report missing, empty, or broken rule files as lint errors.
+    Run the bundled checks alone when discovery finds nothing.
     """
     root = discovery_project()
     _install_rule_layout(root, layout)
+    (root / "pyproject.toml").unlink()
+
+    result = run_engtest(root, "lint", "--json", "src/subject.py")
+
+    assert result.returncode == 1, result.stderr + result.stdout
+    report = json.loads(result.stdout)
+    assert report["errors"] == []
+    assert [item["rule_name"] for item in report["violations"]] == ["function_docstring"]
+
+
+def test_lint_reports_broken_project_rules() -> None:
+    """
+    Report broken rule imports even when defaults are disabled.
+    """
+    root = discovery_project()
+    _install_rule_layout(root, "broken_rules.py.txt")
 
     result = run_engtest(root, "lint", "--json")
 
@@ -95,7 +112,7 @@ def test_lint_reports_unavailable_default_rules(layout: str, message: str) -> No
     report = json.loads(result.stdout)
     assert report["violations"] == []
     assert len(report["errors"]) == 1
-    assert message in report["errors"][0]
+    assert "lint/rules.py: RuntimeError: rule import failed" in report["errors"][0]
 
 
 def _install_rule_layout(root: Path, layout: str) -> None:
@@ -189,3 +206,16 @@ def test_lint_reports_errors_alongside_violations() -> None:
         "second",
         "first",
     ]
+
+
+def test_lint_skips_when_no_rules_are_enabled() -> None:
+    """
+    Skip checking when defaults are off and discovery finds no project rules.
+    """
+    root = discovery_project()
+    _install_rule_layout(root, "missing")
+
+    result = run_engtest(root, "lint")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "no lint rules enabled" in result.stdout

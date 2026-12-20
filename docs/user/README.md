@@ -10,7 +10,7 @@
 | Run tests | [Select tests](02-features/01-select-tests.md) · [Use parallel workers](02-features/02-parallel-execution.md) · [Configure order](02-features/07-configure-test-order.md) |
 | Debug | [Replay failures](02-features/05-read-failures.md) · [Inspect diagnostics](02-features/06-run-diagnostics.md) |
 | Explore a project | [Count lines](02-features/12-count-lines.md) |
-| Check quality | [Inspect coverage](02-features/08-line-coverage.md) · [Enforce minimums](02-features/09-coverage-thresholds.md) · [Lint source](02-features/10-lint-python-source.md) |
+| Check quality | [Inspect coverage](02-features/08-line-coverage.md) · [Enforce minimums](02-features/09-coverage-thresholds.md) · [Lint source](02-features/10-lint-python-source.md) · [Write lint rules](02-features/14-write-lint-rules.md) |
 
 ## Concepts & Philosophy
 

@@ -23,7 +23,7 @@ def test_complexity_accepts_straight_line_and_leading_guards() -> None:
         + "def double(value):\n    return value * 2\n"
     )
     from engtest.lint import check
-    from lint.complexity import function_complexity
+    from engtest.lint.defaults import function_complexity
 
     violations = check(function_complexity, source)
 
@@ -36,7 +36,7 @@ def test_complexity_accepts_the_limit() -> None:
     """
     source = TALLY.read_text(encoding="utf-8")
     from engtest.lint import check
-    from lint.complexity import function_complexity
+    from engtest.lint.defaults import function_complexity
 
     violations = check(function_complexity, source)
 
@@ -53,7 +53,7 @@ def test_complexity_reports_nested_work_at_its_own_definition() -> None:
     nested = "@register\n" + tally.replace("def tally", "async def tally")
     source = "def build_tally():\n" + indent(nested, "    ") + "    return tally\n"
     from engtest.lint import check
-    from lint.complexity import function_complexity
+    from engtest.lint.defaults import function_complexity
 
     violations = check(function_complexity, source, path="branches.py")
 
@@ -69,7 +69,7 @@ def test_complexity_respects_form_feed_indentation(source: str) -> None:
     Handle definitions whose effective indentation resets at a form feed.
     """
     from engtest.lint import check
-    from lint.complexity import function_complexity
+    from engtest.lint.defaults import function_complexity
 
     violations = check(function_complexity, source)
 
@@ -96,7 +96,7 @@ def test_complexity_counts_additional_flow(statement: str, score: int) -> None:
     tally = TALLY.read_text(encoding="utf-8")
     source = tally.replace("    return total", indent(statement, "    ") + "\n    return total")
     from engtest.lint import check
-    from lint.complexity import function_complexity
+    from engtest.lint.defaults import function_complexity
 
     violations = check(function_complexity, source)
 

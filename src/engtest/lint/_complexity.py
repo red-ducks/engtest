@@ -1,32 +1,26 @@
 """
-Score control flow for Engtest's project lint checks.
+Score control flow for the default function complexity rule.
 """
 
 from collections.abc import Iterator
 
 import libcst
 
-from engtest.lint import Function, rule
-
-_LIMIT = 15
+from engtest.lint._source import is_indented
 
 
-@rule
-def function_complexity(function: Function) -> None:
+def complexity(source: str) -> int:
     """
-    Limit the control-flow complexity of each function.
+    Score a function using only its own control flow.
     """
-    score = _body_score(_definition(function.source))
-    assert score <= _LIMIT, f"Cognitive complexity is {score}, limit is {_LIMIT}"
+    return _body_score(_definition(source))
 
 
 def _definition(source: str) -> libcst.FunctionDef:
     """
     Parse the function source, preserving the indentation of nested definitions.
     """
-    indent = source[: len(source) - len(source.lstrip(" \t\f"))]
-    # A form feed resets the indentation before the declaration.
-    if indent.rpartition("\f")[2]:
+    if is_indented(source):
         wrapper = libcst.parse_module("if True:\n" + source).body[0]
         assert isinstance(wrapper, libcst.If)
         assert isinstance(wrapper.body, libcst.IndentedBlock)

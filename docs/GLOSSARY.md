@@ -50,5 +50,6 @@ navbar:
 | Term | Meaning |
 | --- | --- |
 | **Lint Rule** | An annotated function that asserts properties of a source object. |
+| **Default Lint Rule** | A Lint Rule that Engtest supplies and runs automatically during linting unless the project disables it. |
 | **Block** | Consecutive statements in a function's immediate body, separated from other groups by blank lines. |
 | **Lint Violation** | A failed assertion when applying a Lint Rule to a source object. |
