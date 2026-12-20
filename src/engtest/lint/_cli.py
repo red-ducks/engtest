@@ -59,7 +59,7 @@ def _check_targets(
     violations: list[Violation] = []
     with prepend_import_path(root), capture_output():
         project = _load_rules(root, settings.references, errors)
-        rules = list(dict.fromkeys([*settings.defaults, *project]))
+        rules = settings.rules(project)
         if not rules:
             return [], errors, None
         targets = [explicit_target] if explicit_target is not None else map(Path, settings.paths)

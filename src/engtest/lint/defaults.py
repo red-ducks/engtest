@@ -12,6 +12,7 @@ import libcst as cst
 from engtest.discovery import TEST_FILE_PATTERN
 from engtest.lint import Function, IfHeader, Rule, rule
 from engtest.lint._complexity import complexity
+from engtest.lint._source import is_indented
 
 
 def _is_test(function: Function) -> bool:
@@ -20,10 +21,7 @@ def _is_test(function: Function) -> bool:
     """
     if not function.name.startswith("test_") or not fnmatch.fnmatchcase(Path(function.path).name, TEST_FILE_PATTERN):
         return False
-    source = function.source
-    indent = source[: len(source) - len(source.lstrip(" \t\f"))]
-    # A form feed resets indentation on the declaration's first line.
-    return not indent.rpartition("\f")[2]
+    return not is_indented(function.source)
 
 
 def _length_rule(limit: int) -> Rule:

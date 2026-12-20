@@ -6,6 +6,8 @@ from collections.abc import Iterator
 
 import libcst
 
+from engtest.lint._source import is_indented
+
 
 def complexity(source: str) -> int:
     """
@@ -18,9 +20,7 @@ def _definition(source: str) -> libcst.FunctionDef:
     """
     Parse the function source, preserving the indentation of nested definitions.
     """
-    indent = source[: len(source) - len(source.lstrip(" \t\f"))]
-    # A form feed resets the indentation before the declaration.
-    if indent.rpartition("\f")[2]:
+    if is_indented(source):
         wrapper = libcst.parse_module("if True:\n" + source).body[0]
         assert isinstance(wrapper, libcst.If)
         assert isinstance(wrapper.body, libcst.IndentedBlock)

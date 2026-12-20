@@ -53,7 +53,7 @@ def test_lint_explicit_rules_select_and_order_rules_for_a_target() -> None:
     root = discovery_project()
     shutil.copyfile(root / "src/subject.py", root / "outside.py")
     with (root / "pyproject.toml").open("a", encoding="utf-8") as config:
-        config.write('rules = ["lint.rules:z_allowed_name", "lint.helpers:from_elsewhere"]\n')
+        config.write('rules = ["lint.rules:z_allowed_name", "lint.helpers:from_elsewhere", "lint.rules:alias"]\n')
 
     result = run_engtest(root, "lint", "--json", "outside.py")
 
@@ -63,6 +63,7 @@ def test_lint_explicit_rules_select_and_order_rules_for_a_target() -> None:
     assert [(item["path"], item["rule_name"]) for item in report["violations"]] == [
         ("outside.py", "z_allowed_name"),
         ("outside.py", "from_elsewhere"),
+        ("outside.py", "z_allowed_name"),
     ]
 
 

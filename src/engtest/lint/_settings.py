@@ -8,13 +8,30 @@ from pathlib import Path
 from engtest.configuration import read_engtest_settings
 from engtest.lint import LintRule, defaults
 
+_DEFAULTS: tuple[LintRule, ...] = (
+    defaults.function_length,
+    defaults.function_complexity,
+    defaults.function_docstring,
+    defaults.single_line_if_header,
+    defaults.arrange_act_assert,
+    defaults.no_try_or_else_in_tests,
+)
+
 
 @dataclass(frozen=True)
 class LintSettings:
     defaults: list[LintRule]
+    overrides: dict[LintRule, LintRule]
     references: list[str] | None
     paths: list[str]
     excludes: list[str]
+
+    def rules(self, project: list[LintRule]) -> list[LintRule]:
+        """
+        Apply limits once per default and preserve project selection order.
+        """
+        selected = self.defaults + [rule for rule in project if rule not in self.defaults]
+        return [self.overrides.get(rule, rule) for rule in selected]
 
 
 def load_settings(config: Path) -> LintSettings:
@@ -38,18 +55,15 @@ def load_settings(config: Path) -> LintSettings:
     ignored = set(_strings("ignore", settings.get("ignore", [])))
     lines = _limit(settings, "function_length", "max_lines")
     score = _limit(settings, "function_complexity", "max_complexity")
-    rules: list[LintRule] = [
-        defaults._length_rule(lines) if lines is not None else defaults.function_length,
-        defaults._complexity_rule(score) if score is not None else defaults.function_complexity,
-        defaults.function_docstring,
-        defaults.single_line_if_header,
-        defaults.arrange_act_assert,
-        defaults.no_try_or_else_in_tests,
-    ]
-    if unknown := ignored - {rule.__name__ for rule in rules}:
+    if unknown := ignored - {rule.__name__ for rule in _DEFAULTS}:
         raise ValueError(f"unknown rule in tool.engtest.lint.ignore: {min(unknown)}")
-    enabled = [rule for rule in rules if rule.__name__ not in ignored] if use_defaults else []
-    return LintSettings(enabled, references, paths, excludes)
+    enabled = [rule for rule in _DEFAULTS if rule.__name__ not in ignored] if use_defaults else []
+    overrides: dict[LintRule, LintRule] = {}
+    if lines is not None:
+        overrides[defaults.function_length] = defaults._length_rule(lines)
+    if score is not None:
+        overrides[defaults.function_complexity] = defaults._complexity_rule(score)
+    return LintSettings(enabled, overrides, references, paths, excludes)
 
 
 def _limit(settings: dict[str, object], name: str, key: str) -> int | None:

@@ -185,3 +185,16 @@ class Example:
         ("method", "scopes.py", 2, 5),
         ("nested", "scopes.py", 3, 9),
     ]
+
+
+def test_single_line_if_header() -> None:
+    """
+    Report split if and elif headers while allowing single-line conditions.
+    """
+    source = "if a: pass\nelif (\n    b\n): pass\nif (\n    c\n): pass\nelif d: pass\n"
+    from engtest.lint import check
+    from engtest.lint.defaults import single_line_if_header
+
+    violations = check(single_line_if_header, source)
+
+    assert [item.line for item in violations] == [2, 5]

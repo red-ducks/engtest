@@ -26,8 +26,10 @@ def test_configured_rules() -> None:
     source = "def count(items):\n    for item in items:\n        if item:\n            print(item)\n    return 0\n"
     from engtest.lint import check
     from engtest.lint._settings import load_settings
+    from engtest.lint.defaults import function_length
 
-    violations = [item for rule in load_settings(config).defaults for item in check(rule, source)]
+    rules = load_settings(config).rules([function_length])
+    violations = [item for rule in rules for item in check(rule, source)]
 
     assert [(item.rule_name, item.message) for item in violations] == [
         ("function_length", "Function has 5 lines, limit is 4"),

@@ -214,6 +214,14 @@ class _SourceObjects(libcst.CSTVisitor):
         return "".join((first, *middle, last))
 
 
+def is_indented(source: str) -> bool:
+    """
+    Check the first line's effective indentation after any form feed.
+    """
+    indent = source[: len(source) - len(source.lstrip(" \t\f"))]
+    return bool(indent.rpartition("\f")[2])
+
+
 def _line_count(source: str) -> int:
     """
     Count physical source lines with or without a trailing newline.
