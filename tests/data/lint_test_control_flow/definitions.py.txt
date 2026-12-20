@@ -111,3 +111,8 @@ def test_collections():
 def helper_with_loop():
     for item in items:
         work(item)
+
+
+def test_optional_link():
+    for link, source in linked_paths():
+        assert link.resolve() == source

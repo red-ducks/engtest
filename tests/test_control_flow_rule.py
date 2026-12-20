@@ -67,7 +67,10 @@ def test_reports_if_statements_only_in_test_bodies(path: str, expected: list[str
     ]
 
 
-@param("tests/test_examples.py", ["test_nested_else", "test_loop_else", "test_nested_while", "test_async_for"])
+@param(
+    "tests/test_examples.py",
+    ["test_nested_else", "test_loop_else", "test_nested_while", "test_async_for", "test_optional_link"],
+)
 @param("tests/helpers.py", [])
 def test_reports_loops_only_in_test_bodies(path: str, expected: list[str]) -> None:
     """
