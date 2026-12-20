@@ -12,6 +12,7 @@ _DEFAULTS: tuple[LintRule, ...] = (
     defaults.function_length,
     defaults.function_complexity,
     defaults.function_docstring,
+    defaults.multiline_docstring,
     defaults.single_line_if_header,
     defaults.arrange_act_assert,
     defaults.no_try_or_else_in_tests,

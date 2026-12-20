@@ -40,6 +40,24 @@ def test_independent_test_rules(options: str, disabled: set[str]) -> None:
     assert test_rules - enabled == disabled
 
 
+@param("", ["function_docstring", "multiline_docstring"])
+@param('ignore = ["multiline_docstring"]', ["function_docstring"])
+@param('ignore = ["function_docstring"]', ["multiline_docstring"])
+@param("defaults = false", [])
+def test_independent_docstring_rules(options: str, expected: list[str]) -> None:
+    """
+    Enable both docstring rules by default and allow either to run alone.
+    """
+    config = lint_config(options)
+    source = 'def missing(): pass\ndef inline(): "Inline."'
+    from engtest.lint import check
+    from engtest.lint._settings import load_settings
+
+    rules = load_settings(config).rules([])
+
+    assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
+
+
 def test_configured_rules() -> None:
     """
     Apply both limits and ignore only the requested rule.

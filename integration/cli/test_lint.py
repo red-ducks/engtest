@@ -184,7 +184,7 @@ def test_lint_rejects_split_if_headers() -> None:
     assert findings == [
         ("single_line_if_header", 1, 1),
         ("single_line_if_header", 9, 1),
-        ("single_line_if_header", 16, 9),
+        ("single_line_if_header", 18, 9),
     ]
 
 
