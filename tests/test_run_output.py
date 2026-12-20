@@ -28,6 +28,9 @@ class Terminal(io.StringIO):
         return True
 
 
+# --- Helpers ---
+
+
 def passing_report(stream: io.StringIO, **environment: str) -> str:
     """
     Render a single passing case in a controlled environment.
@@ -36,6 +39,31 @@ def passing_report(stream: io.StringIO, **environment: str) -> str:
     with patch.dict(os.environ, {"TERM": "xterm", **environment}, clear=True), redirect_stdout(stream):
         report(run, TracePaths())
     return stream.getvalue()
+
+
+@contextmanager
+def terminal_output(columns: int = 80) -> Generator[tuple[Terminal, Terminal]]:
+    """
+    Capture both interactive streams in a terminal with a known width.
+    """
+    out, err = Terminal(), Terminal()
+    with (
+        patch.dict(os.environ, {"TERM": "xterm", "COLUMNS": str(columns)}, clear=True),
+        redirect_stdout(out),
+        redirect_stderr(err),
+    ):
+        yield out, err
+
+
+def abort_discovery() -> None:
+    """
+    Simulate an exception before any Test Cases start running.
+    """
+    with run_progress():
+        raise RuntimeError("aborted")
+
+
+# --- Tests ---
 
 
 def test_pass_summary() -> None:
@@ -84,60 +112,6 @@ def test_dumb_terminal() -> None:
     A terminal without colour support gets plain text.
     """
     assert passing_report(Terminal(), TERM="dumb") == "PASS: 1 test passed in 0.25s\n"
-
-
-def test_failed_run() -> None:
-    """
-    Highlight failure details without interpreting markup or splitting replay commands.
-    """
-    target = "tests/test_cart.py::test_discount[red]"
-    failure = Failure("AssertionError", "", "", ("test_cart.py", 9), "", [])
-    diff = ValueDifference("[0]", "changed", "90", "100")
-    assertion = AssertionDetails("assert prices == [90]", "[90]", "[100]", (diff,))
-    case = TestResult(target, 0.1, failure, assertion=assertion)
-    run = RunResult(Path.cwd(), target, 42, 0.25, [case, case], [], CapturedOutput())
-    stream = Terminal()
-
-    with patch.dict(os.environ, {"TERM": "xterm", "COLUMNS": "20"}, clear=True), redirect_stdout(stream):
-        report(run, TracePaths())
-
-    output = stream.getvalue()
-    assert output.count("\n\n\x1b[1;31mFAIL " + target) == 2
-    assert "36m  Location: test_cart.py:9" in output
-    assert "32m  Expected: [90]" in output
-    assert "31m  Actual: [100]" in output
-    assert "32mexpected 90" in output
-    assert "31mgot 100" in output
-    assert f"engtest --seed 42 -- '{target}'" in output
-
-
-def test_discovery_error_streams() -> None:
-    """
-    Redirected summaries stay plain when stderr is interactive.
-    """
-    error = DiscoveryError("test_cart.py", "invalid row")
-    run = RunResult(Path.cwd(), None, None, 0.1, [], [error], CapturedOutput())
-    out, err = io.StringIO(), Terminal()
-
-    with patch.dict(os.environ, {"TERM": "xterm"}, clear=True), redirect_stdout(out), redirect_stderr(err):
-        report(run, TracePaths())
-
-    assert out.getvalue() == "FAIL: 0 passed, 0 failed, 1 discovery error in 0.10s\nReplay: engtest\n"
-    assert "31mERROR test_cart.py: invalid row" in err.getvalue()
-
-
-@contextmanager
-def terminal_output(columns: int = 80) -> Generator[tuple[Terminal, Terminal]]:
-    """
-    Capture both interactive streams in a terminal with a known width.
-    """
-    out, err = Terminal(), Terminal()
-    with (
-        patch.dict(os.environ, {"TERM": "xterm", "COLUMNS": str(columns)}, clear=True),
-        redirect_stdout(out),
-        redirect_stderr(err),
-    ):
-        yield out, err
 
 
 def test_interactive_progress() -> None:
@@ -206,24 +180,6 @@ def test_progress_throttles_counts() -> None:
     assert "3/3" in err.getvalue()
 
 
-def abort_discovery() -> None:
-    """
-    Simulate an exception before any Test Cases start running.
-    """
-    with run_progress():
-        raise RuntimeError("aborted")
-
-
-def test_progress_clears_on_error() -> None:
-    """
-    Keep the message and cleanup on a single narrow line when Discovery aborts.
-    """
-    with terminal_output(12) as (_, err):
-        expect_error(RuntimeError, abort_discovery)
-
-    assert err.getvalue() == "Discovering\r           \r"
-
-
 def test_narrow_progress() -> None:
     """
     Keep the count visible when the full running message would wrap.
@@ -253,3 +209,56 @@ def test_partial_progress() -> None:
 
     assert "1/2" in err.getvalue()
     assert "2/2" not in err.getvalue()
+
+
+# --- Failures ---
+
+
+def test_failed_run() -> None:
+    """
+    Highlight failure details without interpreting markup or splitting replay commands.
+    """
+    target = "tests/test_cart.py::test_discount[red]"
+    failure = Failure("AssertionError", "", "", ("test_cart.py", 9), "", [])
+    diff = ValueDifference("[0]", "changed", "90", "100")
+    assertion = AssertionDetails("assert prices == [90]", "[90]", "[100]", (diff,))
+    case = TestResult(target, 0.1, failure, assertion=assertion)
+    run = RunResult(Path.cwd(), target, 42, 0.25, [case, case], [], CapturedOutput())
+    stream = Terminal()
+
+    with patch.dict(os.environ, {"TERM": "xterm", "COLUMNS": "20"}, clear=True), redirect_stdout(stream):
+        report(run, TracePaths())
+
+    output = stream.getvalue()
+    assert output.count("\n\n\x1b[1;31mFAIL " + target) == 2
+    assert "36m  Location: test_cart.py:9" in output
+    assert "32m  Expected: [90]" in output
+    assert "31m  Actual: [100]" in output
+    assert "32mexpected 90" in output
+    assert "31mgot 100" in output
+    assert f"engtest --seed 42 -- '{target}'" in output
+
+
+def test_discovery_error_streams() -> None:
+    """
+    Redirected summaries stay plain when stderr is interactive.
+    """
+    error = DiscoveryError("test_cart.py", "invalid row")
+    run = RunResult(Path.cwd(), None, None, 0.1, [], [error], CapturedOutput())
+    out, err = io.StringIO(), Terminal()
+
+    with patch.dict(os.environ, {"TERM": "xterm"}, clear=True), redirect_stdout(out), redirect_stderr(err):
+        report(run, TracePaths())
+
+    assert out.getvalue() == "FAIL: 0 passed, 0 failed, 1 discovery error in 0.10s\nReplay: engtest\n"
+    assert "31mERROR test_cart.py: invalid row" in err.getvalue()
+
+
+def test_progress_clears_on_error() -> None:
+    """
+    Keep the message and cleanup on a single narrow line when Discovery aborts.
+    """
+    with terminal_output(12) as (_, err):
+        expect_error(RuntimeError, abort_discovery)
+
+    assert err.getvalue() == "Discovering\r           \r"

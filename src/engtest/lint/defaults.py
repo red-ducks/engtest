@@ -12,14 +12,22 @@ import libcst as cst
 from engtest.discovery import TEST_FILE_PATTERN
 from engtest.lint import Function, IfHeader, Rule, rule
 from engtest.lint._complexity import complexity
-from engtest.lint._source import is_indented
+from engtest.lint._sections import check_sections
+from engtest.lint._source import _Module, is_indented
+
+
+def _is_test_file(path: str) -> bool:
+    """
+    Recognize Test Files in any directory.
+    """
+    return fnmatch.fnmatchcase(Path(path).name, TEST_FILE_PATTERN)
 
 
 def _is_test(function: Function) -> bool:
     """
     Match module-level test definitions in Test Files in any directory.
     """
-    if not function.name.startswith("test_") or not fnmatch.fnmatchcase(Path(function.path).name, TEST_FILE_PATTERN):
+    if not function.name.startswith("test_") or not _is_test_file(function.path):
         return False
     return not is_indented(function.source)
 
@@ -156,3 +164,12 @@ def function_docstring(function: Function) -> None:
     """
     docstring = function.docstring or ""
     assert docstring.strip(), "Function must have a nonblank docstring"
+
+
+@rule
+def test_file_sections(module: _Module) -> None:
+    """
+    Keep helpers, tests and failure cases in separate ordered sections.
+    """
+    if _is_test_file(module.path):
+        check_sections(module.tree)

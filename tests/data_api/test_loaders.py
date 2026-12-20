@@ -6,6 +6,8 @@ from pathlib import Path
 
 from engtest import Case, TestDataError, data, expect_error, param
 
+# --- Tests ---
+
 
 def test_loads_local_json_and_explicit_shared_data() -> None:
     """
@@ -48,6 +50,9 @@ def test_loads_text_bytes_csv_and_toml() -> None:
         {"merchant": "Cafe\nAnnex", "amount": "5"},
     ]
     assert data.toml("parser.toml") == {"parser": {"strict": True, "version": 2}}
+
+
+# --- Failures ---
 
 
 @param("../test_loaders.py", "use a relative path")

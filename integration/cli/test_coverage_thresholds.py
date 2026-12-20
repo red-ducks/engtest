@@ -18,6 +18,9 @@ from integration.cli_support import (
 FIXTURE = Path(__file__).parent / "data" / "coverage-thresholds"
 
 
+# --- Helpers ---
+
+
 def prepare_project(root: Path, replacement: str | None = None) -> None:
     """
     Install a production fixture with both executed and unimported source.
@@ -36,6 +39,9 @@ def configure(root: Path, *settings: str, source: str = 'source = "app"') -> Non
     Write coverage settings for the fixture's production source directory.
     """
     write(root, "pyproject.toml", "[tool.engtest.coverage]", source, *settings)
+
+
+# --- Failures ---
 
 
 @param("0", "83.33333333333333333333333333", "50", 0, "")

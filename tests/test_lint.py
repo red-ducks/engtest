@@ -4,45 +4,6 @@ Exercise lint rules through the source-string API.
 
 from engtest import param
 
-
-def test_rule_receives_functions() -> None:
-    """
-    Report a violation for each function whose line count fails the rule.
-    """
-    source = "def first():\n    pass\n\ndef second():\n    pass\n"
-    from engtest.lint import check
-    from tests.lint_fixtures import require_short_function
-
-    violations = check(require_short_function, source)
-
-    assert [violation.line for violation in violations] == [1, 4]
-    assertion = violations[0].assertion
-    assert assertion is not None
-    assert assertion.expected == "1"
-    assert assertion.actual == "2"
-
-
-def test_function_length_limit() -> None:
-    """
-    Accept 50 physical lines and report a function with 51.
-    """
-    source = (
-        "@decorator\ndef at_limit():\n"
-        + "    pass\n" * 48
-        + "\nasync def over_limit():\n"
-        + "    # Keep this comment in the line count.\n\n"
-        + "    pass\n" * 48
-    )
-    from engtest.lint import check
-    from engtest.lint.defaults import function_length
-
-    violations = check(function_length, source)
-
-    assert [(item.function, item.message) for item in violations] == [
-        ("over_limit", "Function has 51 lines, limit is 50")
-    ]
-
-
 VALID = """\
 def test_addition():
     number = 10
@@ -80,6 +41,71 @@ WITH_PHASE_COMMENTS = (
     .replace("    result", "    # Act\n    result")
     .replace("    assert", "    # Assert\n    assert")
 )
+
+
+# --- Tests ---
+
+
+def test_function_and_block_source() -> None:
+    """
+    Expose the original formatting and immediate statement fragments.
+    """
+    source = (
+        "@marker\r\n"
+        "async def decorated():\r\n"
+        '    """Keep me in the function source."""\r\n'
+        "    first = 1; second = 2  # inline\r\n"
+        "\r\n"
+        "    # Verify the values.\r\n"
+        "    assert first < second"
+    )
+    from engtest.lint import check
+    from tests.lint_fixtures import inspect_source
+
+    violations = check(inspect_source, source)
+
+    assert violations == []
+
+
+# --- Failures ---
+
+
+def test_rule_receives_functions() -> None:
+    """
+    Report a violation for each function whose line count fails the rule.
+    """
+    source = "def first():\n    pass\n\ndef second():\n    pass\n"
+    from engtest.lint import check
+    from tests.lint_fixtures import require_short_function
+
+    violations = check(require_short_function, source)
+
+    assert [violation.line for violation in violations] == [1, 4]
+    assertion = violations[0].assertion
+    assert assertion is not None
+    assert assertion.expected == "1"
+    assert assertion.actual == "2"
+
+
+def test_function_length_limit() -> None:
+    """
+    Accept 50 physical lines and report a function with 51.
+    """
+    source = (
+        "@decorator\ndef at_limit():\n"
+        + "    pass\n" * 48
+        + "\nasync def over_limit():\n"
+        + "    # Keep this comment in the line count.\n\n"
+        + "    pass\n" * 48
+    )
+    from engtest.lint import check
+    from engtest.lint.defaults import function_length
+
+    violations = check(function_length, source)
+
+    assert [(item.function, item.message) for item in violations] == [
+        ("over_limit", "Function has 51 lines, limit is 50")
+    ]
 
 
 @param(VALID, None)
@@ -144,27 +170,6 @@ def test_arrange_act_assert_matches_test_files(path: str, expected: int) -> None
     assert len(violations) == expected
 
 
-def test_function_and_block_source() -> None:
-    """
-    Expose the original formatting and immediate statement fragments.
-    """
-    source = (
-        "@marker\r\n"
-        "async def decorated():\r\n"
-        '    """Keep me in the function source."""\r\n'
-        "    first = 1; second = 2  # inline\r\n"
-        "\r\n"
-        "    # Verify the values.\r\n"
-        "    assert first < second"
-    )
-    from engtest.lint import check
-    from tests.lint_fixtures import inspect_source
-
-    violations = check(inspect_source, source)
-
-    assert violations == []
-
-
 def test_functions_in_nested_scopes() -> None:
     """
     Visit methods and nested functions at their own source locations.
@@ -198,3 +203,16 @@ def test_single_line_if_header() -> None:
     violations = check(single_line_if_header, source)
 
     assert [item.line for item in violations] == [2, 5]
+
+
+def test_rule_requires_a_supported_source_type() -> None:
+    """
+    Reject an annotation that compares equal to every source type.
+    """
+    from engtest import expect_error
+    from engtest.lint import rule
+    from tests.lint_fixtures import invalid_annotation
+
+    error = expect_error(TypeError, rule, invalid_annotation)
+
+    assert "must be annotated" in str(error)

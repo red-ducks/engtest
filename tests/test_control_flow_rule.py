@@ -5,6 +5,26 @@ from engtest import param
 DEFINITIONS = Path(__file__).parent / "data" / "lint_test_control_flow" / "definitions.py.txt"
 
 
+# --- Tests ---
+
+
+@param("tests/helpers.py")
+def test_ignores_files_outside_the_test_scope(path: str) -> None:
+    """
+    Leave production files and non-test suite modules outside the rule.
+    """
+    source = DEFINITIONS.read_text(encoding="utf-8")
+    from engtest.lint import check
+    from engtest.lint.defaults import no_try_or_else_in_tests
+
+    violations = check(no_try_or_else_in_tests, source, path=path)
+
+    assert violations == []
+
+
+# --- Failures ---
+
+
 @param("src/test_examples.py")
 @param("test_examples.py")
 @param("tests/test_examples.py")
@@ -27,20 +47,6 @@ def test_reports_forbidden_control_flow(path: str) -> None:
         ("test_nested_else", "Replace the else clause with a separate test case or an early exit"),
         ("test_loop_else", "Replace the else clause with a separate test case or an early exit"),
     ]
-
-
-@param("tests/helpers.py")
-def test_ignores_files_outside_the_test_scope(path: str) -> None:
-    """
-    Leave production files and non-test suite modules outside the rule.
-    """
-    source = DEFINITIONS.read_text(encoding="utf-8")
-    from engtest.lint import check
-    from engtest.lint.defaults import no_try_or_else_in_tests
-
-    violations = check(no_try_or_else_in_tests, source, path=path)
-
-    assert violations == []
 
 
 @param("src/test_examples.py", ["test_nested_else", "test_if_and_elif"])

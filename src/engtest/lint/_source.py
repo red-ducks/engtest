@@ -43,7 +43,13 @@ class IfHeader:
     path: str
 
 
-SourceObject = Function | IfHeader
+@dataclass(frozen=True, slots=True)
+class _Module:
+    tree: libcst.Module
+    path: str
+
+
+SourceObject = Function | IfHeader | _Module
 
 
 @dataclass(frozen=True)
@@ -241,4 +247,4 @@ def source_objects(source: str, path: str = "<string>") -> list[tuple[SourceObje
         path,
     )
     wrapper.visit(visitor)
-    return visitor.objects
+    return [(_Module(wrapper.module, path), CodePosition(1, 0)), *visitor.objects]

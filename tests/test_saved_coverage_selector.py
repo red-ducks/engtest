@@ -14,6 +14,8 @@ from unittest.mock import patch
 from engtest import data, param
 from engtest.coverage_report import report_saved_coverage
 
+# --- Helpers ---
+
 
 def project() -> Path:
     """
@@ -40,6 +42,9 @@ def project() -> Path:
     payload = {"schema_version": 2, "mode": "branches", "shards": [{"files": {"subject.py": record}}]}
     (saved / "coverage.json").write_text(json.dumps(payload))
     return root
+
+
+# --- Tests ---
 
 
 @param(".", "return 1", "return 2")
@@ -97,6 +102,9 @@ def test_group_unions_case_branches_and_lines() -> None:
         report_saved_coverage(root, test="tests/test_math.py::test_choose")
 
     assert "subject.py  75.0%  100.0%" in stream.getvalue()
+
+
+# --- Failures ---
 
 
 def test_selected_evidence_status() -> None:

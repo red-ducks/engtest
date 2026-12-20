@@ -12,6 +12,9 @@ from integration.cli_support import invoke_cli, run_engtest
 DISCOVERY_PROJECT = Path(__file__).parent / "data" / "lint-discovery" / "project"
 
 
+# --- Helpers ---
+
+
 def discovery_project(configured: bool = True) -> Path:
     """
     Copy the lint discovery fixture into a temporary project.
@@ -22,6 +25,48 @@ def discovery_project(configured: bool = True) -> Path:
     if not configured:
         (root / "pyproject.toml").unlink()
     return root
+
+
+def _install_rule_layout(root: Path, layout: str) -> None:
+    """
+    Set up a project with absent, empty, or broken default rules.
+    """
+    rule_file = root / "lint/rules.py"
+    if layout == "missing":
+        rule_file.rename(rule_file.with_name("not_rules.py"))
+        return
+    shutil.copyfile(DISCOVERY_PROJECT.parent / layout, rule_file)
+
+
+# --- Tests ---
+
+
+def test_lint_accepts_explicit_target() -> None:
+    """
+    Restrict checking to the requested file and emit parseable JSON.
+    """
+    root = data.tempdir("projects/lint")
+
+    result = run_engtest(root, "lint", "--json", "src/passing.py")
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"errors": [], "violations": []}
+
+
+def test_lint_skips_when_no_rules_are_enabled() -> None:
+    """
+    Skip checking when defaults are off and discovery finds no project rules.
+    """
+    root = discovery_project()
+    _install_rule_layout(root, "missing")
+
+    result = run_engtest(root, "lint")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert "no lint rules enabled" in result.stdout
+
+
+# --- Failures ---
 
 
 @param(True, [], ["a_one_line", "z_allowed_name"])
@@ -113,17 +158,6 @@ def test_lint_reports_broken_project_rules() -> None:
     assert "lint/rules.py: RuntimeError: rule import failed" in report["errors"][0]
 
 
-def _install_rule_layout(root: Path, layout: str) -> None:
-    """
-    Set up a project with absent, empty, or broken default rules.
-    """
-    rule_file = root / "lint/rules.py"
-    if layout == "missing":
-        rule_file.rename(rule_file.with_name("not_rules.py"))
-        return
-    shutil.copyfile(DISCOVERY_PROJECT.parent / layout, rule_file)
-
-
 def test_lint_rejects_split_if_headers() -> None:
     """
     Report the keyword for split headers and allow multiline bodies.
@@ -171,18 +205,6 @@ def test_lint_reports_all_source_violations() -> None:
     assert not result.stderr
 
 
-def test_lint_accepts_explicit_target() -> None:
-    """
-    Restrict checking to the requested file and emit parseable JSON.
-    """
-    root = data.tempdir("projects/lint")
-
-    result = run_engtest(root, "lint", "--json", "src/passing.py")
-
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {"errors": [], "violations": []}
-
-
 def test_lint_reports_errors_alongside_violations() -> None:
     """
     Report source and rule errors while retaining all other findings.
@@ -204,16 +226,3 @@ def test_lint_reports_errors_alongside_violations() -> None:
         "second",
         "first",
     ]
-
-
-def test_lint_skips_when_no_rules_are_enabled() -> None:
-    """
-    Skip checking when defaults are off and discovery finds no project rules.
-    """
-    root = discovery_project()
-    _install_rule_layout(root, "missing")
-
-    result = run_engtest(root, "lint")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert "no lint rules enabled" in result.stdout

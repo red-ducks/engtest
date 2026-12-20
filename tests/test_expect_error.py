@@ -13,11 +13,28 @@ class InvalidAge(ValueError):
         self.value = value
 
 
+# --- Helpers ---
+
+
 def raise_error(error: BaseException) -> None:
     """
     Raise the supplied exception instance.
     """
     raise error
+
+
+def _propagated_error(expected: type[Exception], original: BaseException) -> BaseException:
+    """
+    Observe exceptions that escape expect_error without using it to catch them.
+    """
+    try:
+        expect_error(expected, raise_error, original)
+    except (KeyError, KeyboardInterrupt, SystemExit) as error:
+        return error
+    raise AssertionError(f"expected {type(original).__name__} to propagate")
+
+
+# --- Failures ---
 
 
 def test_captures_original_exception() -> None:
@@ -85,14 +102,3 @@ def test_propagates_process_control(signal_type: type[BaseException]) -> None:
     propagated = _propagated_error(Exception, signal)
 
     assert propagated is signal
-
-
-def _propagated_error(expected: type[Exception], original: BaseException) -> BaseException:
-    """
-    Observe exceptions that escape expect_error without using it to catch them.
-    """
-    try:
-        expect_error(expected, raise_error, original)
-    except (KeyError, KeyboardInterrupt, SystemExit) as error:
-        return error
-    raise AssertionError(f"expected {type(original).__name__} to propagate")

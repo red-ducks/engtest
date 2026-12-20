@@ -12,6 +12,41 @@ from integration.cli_support import (
     write,
 )
 
+# --- Tests ---
+
+
+@param("*", ["test_math.py::test_addition", "test_math.py::test_success"])
+@param("*add*tion", ["test_math.py::test_addition"])
+def test_function_pattern_supports_leading_and_multiple_wildcards(pattern: str, expected: list[str]) -> None:
+    """
+    A pattern can match the whole file or constrain parts of a name.
+    """
+    root = data.tempdir()
+    write(root, "test_math.py", ADDITION_TEST, PASSING_TEST)
+
+    result = run_engtest(root, f"test_math.py::{pattern}")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert sorted(executed_ids(root)) == expected
+
+
+@param("test_addition")
+@param("test_add*")
+def test_function_selection_skips_non_string_module_keys(pattern: str) -> None:
+    """
+    A module can contain globals that cannot be Python function names.
+    """
+    root = data.tempdir()
+    write(root, "test_math.py", "globals()[1] = None\n", ADDITION_TEST)
+
+    result = run_engtest(root, f"test_math.py::{pattern}")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert executed_ids(root) == ["test_math.py::test_addition"]
+
+
+# --- Failures ---
+
 
 def test_file_selection_reports_only_the_selected_file() -> None:
     """
@@ -58,36 +93,6 @@ def test_function_selection_reports_only_the_selected_failure() -> None:
     assert "Message: deliberate failure" in result.stdout
     assert "0 passed, 1 failed" in result.stdout
     assert "test_success" not in result.stdout
-
-
-@param("*", ["test_math.py::test_addition", "test_math.py::test_success"])
-@param("*add*tion", ["test_math.py::test_addition"])
-def test_function_pattern_supports_leading_and_multiple_wildcards(pattern: str, expected: list[str]) -> None:
-    """
-    A pattern can match the whole file or constrain parts of a name.
-    """
-    root = data.tempdir()
-    write(root, "test_math.py", ADDITION_TEST, PASSING_TEST)
-
-    result = run_engtest(root, f"test_math.py::{pattern}")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert sorted(executed_ids(root)) == expected
-
-
-@param("test_addition")
-@param("test_add*")
-def test_function_selection_skips_non_string_module_keys(pattern: str) -> None:
-    """
-    A module can contain globals that cannot be Python function names.
-    """
-    root = data.tempdir()
-    write(root, "test_math.py", "globals()[1] = None\n", ADDITION_TEST)
-
-    result = run_engtest(root, f"test_math.py::{pattern}")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert executed_ids(root) == ["test_math.py::test_addition"]
 
 
 @param()

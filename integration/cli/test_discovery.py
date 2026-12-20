@@ -16,6 +16,8 @@ from integration.cli_support import (
     write,
 )
 
+# --- Tests ---
+
 
 def test_recursive_discovery_reports_passes_with_distinct_ids() -> None:
     """
@@ -101,6 +103,9 @@ def test_directory_target_outside_working_directory() -> None:
 
     assert result.returncode == 0, result.stderr + result.stdout
     assert executed_ids(root) == [f"{path.as_posix()}::test_success"]
+
+
+# --- Failures ---
 
 
 @param()

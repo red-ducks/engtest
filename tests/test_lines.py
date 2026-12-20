@@ -15,6 +15,22 @@ from engtest.lines_report import Counts, count_python, report_lines
 FIXTURES = Path(__file__).parent / "data/lines"
 
 
+# --- Helpers ---
+
+
+def report(root: Path, path: Path | None = None) -> tuple[int, list[str], str]:
+    """
+    Capture printable rows independently of column padding.
+    """
+    out, err = StringIO(), StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        status = report_lines(root, path)
+    return status, [" ".join(row.split()) for row in out.getvalue().splitlines() if row], err.getvalue()
+
+
+# --- Tests ---
+
+
 def test_python_lines() -> None:
     """
     Count real docstrings as comments and preserve mixed lines and string content.
@@ -67,16 +83,6 @@ def test_overview() -> None:
     ]
 
 
-def report(root: Path, path: Path | None = None) -> tuple[int, list[str], str]:
-    """
-    Capture printable rows independently of column padding.
-    """
-    out, err = StringIO(), StringIO()
-    with redirect_stdout(out), redirect_stderr(err):
-        status = report_lines(root, path)
-    return status, [" ".join(row.split()) for row in out.getvalue().splitlines() if row], err.getvalue()
-
-
 def test_drill_down() -> None:
     """
     Keep all tied rows in path order and report invalid input alongside valid files.
@@ -100,23 +106,6 @@ def test_drill_down() -> None:
     assert [row.split()[-1] for row in rows[3:]] == [f"src/{letter}.md" for letter in "abcdefghijk"]
 
 
-@param("other.txt", "expected")
-@param("missing.py", "No such file")
-@param("link.md", "symbolic")
-def test_invalid_path(name: str, reason: str) -> None:
-    """
-    Explain unsupported, missing and linked targets.
-    """
-    root = data.tempdir()
-    (root / "other.txt").touch()
-    (root / "link.md").symlink_to(root / "other.txt")
-
-    status, _, errors = report(root, Path(name))
-
-    assert status == 2
-    assert name in errors and reason in errors
-
-
 def test_overview_limit() -> None:
     """
     Limit the overview while retaining all files in totals and escaping control characters.
@@ -132,6 +121,26 @@ def test_overview_limit() -> None:
     assert rows[5] == r"3 0 0 1 2 large\nfile.md"
     assert len(rows[5:]) == 10
     assert rows[-1].endswith("i.md")
+
+
+# --- Failures ---
+
+
+@param("other.txt", "expected")
+@param("missing.py", "No such file")
+@param("link.md", "symbolic")
+def test_invalid_path(name: str, reason: str) -> None:
+    """
+    Explain unsupported, missing and linked targets.
+    """
+    root = data.tempdir()
+    (root / "other.txt").touch()
+    (root / "link.md").symlink_to(root / "other.txt")
+
+    status, _, errors = report(root, Path(name))
+
+    assert status == 2
+    assert name in errors and reason in errors
 
 
 def test_without_git() -> None:

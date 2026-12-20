@@ -22,6 +22,8 @@ from engtest.failures import Failure
 from engtest.selection import Selection
 
 FIXTURES = Path(__file__).parent / "data" / "coverage-report"
+PATH = "test_replace.py::test_path"
+KEEP = "test_replace.py::test_keep"
 
 
 class Terminal(io.StringIO):
@@ -30,6 +32,9 @@ class Terminal(io.StringIO):
         Simulate an interactive output stream.
         """
         return True
+
+
+# --- Helpers ---
 
 
 def terminal_coverage(root: Path, file: Path | None = None, /, **environment: str) -> str:
@@ -84,6 +89,77 @@ def _remove_attribution(coverage: RunCoverage, remove: tuple[str, ...], empty_ar
         del source["observed_branches"]["case:" + PATH]
     if empty_arcs:
         source["observed_arcs"]["case:" + PATH] = []
+
+
+def report(root: Path, name: str | None = None, *, test: str | None = None) -> str:
+    """
+    Capture the redirected summary or annotated source.
+    """
+    stream = io.StringIO()
+    with redirect_stdout(stream):
+        report_saved_coverage(root, Path(name) if name else None, test=test)
+    return stream.getvalue()
+
+
+def project() -> Path:
+    """
+    Provide a branch with a return and an implicit exit.
+    """
+    root = data.tempdir()
+    shutil.copy(FIXTURES / "production.py.txt", root / "production.py")
+    shutil.copy(FIXTURES / "test_replace.py.txt", root / "test_replace.py")
+    (root / ".engtest").mkdir()
+    return root
+
+
+def record(path: Path, contexts: dict[str, list[int]]) -> FileCoverage:
+    """
+    Record line hits and entry arcs before adding any conditional exits.
+    """
+    return FileCoverage(
+        sha256_at_export=hashlib.sha256(path.read_bytes()).hexdigest(),
+        contexts=contexts,
+        observed_arcs={key: [(-1, hits[0])] for key, hits in contexts.items()},
+        possible_branches=[],
+        observed_branches={key: [] for key in contexts},
+    )
+
+
+def observations(root: Path, *, rerun: bool = False) -> RunCoverage:
+    """
+    Model a worker taking the early return, then a serial Target taking the exit.
+    """
+    owner = "case:" + PATH
+    other = "case:" + KEEP
+    exit_arc = (2, -1) if rerun else (2, 3)
+    contexts = {"discovery": [1, 6], owner: [2] if rerun else [2, 3]}
+    test_lines = {owner: [7]}
+    if not rerun:
+        contexts[other] = [7]
+        test_lines[other] = [11]
+    source = record(root / "production.py", contexts)
+    source["possible_branches"] = [(2, 3), (2, -1)]
+    source["observed_arcs"][owner].append(exit_arc)
+    source["observed_branches"][owner] = [exit_arc]
+    tests = record(root / "test_replace.py", test_lines)
+    shard = CoverageShard(
+        id="serial" if rerun else "worker-1", files={"production.py": source, "test_replace.py": tests}
+    )
+    coverage = RunCoverage([str(root)], 0 if rerun else 2, [shard])
+    coverage.initial_digests = {name: file["sha256_at_export"] for name, file in shard["files"].items()}
+    return coverage
+
+
+def save_full_run(root: Path) -> None:
+    """
+    Publish observations for both cases.
+    """
+    results = [TestResult(name, 0, None) for name in (PATH, KEEP)]
+    run = RunResult(root, None, None, 0, results, [], CapturedOutput())
+    update_snapshot(run, observations(root), {PATH, KEEP})
+
+
+# --- Tests ---
 
 
 def test_coverage_reads_line_only_runs() -> None:
@@ -171,135 +247,6 @@ def test_coverage_human_terminal_styles_source() -> None:
     assert "\x1b[32mhit" in source and "\x1b[31mmissed" in source
 
 
-def report(root: Path, name: str | None = None, *, test: str | None = None) -> str:
-    """
-    Capture the redirected summary or annotated source.
-    """
-    stream = io.StringIO()
-    with redirect_stdout(stream):
-        report_saved_coverage(root, Path(name) if name else None, test=test)
-    return stream.getvalue()
-
-
-def test_coverage_without_a_saved_run() -> None:
-    """
-    A first lookup leaves the project untouched.
-    """
-    root = data.tempdir()
-
-    result = report(root)
-
-    assert result.strip() == "No coverage stats available"
-    assert not (root / ".engtest").exists()
-
-
-def project() -> Path:
-    """
-    Provide a branch with a return and an implicit exit.
-    """
-    root = data.tempdir()
-    shutil.copy(FIXTURES / "production.py.txt", root / "production.py")
-    shutil.copy(FIXTURES / "test_replace.py.txt", root / "test_replace.py")
-    (root / ".engtest").mkdir()
-    return root
-
-
-PATH = "test_replace.py::test_path"
-KEEP = "test_replace.py::test_keep"
-
-
-def record(path: Path, contexts: dict[str, list[int]]) -> FileCoverage:
-    """
-    Record line hits and entry arcs before adding any conditional exits.
-    """
-    return FileCoverage(
-        sha256_at_export=hashlib.sha256(path.read_bytes()).hexdigest(),
-        contexts=contexts,
-        observed_arcs={key: [(-1, hits[0])] for key, hits in contexts.items()},
-        possible_branches=[],
-        observed_branches={key: [] for key in contexts},
-    )
-
-
-def observations(root: Path, *, rerun: bool = False) -> RunCoverage:
-    """
-    Model a worker taking the early return, then a serial Target taking the exit.
-    """
-    owner = "case:" + PATH
-    other = "case:" + KEEP
-    exit_arc = (2, -1) if rerun else (2, 3)
-    contexts = {"discovery": [1, 6], owner: [2] if rerun else [2, 3]}
-    test_lines = {owner: [7]}
-    if not rerun:
-        contexts[other] = [7]
-        test_lines[other] = [11]
-    source = record(root / "production.py", contexts)
-    source["possible_branches"] = [(2, 3), (2, -1)]
-    source["observed_arcs"][owner].append(exit_arc)
-    source["observed_branches"][owner] = [exit_arc]
-    tests = record(root / "test_replace.py", test_lines)
-    shard = CoverageShard(
-        id="serial" if rerun else "worker-1", files={"production.py": source, "test_replace.py": tests}
-    )
-    coverage = RunCoverage([str(root)], 0 if rerun else 2, [shard])
-    coverage.initial_digests = {name: file["sha256_at_export"] for name, file in shard["files"].items()}
-    return coverage
-
-
-def save_full_run(root: Path) -> None:
-    """
-    Publish observations for both cases.
-    """
-    results = [TestResult(name, 0, None) for name in (PATH, KEEP)]
-    run = RunResult(root, None, None, 0, results, [], CapturedOutput())
-    update_snapshot(run, observations(root), {PATH, KEEP})
-
-
-def test_coverage_rejects_saved_branches_after_source_changes() -> None:
-    """
-    Invalidate both percentages after a source edit.
-    """
-    root = project()
-    save_full_run(root)
-    (root / "production.py").write_text("# changed")
-
-    summary = report(root)
-
-    assert coverage_percentages(summary, "production.py") == ("-", "-")
-    assert "Stale" in summary
-
-
-def test_coverage_rejects_saved_source_after_changes() -> None:
-    """
-    Reject annotated source when the file has changed.
-    """
-    root = project()
-    save_full_run(root)
-    (root / "production.py").write_text("# changed")
-
-    source = report(root, "production.py")
-
-    assert source.strip() == "Source differs from the saved run: production.py"
-
-
-@param(("observed_arcs", "observed_branches"), False)
-@param(("observed_branches",), False)
-@param((), True)
-def test_coverage_reports_incomplete_branch_attribution(remove: tuple[str, ...], empty_arcs: bool) -> None:
-    """
-    Keep line percentages when saved branch attribution is incomplete.
-    """
-    root = project()
-    coverage = observations(root)
-    _remove_attribution(coverage, remove, empty_arcs)
-    run = RunResult(root, None, None, 0, [TestResult(PATH, 0, None), TestResult(KEEP, 0, None)], [], CapturedOutput())
-    write_diagnostics(run, coverage)
-
-    summary = report(root)
-
-    assert coverage_percentages(summary, "production.py") == ("100.0%", "-")
-
-
 def test_rerun_replaces_lines_and_branches_without_losing_skipped_hits() -> None:
     """
     Replace the worker's return while keeping the unselected case's hits.
@@ -315,41 +262,6 @@ def test_rerun_replaces_lines_and_branches_without_losing_skipped_hits() -> None
     assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
     assert "missed -> line 3" in source
     assert "hit -> exit" in source
-
-
-def test_renamed_test_file_invalidates_rerun_report() -> None:
-    """
-    Mark the rerun stale after renaming its test file.
-    """
-    root = project()
-    save_full_run(root)
-    run = RunResult(root, PATH, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput())
-    update_snapshot(run, observations(root, rerun=True), {PATH})
-    (root / "test_replace.py").rename(root / "test_renamed.py")
-
-    renamed = report(root)
-
-    assert "Stale" in renamed
-    assert "production.py" not in renamed
-
-
-def test_coverage_retains_cases_across_a_failed_target() -> None:
-    """
-    Mark a failed Target incomplete and preserve evidence outside it.
-    """
-    root = project()
-    save_full_run(root)
-    failure = Failure("AssertionError", "failed", "failed", None, "", [])
-    run = RunResult(root, PATH, None, 0, [TestResult(PATH, 0, failure)], [], CapturedOutput())
-    (root / ".engtest/runs/run-unpublished/run.json").mkdir(parents=True)
-
-    update_snapshot(run, observations(root, rerun=True), {PATH})
-
-    summary = report(root)
-    source = report(root, "production.py")
-    assert "Incomplete" in summary and "Incomplete" in source
-    assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
-    assert "hit         return 3" in source
 
 
 @param(("unit", "fast"), None, "Default suites unit, fast")
@@ -460,6 +372,101 @@ def test_unchanged_defaults_keep_discovery_coverage() -> None:
     after = report(root)
     assert coverage_percentages(before, "production.py") == ("100.0%", "50.0%")
     assert after == before
+
+
+# --- Failures ---
+
+
+def test_coverage_without_a_saved_run() -> None:
+    """
+    A first lookup leaves the project untouched.
+    """
+    root = data.tempdir()
+
+    result = report(root)
+
+    assert result.strip() == "No coverage stats available"
+    assert not (root / ".engtest").exists()
+
+
+def test_coverage_rejects_saved_branches_after_source_changes() -> None:
+    """
+    Invalidate both percentages after a source edit.
+    """
+    root = project()
+    save_full_run(root)
+    (root / "production.py").write_text("# changed")
+
+    summary = report(root)
+
+    assert coverage_percentages(summary, "production.py") == ("-", "-")
+    assert "Stale" in summary
+
+
+def test_coverage_rejects_saved_source_after_changes() -> None:
+    """
+    Reject annotated source when the file has changed.
+    """
+    root = project()
+    save_full_run(root)
+    (root / "production.py").write_text("# changed")
+
+    source = report(root, "production.py")
+
+    assert source.strip() == "Source differs from the saved run: production.py"
+
+
+@param(("observed_arcs", "observed_branches"), False)
+@param(("observed_branches",), False)
+@param((), True)
+def test_coverage_reports_incomplete_branch_attribution(remove: tuple[str, ...], empty_arcs: bool) -> None:
+    """
+    Keep line percentages when saved branch attribution is incomplete.
+    """
+    root = project()
+    coverage = observations(root)
+    _remove_attribution(coverage, remove, empty_arcs)
+    run = RunResult(root, None, None, 0, [TestResult(PATH, 0, None), TestResult(KEEP, 0, None)], [], CapturedOutput())
+    write_diagnostics(run, coverage)
+
+    summary = report(root)
+
+    assert coverage_percentages(summary, "production.py") == ("100.0%", "-")
+
+
+def test_renamed_test_file_invalidates_rerun_report() -> None:
+    """
+    Mark the rerun stale after renaming its test file.
+    """
+    root = project()
+    save_full_run(root)
+    run = RunResult(root, PATH, None, 0, [TestResult(PATH, 0, None)], [], CapturedOutput())
+    update_snapshot(run, observations(root, rerun=True), {PATH})
+    (root / "test_replace.py").rename(root / "test_renamed.py")
+
+    renamed = report(root)
+
+    assert "Stale" in renamed
+    assert "production.py" not in renamed
+
+
+def test_coverage_retains_cases_across_a_failed_target() -> None:
+    """
+    Mark a failed Target incomplete and preserve evidence outside it.
+    """
+    root = project()
+    save_full_run(root)
+    failure = Failure("AssertionError", "failed", "failed", None, "", [])
+    run = RunResult(root, PATH, None, 0, [TestResult(PATH, 0, failure)], [], CapturedOutput())
+    (root / ".engtest/runs/run-unpublished/run.json").mkdir(parents=True)
+
+    update_snapshot(run, observations(root, rerun=True), {PATH})
+
+    summary = report(root)
+    source = report(root, "production.py")
+    assert "Incomplete" in summary and "Incomplete" in source
+    assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
+    assert "hit         return 3" in source
 
 
 def test_failed_project_publication_keeps_default_report() -> None:

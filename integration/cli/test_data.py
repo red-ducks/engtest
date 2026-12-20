@@ -14,6 +14,8 @@ from integration.cli_support import (
     write,
 )
 
+# --- Helpers ---
+
 
 def _invalid_data_layout(root: Path, layout: str) -> Path:
     """
@@ -31,6 +33,54 @@ def _invalid_data_layout(root: Path, layout: str) -> Path:
         write(root, "tests/testdata/fixture.txt", "shared")
         location = directory / "fixture.txt"
     return location
+
+
+# --- Tests ---
+
+
+def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
+    """
+    Resolve local and shared files independently of the working directory.
+    """
+    root = data.tempdir("projects/outside-cwd")
+
+    result = run_engtest(root, "-n", "2", "project/tests/parser")
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert executed_ids(root) == [
+        "project/tests/parser/test_parser.py::test_parse[alpha.txt]",
+        "project/tests/parser/test_parser.py::test_parse[βeta.txt]",
+    ]
+
+
+@param("test_parse[sub/a[1].json]", "0", ["test_parse[sub/a[1].json]"])
+@param("test_case[second]", "0", ["test_case[second]"])
+@param("test_explicit[1]", "0", ["test_explicit[1]"])
+@param(
+    "test_parse*[sub/a[1].json]",
+    "0",
+    ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
+)
+@param(
+    "test_parse*[sub/a[1].json]",
+    "2",
+    ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
+)
+def test_selects_exact_row_of_each_matching_function(suffix: str, workers: str, expected: list[str]) -> None:
+    """
+    Exact row labels select one row per matching function in either execution mode.
+    """
+    root = data.tempdir("projects/row-selection")
+    target = f"./test_parser.py::{suffix}"
+
+    result = run_engtest(root, "-n", workers, target)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert sorted(executed_ids(root)) == [f"test_parser.py::{name}" for name in expected]
+    assert read_run(root)["target"] == target
+
+
+# --- Failures ---
 
 
 @param("0")
@@ -98,48 +148,6 @@ def test_only_the_failed_rows_data_paths_appear_in_its_trace(workers: str) -> No
         ],
     }
     assert (root / "tests/parser/testdata/inputs/bad.txt").read_text() == "bad"
-
-
-def test_data_resolves_from_the_test_file_when_launched_elsewhere() -> None:
-    """
-    Resolve local and shared files independently of the working directory.
-    """
-    root = data.tempdir("projects/outside-cwd")
-
-    result = run_engtest(root, "-n", "2", "project/tests/parser")
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert executed_ids(root) == [
-        "project/tests/parser/test_parser.py::test_parse[alpha.txt]",
-        "project/tests/parser/test_parser.py::test_parse[βeta.txt]",
-    ]
-
-
-@param("test_parse[sub/a[1].json]", "0", ["test_parse[sub/a[1].json]"])
-@param("test_case[second]", "0", ["test_case[second]"])
-@param("test_explicit[1]", "0", ["test_explicit[1]"])
-@param(
-    "test_parse*[sub/a[1].json]",
-    "0",
-    ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
-)
-@param(
-    "test_parse*[sub/a[1].json]",
-    "2",
-    ["test_parse[sub/a[1].json]", "test_parse_again[sub/a[1].json]"],
-)
-def test_selects_exact_row_of_each_matching_function(suffix: str, workers: str, expected: list[str]) -> None:
-    """
-    Exact row labels select one row per matching function in either execution mode.
-    """
-    root = data.tempdir("projects/row-selection")
-    target = f"./test_parser.py::{suffix}"
-
-    result = run_engtest(root, "-n", workers, target)
-
-    assert result.returncode == 0, result.stderr + result.stdout
-    assert sorted(executed_ids(root)) == [f"test_parser.py::{name}" for name in expected]
-    assert read_run(root)["target"] == target
 
 
 @param("files", "missing/*.json", "glob matched no file entries")

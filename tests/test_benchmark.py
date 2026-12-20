@@ -9,6 +9,8 @@ import sys
 from engtest import data, expect_error, param
 from scripts import benchmark
 
+# --- Tests ---
+
 
 def test_measure_command() -> None:
     """
@@ -22,17 +24,6 @@ def test_measure_command() -> None:
     assert metrics["peak_rss_bytes"] >= 0
     assert metrics["wall_seconds"] > 0
     assert metrics["cpu_seconds"] >= 0
-
-
-def test_failed_command() -> None:
-    """
-    Reject measurements from a failed invocation.
-    """
-    command = [sys.executable, "-c", "raise SystemExit(7)"]
-
-    error = expect_error(subprocess.CalledProcessError, benchmark.measure, command, data.tempdir(), {})
-
-    assert error.returncode == 7
 
 
 @param("fresh", "suite", 5, 0, False)
@@ -63,16 +54,6 @@ def test_workload(scenario: str, mode: str, executed: int, skipped: int, unexpec
         "resolved_workers": 2,
         "unexpected": unexpected,
     }
-
-
-def test_missing_diagnostics() -> None:
-    """
-    Never substitute a previous run when the command wrote no evidence.
-    """
-    error = expect_error(ValueError, benchmark.workload, set(), "fresh", 0)
-
-    assert "fresh" in str(error)
-    assert "run.json" in str(error)
 
 
 def test_medians() -> None:
@@ -112,3 +93,27 @@ def test_table() -> None:
     assert "1.25" in table
     assert "N/A" in table
     assert "MiB" in table and "3.0" in table
+
+
+# --- Failures ---
+
+
+def test_failed_command() -> None:
+    """
+    Reject measurements from a failed invocation.
+    """
+    command = [sys.executable, "-c", "raise SystemExit(7)"]
+
+    error = expect_error(subprocess.CalledProcessError, benchmark.measure, command, data.tempdir(), {})
+
+    assert error.returncode == 7
+
+
+def test_missing_diagnostics() -> None:
+    """
+    Never substitute a previous run when the command wrote no evidence.
+    """
+    error = expect_error(ValueError, benchmark.workload, set(), "fresh", 0)
+
+    assert "fresh" in str(error)
+    assert "run.json" in str(error)
