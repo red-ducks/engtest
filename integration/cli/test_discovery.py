@@ -52,9 +52,9 @@ def test_directory_target_runs_tests_in_its_tree(path_kind: str) -> None:
     write(root, "tests/unit/helper.py", "raise RuntimeError('not a test file')")
     write(root, "tests/other/test_runner.py", "raise RuntimeError('outside target')")
     write(root, "test_runner.py", "raise RuntimeError('outside target')")
-
     directory = pathlib.Path("tests/unit")
     target = root.resolve() / directory if path_kind == "absolute" else directory
+
     result = run_engtest(root, str(target))
 
     assert result.returncode == 0, result.stderr + result.stdout

@@ -12,7 +12,10 @@ from integration.cli_support import invoke_cli, run_engtest
 FIXTURES = Path(__file__).parent / "data" / "times"
 
 
-def test_times_limits_saved_cases() -> None:
+@param(10)
+@param(2, "--limit", "2")
+@param(11, "--limit", "0")
+def test_times_limits_saved_cases(count: int, *args: str) -> None:
     """
     Pass the requested limit to the saved report without truncating the total.
     """
@@ -35,16 +38,10 @@ def test_times_limits_saved_cases() -> None:
     ]
     total = "Total 3.567 min across 11 tests"
 
-    default = invoke_cli(root, "times")
-    limited = invoke_cli(root, "times", "--limit", "2")
-    complete = invoke_cli(root, "times", "--limit", "0")
+    result = invoke_cli(root, "times", *args)
 
-    assert default.returncode == 0, default.stderr + default.stdout
-    assert limited.returncode == 0, limited.stderr + limited.stdout
-    assert complete.returncode == 0, complete.stderr + complete.stdout
-    assert default.stdout.splitlines() == [*rows[:10], total]
-    assert limited.stdout.splitlines() == [*rows[:2], total]
-    assert complete.stdout.splitlines() == [*rows, total]
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.stdout.splitlines() == [*rows[:count], total]
 
 
 def test_times_without_diagnostics() -> None:
@@ -101,18 +98,38 @@ def test_times_does_not_fall_back_to_older_results(filename: str) -> None:
 
 def test_times_command_usage() -> None:
     """
-    Advertise the report and reject unexpected targets.
+    Advertise the times report in the command overview.
     """
     root = data.tempdir()
 
     overview = invoke_cli(root, "--help")
-    help_text = invoke_cli(root, "times", "--help")
-    extra = run_engtest(root, "times", "tests")
 
     assert "engtest times" in " ".join(overview.stdout.split())
+    assert not (root / ".engtest").exists()
+
+
+def test_times_help() -> None:
+    """
+    Describe the ordering and limit options for saved times.
+    """
+    root = data.tempdir()
+
+    help_text = invoke_cli(root, "times", "--help")
+
     assert help_text.returncode == 0, help_text.stderr
     assert "slowest to fastest" in " ".join(help_text.stdout.split())
     assert "--limit" in help_text.stdout and "10" in help_text.stdout and "0 for all" in help_text.stdout
+    assert not (root / ".engtest").exists()
+
+
+def test_times_rejects_targets() -> None:
+    """
+    Reject unexpected targets without creating a run.
+    """
+    root = data.tempdir()
+
+    extra = run_engtest(root, "times", "tests")
+
     assert extra.returncode == 2, extra.stderr + extra.stdout
     assert not (root / ".engtest").exists()
 
