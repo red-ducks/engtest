@@ -3,7 +3,7 @@ Check branch attribution for successive snapshots within a run.
 """
 
 import hashlib
-from contextlib import ExitStack
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -118,9 +118,8 @@ def test_identical_worker_arcs_reuse_exits_across_owners() -> None:
     first_error = analyzer.analyze(sources, {"choose.py": first})
     first["observed_branches"]["worker-discovery"].clear()
 
-    with ExitStack() as stack:
-        if BRANCH_REUSE_SUPPORTED:
-            stack.enter_context(patch.object(coverage.CoverageData, "add_arcs", side_effect=OSError("unavailable")))
+    unavailable = patch.object(coverage.CoverageData, "add_arcs", side_effect=OSError("unavailable"))
+    with unavailable if BRANCH_REUSE_SUPPORTED else nullcontext():
         second_error = analyzer.analyze(sources, {"choose.py": second})
 
     assert first_error is second_error is None

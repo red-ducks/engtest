@@ -5,6 +5,21 @@ from engtest import data, expect_error, param
 from engtest.git_snapshot import SnapshotError, read_git_snapshot, read_snapshot_bytes
 
 
+def _prepare_digest(path: pathlib.Path, state: str) -> str | None:
+    """
+    Capture the digest before changing the file or dropping the digest.
+    """
+    digest = read_git_snapshot(path.parent)[path.name]["digest"]
+    assert digest is not None
+    if state == "no_digest":
+        digest = None
+    if state == "changed":
+        path.write_bytes(b"# changed")
+    if state == "missing":
+        path.unlink()
+    return digest
+
+
 def test_snapshot_distinguishes_staged_bytes_from_working_bytes() -> None:
     """
     A staged edit remains visible after reverting the working file.
@@ -101,14 +116,7 @@ def test_snapshot_reads_only_matching_bytes(state: str, expected: bytes | None) 
     _git(root, "init", "-q")
     path = root / "empty.py"
     path.touch()
-    digest = read_git_snapshot(root)["empty.py"]["digest"]
-    assert digest is not None
-    if state == "no_digest":
-        digest = None
-    if state == "changed":
-        path.write_bytes(b"# changed")
-    if state == "missing":
-        path.unlink()
+    digest = _prepare_digest(path, state)
 
     contents = read_snapshot_bytes(path, digest)
 

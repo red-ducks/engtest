@@ -137,13 +137,14 @@ def test_displaced_collector_keeps_failed_result():
 
 def _linked_paths() -> tuple[Path, Path]:
     """
-    Prepare a project link path and a test source outside the project.
+    Create a symlink to a test file outside the project.
     """
     root = data.tempdir()
     external = data.tempdir()
     source = external / "suite.py"
     shutil.copy(FIXTURE / "test_thread.py.txt", source)
     link = root / "test_link.py"
+    link.symlink_to(source)
     return link, source
 
 
@@ -153,8 +154,6 @@ def test_symlinked_test_records_its_source_scope():
     """
     link, source = _linked_paths()
     root = link.parent
-    if not _create_symlink(link, source):
-        return
 
     targeted = run_engtest(root, link.name)
 
@@ -170,27 +169,14 @@ def test_full_run_flags_missing_external_source() -> None:
     """
     Flag missing externally linked source during full discovery.
     """
-    link, source = _linked_paths()
+    link, _ = _linked_paths()
     root = link.parent
-    if not _create_symlink(link, source):
-        return
 
     full = run_engtest(root)
 
     assert full.returncode == 0, full.stderr
     info = read_run(root)["coverage"]
     assert info["status"] == "partial" and "test_link.py" in info["reason"]
-
-
-def _create_symlink(link: Path, source: Path) -> bool:
-    """
-    Create a symbolic link when the platform supports it and grants access.
-    """
-    try:
-        link.symlink_to(source)
-    except (NotImplementedError, OSError):
-        return False
-    return True
 
 
 def test_parallel_row_ownership():

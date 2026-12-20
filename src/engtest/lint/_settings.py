@@ -15,6 +15,7 @@ _DEFAULTS: tuple[LintRule, ...] = (
     defaults.single_line_if_header,
     defaults.arrange_act_assert,
     defaults.no_try_or_else_in_tests,
+    defaults.no_if_in_tests,
 )
 
 

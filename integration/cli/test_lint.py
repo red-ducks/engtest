@@ -12,31 +12,29 @@ from integration.cli_support import invoke_cli, run_engtest
 DISCOVERY_PROJECT = Path(__file__).parent / "data" / "lint-discovery" / "project"
 
 
-def discovery_project() -> Path:
+def discovery_project(configured: bool = True) -> Path:
     """
     Copy the lint discovery fixture into a temporary project.
     """
     root = data.tempdir()
     shutil.copytree(DISCOVERY_PROJECT, root, dirs_exist_ok=True)
     (root / "lint/rules.py.txt").rename(root / "lint/rules.py")
+    if not configured:
+        (root / "pyproject.toml").unlink()
     return root
 
 
-@param(True)
-@param(False)
-def test_lint_discovers_project_rules_when_list_is_omitted(configured: bool) -> None:
+@param(True, [], ["a_one_line", "z_allowed_name"])
+@param(False, ["src/subject.py"], ["function_docstring", "a_one_line", "z_allowed_name"])
+def test_lint_discovers_project_rules_when_list_is_omitted(
+    configured: bool, targets: list[str], expected: list[str]
+) -> None:
     """
     Run all locally defined rules with configured paths or a CLI target.
     """
-    root = discovery_project()
-    args = ["lint", "--json"]
-    expected = ["a_one_line", "z_allowed_name"]
-    if not configured:
-        (root / "pyproject.toml").unlink()
-        args.append("src/subject.py")
-        expected.insert(0, "function_docstring")
+    root = discovery_project(configured)
 
-    result = run_engtest(root, *args)
+    result = run_engtest(root, "lint", "--json", *targets)
 
     assert result.returncode == 1, result.stderr
     report = json.loads(result.stdout)
