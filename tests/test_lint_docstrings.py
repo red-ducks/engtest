@@ -15,7 +15,7 @@ def test_docstrings_cover_every_definition() -> None:
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
     from engtest.lint import check
-    from lint.docstrings import function_docstring
+    from engtest.lint.defaults import function_docstring
 
     violations = check(function_docstring, source, path="definitions.py")
 
@@ -43,7 +43,7 @@ def test_docstrings_must_be_leading_nonblank_strings(first_line: str, valid: boo
     """
     source = f"def sample():\n    # Read a fixture.\n    {first_line}\n"
     from engtest.lint import check
-    from lint.docstrings import function_docstring
+    from engtest.lint.defaults import function_docstring
 
     violations = check(function_docstring, source)
 

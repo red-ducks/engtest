@@ -34,7 +34,7 @@ def test_function_length_limit() -> None:
         + "    pass\n" * 48
     )
     from engtest.lint import check
-    from lint.rules import function_length
+    from engtest.lint.defaults import function_length
 
     violations = check(function_length, source)
 
@@ -119,9 +119,9 @@ def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) ->
     Distinguish phase separators from whitespace inside Python statements.
     """
     from engtest.lint import check
-    from lint.rules import arrange_act_assert
+    from engtest.lint.defaults import arrange_act_assert
 
-    violations = check(arrange_act_assert, source)
+    violations = check(arrange_act_assert, source, path="test_examples.py")
 
     assert [item.assertion.source for item in violations if item.assertion] == (
         [failed_assertion] if failed_assertion is not None else []
@@ -129,19 +129,19 @@ def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) ->
     assert len(violations) == (0 if failed_assertion is None else 1)
 
 
-def test_arrange_act_assert_stays_in_the_test_suite() -> None:
+def test_arrange_act_assert_matches_test_files() -> None:
     """
-    Apply the layout rule based on the suite's paths.
+    Apply the layout rule to Test Files in any directory.
     """
     source = "def test_helper():\n    return 1\n"
     from engtest.lint import check
-    from lint.rules import arrange_act_assert
+    from engtest.lint.defaults import arrange_act_assert
 
-    production = check(arrange_act_assert, source, path="src/test_helpers.py")
-    tests = check(arrange_act_assert, source, path="tests/helpers.py")
+    files = check(arrange_act_assert, source, path="src/test_helpers.py")
+    helpers = check(arrange_act_assert, source, path="tests/helpers.py")
 
-    assert production == []
-    assert len(tests) == 1
+    assert len(files) == 1
+    assert helpers == []
 
 
 def test_function_and_block_source() -> None:

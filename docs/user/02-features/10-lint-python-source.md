@@ -2,26 +2,8 @@
 title: Lint Python source
 ---
 
-Define a rule in **`lint/rules.py`**, then run **`uv run engtest lint`**
-from the project root. Engtest imports the rules and parses the files under
-inspection as source.
-
-```python
-from engtest.lint import Function, rule
-
-
-@rule
-def require_docstring(function: Function) -> None:
-    """
-    Require a nonblank docstring on each function.
-    """
-    assert function.docstring and function.docstring.strip(), "Add a docstring"
-```
-
-Use a synchronous, non-generator function with one positional parameter.
-Annotate it with `Function` or `IfHeader` to select what to inspect.
-A failed assertion records
-one violation for that rule and object. Checking continues.
+Run **`uv run engtest lint`** from the project root. Engtest checks Python
+source without importing the files under inspection. Regular test runs skip linting.
 
 ## Run from the project root
 
@@ -34,9 +16,49 @@ one violation for that rule and object. Checking continues.
 [Exit codes](../04-reference/01-exit-codes.md) are 0 for clean, 1 for
 violations and 2 for errors.
 
-By default, Engtest runs local `@rule` functions from `lint/rules.py` in
-function-name order. To choose rules, including imports, list them in
-execution order in `pyproject.toml`.
+## Choose defaults
+
+Engtest runs these rules alongside your project rules, even on existing projects.
+
+| Rule | Check |
+| --- | --- |
+| `function_length` | At most 50 physical lines per function, including decorators and docstrings |
+| `function_complexity` | Cognitive complexity at most 15 |
+| `function_docstring` | A nonblank docstring for every function, including methods and nested functions |
+| `single_line_if_header` | Each `if` or `elif` header fits on one line |
+| `arrange_act_assert` | Separate test phases with a blank line. A single block contains only assertions. |
+| `no_try_or_else_in_tests` | Keep `try` and explicit `else` clauses out of tests |
+
+The last two checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
+
+To keep only your own rules, add this to `pyproject.toml`.
+
+```toml
+[tool.engtest.lint]
+defaults = false
+```
+
+Or disable individual defaults and adjust the limits with positive integers.
+
+```toml
+[tool.engtest.lint]
+ignore = ["single_line_if_header"]
+
+[tool.engtest.lint.function_length]
+max_lines = 75
+
+[tool.engtest.lint.function_complexity]
+max_complexity = 20
+```
+
+Unknown names and invalid settings are errors. With no enabled rules, lint reports
+that it skipped checking and exits successfully.
+
+## Add project rules
+
+Engtest discovers local `@rule` functions in `lint/rules.py` in function-name
+order. Set `rules` to select project rules explicitly in execution order.
+Both options work with defaults disabled.
 
 ```toml
 [tool.engtest.lint]
@@ -45,48 +67,8 @@ paths = ["tests"]
 exclude = ["tests/data"]
 ```
 
-Omit `rules` for discovery. An empty rule list or no discovered rules is
-an error. Paths and exclusions are literal files or directories, relative
-to the working directory unless absolute. Recursive scans skip nested
-hidden directories, virtual environments and `__pycache__`.
+An explicit `rules` list must be nonempty. Paths and exclusions are literal files
+or directories, relative to the working directory unless absolute. Recursive
+scans skip nested hidden directories, virtual environments and `__pycache__`.
 
-## Test a rule
-
-Save as `test_rules.py` and run `uv run engtest test_rules.py`.
-
-```python
-from engtest.lint import check
-from lint.rules import require_docstring
-
-
-def test_missing_docstring():
-    """
-    Report a function without a docstring.
-    """
-    source = "def add(a, b): return a + b"
-
-    violations = check(require_docstring, source, path="maths.py")
-
-    assert len(violations) == 1
-    assert violations[0].function == "add"
-```
-
-`check` returns violations with rule name, path, function name, one-based
-line and column, message and optional assertion details. Parse errors and
-exceptions other than assertion failures propagate.
-
-## Source objects
-
-All views are read-only and include `source` and `line_count`.
-
-| View | Additional fields and scope |
-| --- | --- |
-| `Function` | `path`, `name`, `docstring` (string or `None`) and `blocks`. Source includes decorators and docstring. |
-| `IfHeader` | `path`. Source spans `if` or `elif` through the colon. Violations point to the keyword with an empty function name. |
-| `Block` | `statements` (tuple of source strings), `blank_lines_before` and `contains_assertion`. Access through `Function.blocks`. |
-
-Blocks omit the leading docstring. Blank lines between immediate statements
-start a block. Blank lines inside a statement stay inside it. Comment-only
-lines belong to the next statement. The first block has zero preceding
-blank lines. Assertions inside control flow count toward their block.
-Nested functions and classes have separate scopes.
+[Write and test a rule](14-write-lint-rules.md)

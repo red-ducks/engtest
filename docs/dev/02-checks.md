@@ -41,6 +41,6 @@ The cognitive complexity check reports functions scoring above 15. Decisions
 cost more inside branches and loops. Alternate branches, loop jumps, boolean
 operator runs and comprehension filters also add to the score.
 
-Reduce nesting with early exits. See `lint/complexity.py` for scoring.
+Reduce nesting with early exits. See `src/engtest/lint/_complexity.py` for scoring.
 
 [Follow a test run through the code](03-runner.md)

@@ -123,7 +123,7 @@ def _version_command() -> ExitCode:
 )
 def _lint_command(target: pathlib.Path | None = None, /, *, json: bool = False) -> ExitCode:
     """
-    Check Python source with project lint rules.
+    Check Python source with default and project lint rules.
 
     Args:
         target: Python file or directory. Defaults to the configured paths.

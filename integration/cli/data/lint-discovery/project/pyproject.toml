@@ -1,3 +1,4 @@
 [tool.engtest.lint]
+defaults = false
 paths = ["src"]
 exclude = ["src/ignored.py"]
