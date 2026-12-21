@@ -15,6 +15,9 @@ _DEFAULTS: tuple[LintRule, ...] = (
     defaults.function_docstring,
     defaults.multiline_docstring,
     defaults.single_line_if_header,
+    defaults.no_nested_conditional_expressions,
+    defaults.comprehension_complexity,
+    defaults.condition_complexity,
     defaults.arrange_act_assert,
     defaults.no_try_or_else_in_tests,
     defaults.no_if_in_tests,
@@ -57,6 +60,8 @@ def load_settings(config: Path) -> LintSettings:
         "function_length",
         "test_body_length",
         "function_complexity",
+        "comprehension_complexity",
+        "condition_complexity",
     }
     if unknown := settings.keys() - allowed:
         raise ValueError(f"unknown setting tool.engtest.lint.{min(unknown)}")
@@ -69,12 +74,21 @@ def load_settings(config: Path) -> LintSettings:
     if not isinstance(use_defaults, bool):
         raise TypeError("tool.engtest.lint.defaults must be a TOML boolean")
     ignored = set(_strings("ignore", settings.get("ignore", [])))
-    lines = _limit(settings, "function_length", "max_lines")
-    body_lines = _limit(settings, "test_body_length", "max_lines")
-    score = _limit(settings, "function_complexity", "max_complexity")
     if unknown := ignored - {rule.__name__ for rule in _DEFAULTS}:
         raise ValueError(f"unknown rule in tool.engtest.lint.ignore: {min(unknown)}")
     enabled = [rule for rule in _DEFAULTS if rule.__name__ not in ignored] if use_defaults else []
+    return LintSettings(enabled, _overrides(settings), references, paths, excludes)
+
+
+def _overrides(settings: dict[str, object]) -> dict[LintRule, LintRule]:
+    """
+    Validate configured limits even when their rules are disabled.
+    """
+    lines = _limit(settings, "function_length", "max_lines")
+    body_lines = _limit(settings, "test_body_length", "max_lines")
+    score = _limit(settings, "function_complexity", "max_complexity")
+    clauses = _limit(settings, "comprehension_complexity", "max_for_clauses")
+    operands = _limit(settings, "condition_complexity", "max_operands")
     overrides: dict[LintRule, LintRule] = {}
     if lines is not None:
         overrides[defaults.function_length] = defaults._length_rule(lines)
@@ -82,7 +96,11 @@ def load_settings(config: Path) -> LintSettings:
         overrides[defaults.test_body_length] = defaults._test_body_length_rule(body_lines)
     if score is not None:
         overrides[defaults.function_complexity] = defaults._complexity_rule(score)
-    return LintSettings(enabled, overrides, references, paths, excludes)
+    if clauses is not None:
+        overrides[defaults.comprehension_complexity] = defaults._comprehension_rule(clauses)
+    if operands is not None:
+        overrides[defaults.condition_complexity] = defaults._condition_rule(operands)
+    return overrides
 
 
 def _limit(settings: dict[str, object], name: str, key: str) -> int | None:

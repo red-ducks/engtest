@@ -37,6 +37,14 @@ class RunCoverage:
     initial_testdata: str | None = None
 
 
+def observed_lines(files: list[FileCoverage]) -> set[int]:
+    """
+    Combine lines across workers and contexts for one source file.
+    """
+    contexts = (hits for file in files for hits in file["contexts"].values())
+    return {line for hits in contexts for line in hits}
+
+
 def has_branch_attribution(
     contexts: dict[str, list[int]],
     raw: dict[str, list[Arc]],

@@ -68,9 +68,16 @@ class Target:
         path, separator, function = text.partition("::")
         pattern, row_separator, suffix = function.partition("[")
         invalid_target = not path or (separator and not pattern.replace("*", "_").isidentifier())
-        if invalid_target or (row_separator and (len(suffix) < 2 or not suffix.endswith("]"))):
+        if invalid_target or (row_separator and _invalid_row_suffix(suffix)):
             return DiscoveryError(text, "Expected DIR, FILE, or FILE::FUNCTION_PATTERN[ROW]")
         return cls(path, pattern or None, suffix[:-1] if row_separator else None)
+
+
+def _invalid_row_suffix(suffix: str) -> bool:
+    """
+    Require a nonempty row label followed by a closing bracket.
+    """
+    return len(suffix) < 2 or not suffix.endswith("]")
 
 
 @dataclasses.dataclass

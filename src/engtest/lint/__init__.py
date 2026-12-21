@@ -10,7 +10,16 @@ from typing import Protocol, TypeGuard, cast, get_type_hints, overload
 from libcst.metadata import CodePosition
 
 from engtest.failures import AssertionDetails, describe_assertion
-from engtest.lint._source import Block, Function, IfHeader, SourceObject, _Docstring, _Module, source_objects
+from engtest.lint._source import (
+    Block,
+    Function,
+    IfHeader,
+    SourceObject,
+    _Docstring,
+    _Expression,
+    _Module,
+    source_objects,
+)
 
 __all__ = ["Block", "Function", "IfHeader", "Violation", "check", "rule"]
 
@@ -55,7 +64,17 @@ class _DocstringRule(Protocol):
         ...
 
 
-LintRule = Rule | _IfHeaderRule | _ModuleRule | _DocstringRule
+class _ExpressionRule(Protocol):
+    __name__: str
+
+    def __call__(self, expression: _Expression, /) -> None:
+        """
+        Check an individual expression.
+        """
+        ...
+
+
+LintRule = Rule | _IfHeaderRule | _ModuleRule | _DocstringRule | _ExpressionRule
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +113,13 @@ def rule(function: _ModuleRule) -> _ModuleRule:
 def rule(function: _DocstringRule) -> _DocstringRule:
     """
     Declare an internal rule for individual docstrings.
+    """
+
+
+@overload
+def rule(function: _ExpressionRule) -> _ExpressionRule:
+    """
+    Declare an internal rule for individual expressions.
     """
 
 
@@ -192,4 +218,4 @@ def _supported_source(value: object) -> TypeGuard[type[SourceObject]]:
     """
     Match only the source classes provided by the lint engine.
     """
-    return value is Function or value is IfHeader or value is _Module or value is _Docstring
+    return any(value is kind for kind in (Function, IfHeader, _Module, _Docstring, _Expression))

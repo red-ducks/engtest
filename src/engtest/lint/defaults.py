@@ -11,10 +11,10 @@ from pathlib import Path
 import libcst as cst
 
 from engtest.discovery import TEST_FILE_PATTERN
-from engtest.lint import Function, IfHeader, Rule, rule
+from engtest.lint import Function, IfHeader, Rule, _ExpressionRule, rule
 from engtest.lint._complexity import complexity
 from engtest.lint._sections import check_sections
-from engtest.lint._source import _Docstring, _Module, is_indented
+from engtest.lint._source import _Docstring, _Expression, _Module, is_indented
 
 
 def _is_test_file(path: str) -> bool:
@@ -85,6 +85,73 @@ def _complexity_rule(limit: int) -> Rule:
 function_length = _length_rule(50)
 test_body_length = _test_body_length_rule(30)
 function_complexity = _complexity_rule(15)
+
+
+@rule
+def no_nested_conditional_expressions(expression: _Expression) -> None:
+    """
+    Keep conditional expressions out of other conditional expressions.
+    """
+    if not isinstance(expression.node, cst.IfExp) or _is_test_file(expression.path):
+        return
+    assert not expression.conditional_depth, "Move the nested conditional into a separate statement"
+
+
+def _comprehension_rule(limit: int) -> _ExpressionRule:
+    """
+    Bind the maximum number of clauses per comprehension.
+    """
+
+    @rule
+    def comprehension_complexity(expression: _Expression) -> None:
+        """
+        Follow only this comprehension's chain of for clauses.
+        """
+        node = expression.node
+        if not isinstance(node, cst.BaseComp) or _is_test_file(expression.path):
+            return
+        count = 0
+        clause: cst.CompFor | None = node.for_in
+        while clause is not None:
+            count += 1
+            clause = clause.inner_for_in
+        assert count <= limit, f"Comprehension has {count} for clauses, limit is {limit}"
+
+    return comprehension_complexity
+
+
+def _operand_count(node: cst.BaseExpression) -> int:
+    """
+    Count leaves of a boolean expression, treating negation as transparent.
+    """
+    if isinstance(node, cst.BooleanOperation):
+        return _operand_count(node.left) + _operand_count(node.right)
+    if isinstance(node, cst.UnaryOperation) and isinstance(node.operator, cst.Not):
+        return _operand_count(node.expression)
+    return 1
+
+
+def _condition_rule(limit: int) -> _ExpressionRule:
+    """
+    Bind the maximum number of operands in a statement condition.
+    """
+
+    @rule
+    def condition_complexity(expression: _Expression) -> None:
+        """
+        Limit boolean operands in if, elif and while conditions.
+        """
+        node = expression.node
+        if not isinstance(node, (cst.If, cst.While)) or _is_test_file(expression.path):
+            return
+        count = _operand_count(node.test)
+        assert count <= limit, f"Condition has {count} operands, limit is {limit}"
+
+    return condition_complexity
+
+
+comprehension_complexity = _comprehension_rule(2)
+condition_complexity = _condition_rule(3)
 
 
 @rule

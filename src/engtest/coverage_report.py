@@ -21,7 +21,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from engtest.coverage_artifact import Arc, FileCoverage, has_branch_attribution, source_label
+from engtest.coverage_artifact import Arc, FileCoverage, has_branch_attribution, observed_lines, source_label
 from engtest.coverage_snapshot import (
     CoverageByFile,
     Snapshot,
@@ -419,7 +419,7 @@ def _analyze_lines(
     Analyze a source snapshot with line observations from all its workers.
     """
     snapshot.write_bytes(content)
-    lines = {line for file in files for hits in file["contexts"].values() for line in hits}
+    lines = observed_lines(files)
     analysis.get_data().add_lines({str(snapshot): lines})
     _, statements, _, missing, _ = analysis.analysis2(str(snapshot))
     return set(statements), set(missing)
@@ -448,9 +448,8 @@ def _branch_exits(files: list[FileCoverage]) -> tuple[set[Arc], set[Arc]] | None
     if not all(_has_branch_attribution(file) for file in files):
         return None
     possible = {(start, end) for start, end in branches}
-    observed = {
-        (start, end) for file in files for arcs in file.get("observed_branches", {}).values() for start, end in arcs
-    }
+    contexts = (arcs for file in files for arcs in file.get("observed_branches", {}).values())
+    observed = {(start, end) for arcs in contexts for start, end in arcs}
     return possible, observed
 
 
@@ -473,5 +472,10 @@ def _percentage(covered: int, total: int) -> Text:
         return Text("-", style="dim")
     value = 100 * covered / total
     # Use an explicit green on terminals that support extended colours.
-    style = "red" if value < 50 else "yellow" if value < 80 else "#008a00"
+    if value < 50:
+        style = "red"
+    elif value < 80:
+        style = "yellow"
+    else:
+        style = "#008a00"
     return Text(f"{value:.1f}%", style=style)

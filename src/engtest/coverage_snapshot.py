@@ -67,12 +67,8 @@ def _owners(files: CoverageByFile) -> set[str]:
     """
     Include arc-only observations when identifying contributions.
     """
-    return {
-        owner
-        for records in files.values()
-        for record in records
-        for owner in record["contexts"].keys() | record["observed_arcs"].keys()
-    }
+    records = (record for group in files.values() for record in group)
+    return {owner for record in records for owner in record["contexts"].keys() | record["observed_arcs"].keys()}
 
 
 def _filtered(record: FileCoverage, owners: set[str]) -> FileCoverage:
@@ -202,7 +198,9 @@ def unchanged_cases(
     from engtest.selection_baseline import testdata_signature
 
     root, files = project.root, project.files
-    if saved is None or saved.incomplete or saved.suites != suites or saved.inputs != baseline:
+    if saved is None or saved.incomplete:
+        return set()
+    if saved.suites != suites or saved.inputs != baseline:
         return set()
     if baseline["environment"] != project.environment or baseline["files"] != files:
         return set()
@@ -268,7 +266,8 @@ def refresh_selection(
     unsafe_skip = not narrowing and not included and (verified.stale or owners != skipped)
     if skipped - owners or unsafe_skip:
         return Selection("full", "stale coverage could not be attributed to affected Test Cases")
-    if skipped and (included or narrowing) and (reason := _worker_refresh_reason(saved.files)):
+    partial_run = skipped and (included or narrowing)
+    if partial_run and (reason := _worker_refresh_reason(saved.files)):
         return Selection("full", reason)
     return Selection("selected", selection.reason, included, len(skipped))
 
@@ -344,6 +343,13 @@ def case_owners(files: CoverageByFile) -> set[str]:
     return {owner for owner in _owners(files) if owner.startswith("case:")}
 
 
+def _matches_snapshot(previous: Snapshot | None, suites: tuple[str, ...], expected: set[str]) -> bool:
+    """
+    Check whether the saved coverage belongs to exactly the requested cases.
+    """
+    return previous is not None and previous.suites == suites and case_owners(previous.files) == expected
+
+
 def update_snapshot(
     run: "RunResult",
     coverage: RunCoverage,
@@ -357,7 +363,7 @@ def update_snapshot(
     selected = run.selection is not None and run.selection.mode == "selected"
     expected = {"case:" + test_id for test_id in discovered}
     no_work = selected and not run.tests and not run.discovery_errors
-    if no_work and previous and previous.suites == run.suites and case_owners(previous.files) == expected:
+    if no_work and _matches_snapshot(previous, run.suites, expected):
         _activate_scope(run.root, "default" if run.suites else "project")
         return
     if run.target is not None:

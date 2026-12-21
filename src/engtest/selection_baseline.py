@@ -79,7 +79,9 @@ def build_baseline(
     expected = {case.id for case in cases}
     executed = {result.id for result in results}
     unavailable = coverage.unavailable or coverage.partial_reason or not coverage.shards
-    if unavailable or not expected or (previous is None and executed != expected):
+    if unavailable or not expected:
+        return None
+    if previous is None and executed != expected:
         return None
     if len(executed) != len(results) or not executed <= expected or any(result.failure for result in results):
         return None

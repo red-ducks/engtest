@@ -58,7 +58,14 @@ class _Docstring:
     name: str
 
 
-SourceObject = Function | IfHeader | _Module | _Docstring
+@dataclass(frozen=True, slots=True)
+class _Expression:
+    node: libcst.IfExp | libcst.BaseComp | libcst.If | libcst.While
+    path: str
+    conditional_depth: int
+
+
+SourceObject = Function | IfHeader | _Module | _Docstring | _Expression
 
 
 @dataclass(frozen=True)
@@ -106,6 +113,7 @@ class _SourceObjects(libcst.CSTVisitor):
         self.positions = positions
         self.whitespace = whitespace
         self.path = path
+        self.conditional_depth = 0
         self.objects: list[tuple[SourceObject, CodePosition]] = []
 
     def visit_Module(self, node: libcst.Module) -> None:
@@ -162,6 +170,23 @@ class _SourceObjects(libcst.CSTVisitor):
             body_line_count=self._body_line_count(statements),
         )
         self.objects.append((function, position))
+
+    def on_visit(self, node: libcst.CSTNode) -> bool:
+        """
+        Record expressions before dispatching to the node-specific visitor.
+        """
+        if isinstance(node, (libcst.IfExp, libcst.BaseComp, libcst.If, libcst.While)):
+            expression = _Expression(node, self.path, self.conditional_depth)
+            self.objects.append((expression, self.positions[node].start))
+        if isinstance(node, libcst.IfExp):
+            self.conditional_depth += 1
+        return super().on_visit(node)
+
+    def leave_IfExp(self, original_node: libcst.IfExp) -> None:
+        """
+        Restore the enclosing depth before visiting siblings.
+        """
+        self.conditional_depth -= 1
 
     def visit_If(self, node: libcst.If) -> None:
         """
