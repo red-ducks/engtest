@@ -19,6 +19,8 @@ Progress = Callable[[int, int], None]
 class _StatusLine:
     stream: TextIO
     width: int = 0
+    next_update: float = 0.0
+    pending: tuple[int, int] | None = None
 
     def draw(self, message: str, short: str = "") -> None:
         """
@@ -38,6 +40,18 @@ class _StatusLine:
         count = f"{completed}/{total}"
         self.draw(f"Running tests {count}", count)
 
+    def update(self, completed: int, total: int) -> None:
+        """
+        Show how many Test Results the runner has received.
+        """
+        now = time.monotonic()
+        if 0 < completed < total and now < self.next_update:
+            self.pending = (completed, total)
+            return
+        self.next_update = now + 0.1
+        self.pending = None
+        self.running(completed, total)
+
 
 @contextlib.contextmanager
 def run_progress() -> Generator[Progress | None]:
@@ -50,26 +64,10 @@ def run_progress() -> Generator[Progress | None]:
         return
 
     line = _StatusLine(stream)
-    next_update = 0.0
-    pending: tuple[int, int] | None = None
-
-    def update(completed: int, total: int) -> None:
-        """
-        Show how many Test Results the runner has received.
-        """
-        nonlocal next_update, pending
-        now = time.monotonic()
-        if 0 < completed < total and now < next_update:
-            pending = (completed, total)
-            return
-        next_update = now + 0.1
-        pending = None
-        line.running(completed, total)
-
     try:
         line.draw("Discovering and selecting tests...", "Discovering")
-        yield update
-        if pending is not None:
-            line.running(*pending)
+        yield line.update
+        if line.pending is not None:
+            line.running(*line.pending)
     finally:
         line.draw("")

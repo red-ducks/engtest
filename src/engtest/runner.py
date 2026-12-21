@@ -219,15 +219,11 @@ def _execute(
     root, progress = options.root, options.progress
     collector = CoverageCollector(root, scope.target)
     digests = initial_digests(collector.roots, project.files if project else None)
-    previous = None
     with prepend_import_path(root), fresh_import_cache():
         with collector.collect():
-            with capture_output() as discovery_output:
-                discovery = discover(root, scope.target, directories=scope.directories, suite_scoped=bool(scope.suites))
-            collector.switch("runner")
-            if selection is None:
-                assert project is not None
-                selection, previous = _automatic_selection(project, discovery, collector.reason)
+            discovery, discovery_output, selection, previous = _discover_and_select(
+                options, scope, collector, project, selection
+            )
             assigned = _assigned_cases(discovery, selection)
             plan = plan_workers(root, workers, assigned.tests, full=scope.full)
             if progress is not None and assigned.tests:
@@ -242,6 +238,27 @@ def _execute(
 
     coverage.initial_digests = digests
     return _RunObservations(discovery, discovery_output, execution, coverage, selection=selection, previous=previous)
+
+
+def _discover_and_select(
+    options: ExecutionOptions,
+    scope: RunScope,
+    collector: CoverageCollector,
+    project: ProjectState | None,
+    selection: Selection | None,
+) -> tuple[Discovery, CapturedOutput, Selection, Snapshot | None]:
+    """
+    Capture Discovery output and resolve automatic selection under runner coverage.
+    """
+    root = options.root
+    with capture_output() as output:
+        discovery = discover(root, scope.target, directories=scope.directories, suite_scoped=bool(scope.suites))
+    collector.switch("runner")
+    if selection is not None:
+        return discovery, output, selection, None
+    assert project is not None
+    selection, previous = _automatic_selection(project, discovery, collector.reason)
+    return discovery, output, selection, previous
 
 
 def _assigned_cases(discovery: Discovery, selection: Selection) -> Discovery:
