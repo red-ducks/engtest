@@ -301,9 +301,9 @@ def test_worker_change_invalidates_the_baseline() -> None:
     assert "execution environment changed" in selected.reason
 
 
-@param("CODEX_TOOL_CALL_ID", "selected")
-@param("CODEX_TOOL_CALL_ID_SETTING", "full")
-def test_environment_variable_changes_control_baseline_reuse(variable: str, expected: str) -> None:
+@param("CODEX_TOOL_CALL_ID", "selected", len(ALL))
+@param("CODEX_TOOL_CALL_ID_SETTING", "full", 0)
+def test_environment_variable_changes_control_baseline_reuse(variable: str, expected: str, skipped: int) -> None:
     """
     Exempt only the changing tool-call ID from the environment fingerprint.
     """
@@ -315,12 +315,12 @@ def test_environment_variable_changes_control_baseline_reuse(variable: str, expe
         selected = select(root, files(root), baseline, environment_signature(0), cases(root, *ALL))
 
     assert selected.mode == expected
-    assert selected.skipped == (len(ALL) if expected == "selected" else 0)
+    assert selected.skipped == skipped
 
 
-@param(True)
-@param(False)
-def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool) -> None:
+@param(True, {ROW})
+@param(False, set())
+def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool, expected: set[str]) -> None:
     """
     Reverting an edit restores the dropped dependency even when the original baseline matches.
     """
@@ -344,13 +344,16 @@ def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool) -> No
     full_run(root)
     fresh = load_snapshot(root)
     assert set(first.included) == set(second.included) == set(reverted.included) == {ROW}
-    assert dropped is not None and "coverage_helper.py" not in dropped.files
-    assert refreshed is not None and not refreshed.incomplete
-    assert fresh is not None and refreshed.files["coverage_helper.py"] == fresh.files["coverage_helper.py"]
+    assert dropped is not None
+    assert "coverage_helper.py" not in dropped.files
+    assert refreshed is not None
+    assert not refreshed.incomplete
+    assert fresh is not None
+    assert refreshed.files["coverage_helper.py"] == fresh.files["coverage_helper.py"]
     assert refreshed.files["subject.py"] == fresh.files["subject.py"]
     assert refreshed.files["test_other.py"] == fresh.files["test_other.py"]
     assert repeat.mode == "selected"
-    assert set(repeat.included) == ({ROW} if keep_helper_edit else set())
+    assert set(repeat.included) == expected
     assert original is not None
     before = original.files["subject.py"][0]
     after = refreshed.files["subject.py"][0]
@@ -374,8 +377,10 @@ def test_unreadable_snapshot_triggers_one_full_refresh(contents: str) -> None:
     full_run(root)
 
     repeat = affected(root)
-    assert fallback.mode == "full" and "coverage snapshot" in fallback.reason
-    assert repeat.mode == "selected" and repeat.skipped == len(ALL)
+    assert fallback.mode == "full"
+    assert "coverage snapshot" in fallback.reason
+    assert repeat.mode == "selected"
+    assert repeat.skipped == len(ALL)
 
 
 def test_skipped_run_preserves_snapshot_bytes() -> None:
@@ -387,7 +392,8 @@ def test_skipped_run_preserves_snapshot_bytes() -> None:
     path = root / SNAPSHOT
     refreshed = path.read_bytes()
     repeat = affected(root)
-    assert repeat.mode == "selected" and repeat.skipped == len(ALL)
+    assert repeat.mode == "selected"
+    assert repeat.skipped == len(ALL)
     run = RunResult(root, None, None, 0, [], [], CapturedOutput(), selection=repeat)
 
     update_snapshot(run, evidence(root, ()), set(ALL), load_snapshot(root, verify_source=False))

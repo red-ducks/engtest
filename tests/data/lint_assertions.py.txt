@@ -1,0 +1,41 @@
+def test_conjunction():
+    assert a and b and c
+
+
+def test_parenthesized():
+    with context():
+        assert (a and b)
+
+
+def test_alternatives():
+    assert a or b
+    assert a and b or c
+    assert (a and b) == c
+
+
+def helper():
+    assert a and b
+    assert a if b else c
+
+
+def test_nested():
+    def inner():
+        assert a and b
+        assert a if b else c
+
+    class Inner:
+        assert a and b
+        assert a if b else c
+
+
+def test_conditional():
+    assert a if b else c
+
+
+def test_comparison():
+    assert a == transform(b if c else d)
+
+
+def test_setup_and_messages():
+    value = a if b else c
+    assert all(x for x in value if x), a if b else c

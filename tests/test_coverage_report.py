@@ -244,7 +244,8 @@ def test_coverage_human_terminal_styles_source() -> None:
     source = terminal_coverage(root, Path("source.py"))
 
     assert "Legacy run / Incomplete / source.py" in source
-    assert "\x1b[32mhit" in source and "\x1b[31mmissed" in source
+    assert "\x1b[32mhit" in source
+    assert "\x1b[31mmissed" in source
 
 
 def test_rerun_replaces_lines_and_branches_without_losing_skipped_hits() -> None:
@@ -281,8 +282,11 @@ def test_suite_report_isolated_from_project(suites: tuple[str, ...], override: s
     source = report(root, "production.py", test=PATH)
     excluded = report(root, test=KEEP)
     missing = report(root, "missing.py")
-    assert label in summary and label in source and label in excluded
-    assert label in missing and "No saved coverage" in missing
+    assert label in summary
+    assert label in source
+    assert label in excluded
+    assert label in missing
+    assert "No saved coverage" in missing
     assert coverage_percentages(summary, "production.py") == ("60.0%", "50.0%")
     assert "hit -> exit" in source
     assert "No matching saved Test ID" in excluded
@@ -322,7 +326,8 @@ def test_full_project_supersedes_default_evidence() -> None:
     save_full_run(root)
 
     summary = report(root)
-    assert default is not None and load_snapshot(root, scope="default") is None
+    assert default is not None
+    assert load_snapshot(root, scope="default") is None
     assert "Default suites" not in summary
     assert coverage_percentages(summary, "production.py") == ("100.0%", "50.0%")
 
@@ -464,7 +469,8 @@ def test_coverage_retains_cases_across_a_failed_target() -> None:
 
     summary = report(root)
     source = report(root, "production.py")
-    assert "Incomplete" in summary and "Incomplete" in source
+    assert "Incomplete" in summary
+    assert "Incomplete" in source
     assert coverage_percentages(summary, "production.py") == ("80.0%", "50.0%")
     assert "hit         return 3" in source
 

@@ -108,39 +108,39 @@ def test_function_length_limit() -> None:
     ]
 
 
-@param(VALID, None)
-@param("def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", None)
+@param(VALID, [])
+@param("def test_direct(path):\n    assert path.read_text().strip() == path.stem\n", [])
 @param(
     "def test_direct(value):\n    assert(value > 0)\n    assert value < 10\n",
-    None,
+    [],
 )
-@param(WITHOUT_ARRANGE, None)
-@param(WITHOUT_ARRANGE.replace("\n\n", "\n\n\n"), "assert blank_lines_before == 1")
+@param(WITHOUT_ARRANGE, [])
+@param(WITHOUT_ARRANGE.replace("\n\n", "\n\n\n"), ["assert blank_lines_before == 1"])
 @param(
     WITHOUT_ARRANGE.replace("assert result == 15", "print(result)"),
-    "assert blocks[-1].contains_assertion",
+    ["assert blocks[-1].contains_assertion"],
 )
 @param(
     VALID.replace("\n\n", "\n"),
-    "assert all(_is_assertion(statement) for statement in blocks[0].statements)",
+    ["assert all(_is_assertion(statement) for statement in blocks[0].statements)"],
 )
 @param(
     VALID.replace("test_", "ｔｅｓｔ_").replace("\n\n", "\n"),
-    "assert all(_is_assertion(statement) for statement in blocks[0].statements)",
+    ["assert all(_is_assertion(statement) for statement in blocks[0].statements)"],
 )
-@param(VALID.replace("\n\n", "\n\n\n", 1), "assert blank_lines_before == 1")
-@param(VALID.replace(")\n\n", ")\n\n\n"), "assert blank_lines_before == 1")
+@param(VALID.replace("\n\n", "\n\n\n", 1), ["assert blank_lines_before == 1"])
+@param(VALID.replace(")\n\n", ")\n\n\n"), ["assert blank_lines_before == 1"])
 @param(
     VALID.replace("assert result == 15", "print(result)"),
-    "assert blocks[-1].contains_assertion",
+    ["assert blocks[-1].contains_assertion"],
 )
-@param(VALID.replace("    increment", "\n    increment"), "assert block_count in (1, 2, 3)")
-@param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), None)
-@param(WITH_MULTILINE_EXPRESSION, None)
-@param(WITH_CONDITIONAL_ASSERTION, None)
-@param(WITH_NESTED_ASSERTIONS, "assert blocks[-1].contains_assertion")
-@param(WITH_PHASE_COMMENTS, None)
-def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) -> None:
+@param(VALID.replace("    increment", "\n    increment"), ["assert block_count in (1, 2, 3)"])
+@param(VALID.replace("test_addition", "helper").replace("\n\n", "\n"), [])
+@param(WITH_MULTILINE_EXPRESSION, [])
+@param(WITH_CONDITIONAL_ASSERTION, [])
+@param(WITH_NESTED_ASSERTIONS, ["assert blocks[-1].contains_assertion"])
+@param(WITH_PHASE_COMMENTS, [])
+def test_arrange_act_assert_layout(source: str, expected: list[str]) -> None:
     """
     Distinguish phase separators from whitespace inside Python statements.
     """
@@ -149,10 +149,8 @@ def test_arrange_act_assert_layout(source: str, failed_assertion: str | None) ->
 
     violations = check(arrange_act_assert, source, path="test_examples.py")
 
-    assert [item.assertion.source for item in violations if item.assertion] == (
-        [failed_assertion] if failed_assertion is not None else []
-    )
-    assert len(violations) == (0 if failed_assertion is None else 1)
+    assert [item.assertion.source for item in violations if item.assertion] == expected
+    assert len(violations) == len(expected)
 
 
 @param("src/test_helpers.py", 1)

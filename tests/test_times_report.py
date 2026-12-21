@@ -105,10 +105,15 @@ def test_human_terminal_shows_rich_table() -> None:
 
     output = terminal_times(root, 100)
 
-    assert "\x1b[" in output and "╭" in output
-    assert "Duration" in output and "% of total" in output and "Test ID" in output
-    assert "test_slow[red]" in output and "test_next" not in output
-    assert "5.000 s" in output and "50.0%" in output
+    assert "\x1b[" in output
+    assert "╭" in output
+    assert "Duration" in output
+    assert "% of total" in output
+    assert "Test ID" in output
+    assert "test_slow[red]" in output
+    assert "test_next" not in output
+    assert "5.000 s" in output
+    assert "50.0%" in output
     assert "Total 10.000 s across 11 tests" in output.splitlines()[-1]
 
 
@@ -121,7 +126,8 @@ def test_narrow_terminal_preserves_values_and_ids() -> None:
     output = terminal_times(root, 20)
 
     assert "test_a.py::test_slow[red]" in output
-    assert "5.000 s" in output and "50.0%" in output
+    assert "5.000 s" in output
+    assert "50.0%" in output
     assert "Total 10.000 s across 11 tests" in output
 
 

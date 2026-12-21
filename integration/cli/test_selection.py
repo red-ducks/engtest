@@ -261,7 +261,8 @@ def test_default_suite_reuses_its_own_evidence() -> None:
     assert initial.returncode == 0, initial.stderr + initial.stdout
     assert _ids(unit) == {f"tests/{MAPPED_ROW}", f"tests/{UNRELATED_ROW}"}
     assert repeated.returncode == 0, repeated.stderr + repeated.stdout
-    assert skipped["selection"]["skipped"] == 2 and not _ids(skipped)
+    assert skipped["selection"]["skipped"] == 2
+    assert not _ids(skipped)
     assert "collecting rows" in unit["discovery_output"]["stdout"]
     assert skipped["discovery_output"]["stdout"] == ""
 
@@ -285,7 +286,8 @@ def test_default_suite_reuses_refreshed_evidence() -> None:
     assert "execution environment changed" in refreshed["selection"]["reason"]
     assert _ids(refreshed) == _ids(unit)
     assert stable.returncode == 0, stable.stderr + stable.stdout
-    assert unchanged["selection"]["skipped"] == 2 and not _ids(unchanged)
+    assert unchanged["selection"]["skipped"] == 2
+    assert not _ids(unchanged)
 
 
 def test_default_suite_preserves_full_project_evidence() -> None:
@@ -312,7 +314,8 @@ def test_default_suite_preserves_full_project_evidence() -> None:
         NEW_TEST,
     }
     assert unchanged.returncode == 0, unchanged.stderr + unchanged.stdout
-    assert skipped["selection"]["mode"] == "selected" and skipped["selection"]["skipped"] == 2
+    assert skipped["selection"]["mode"] == "selected"
+    assert skipped["selection"]["skipped"] == 2
     assert _ids(skipped) == set()
     assert edited.returncode == 0, edited.stderr + edited.stdout
     assert "Project coverage minimums skipped" in unchanged.stdout
@@ -360,7 +363,8 @@ def test_coverage_follows_the_latest_suite_or_project() -> None:
     initial, _ = _run(root)
     assert initial.returncode == 0, initial.stderr + initial.stdout
     unit = invoke_cli(root, "coverage")
-    assert "unit" in unit.stdout.splitlines()[0] and "subject.py  100.0%" in unit.stdout
+    assert "unit" in unit.stdout.splitlines()[0]
+    assert "subject.py  100.0%" in unit.stdout
     explicit, _ = _run(root, "--suite", "integration")
     assert explicit.returncode == 0, explicit.stderr + explicit.stdout
     integration = invoke_cli(root, "coverage")
@@ -376,7 +380,8 @@ def test_coverage_follows_the_latest_suite_or_project() -> None:
 
     project = invoke_cli(root, "coverage")
 
-    assert "integration/test_other.py" in project.stdout and "tests/test_rows.py" in project.stdout
+    assert "integration/test_other.py" in project.stdout
+    assert "tests/test_rows.py" in project.stdout
 
 
 def test_explicit_suite_excludes_stale_data() -> None:
@@ -406,14 +411,16 @@ def test_explicit_suite_overrides_defaults() -> None:
     root = _named_suite_project()
     fallback, unit = _run(root)
     assert fallback.returncode == 0, fallback.stderr + fallback.stdout
-    assert unit["suites"] == ["unit"] and _ids(unit) == {f"tests/{UNRELATED_ROW}", f"tests/{MAPPED_ROW}"}
+    assert unit["suites"] == ["unit"]
+    assert _ids(unit) == {f"tests/{UNRELATED_ROW}", f"tests/{MAPPED_ROW}"}
 
     explicit, integration = _run(root, "--suite=-integration")
 
     assert not (root / BASELINE).exists()
     assert explicit.returncode == 0, explicit.stderr + explicit.stdout
     assert "Project coverage minimums skipped" in explicit.stdout
-    assert integration["suites"] == ["-integration"] and _ids(integration) == {f"integration/{UNRELATED_TEST}"}
+    assert integration["suites"] == ["-integration"]
+    assert _ids(integration) == {f"integration/{UNRELATED_TEST}"}
     assert integration["coverage"]["status"] == "partial"
     assert integration["replay_args"][-1] == "--suite=-integration"
 
@@ -448,7 +455,8 @@ def test_row_target_overrides_defaults() -> None:
     targeted, target = _run(root, row)
 
     assert targeted.returncode == 2, targeted.stderr + targeted.stdout
-    assert _ids(target) == {row} and target["suites"] == []
+    assert _ids(target) == {row}
+    assert target["suites"] == []
     assert not (root / BASELINE).exists()
 
 
@@ -479,10 +487,10 @@ def test_suite_rejects_conflicting_selection(suite: str, selection: str) -> None
     assert not (root / BASELINE).exists()
 
 
-@param("0", "--all")
-@param("2", "--all")
-@param("0", "test_rows.py")
-def test_runs_use_current_source_despite_stale_bytecode(workers: str, scope: str) -> None:
+@param("0", "--all", INITIAL_TESTS)
+@param("2", "--all", INITIAL_TESTS)
+@param("0", "test_rows.py", {MAPPED_ROW, UNRELATED_ROW})
+def test_runs_use_current_source_despite_stale_bytecode(workers: str, scope: str, expected: set[str]) -> None:
     """
     A same-size source edit must reach the tests before a baseline is published.
     """
@@ -499,5 +507,5 @@ def test_runs_use_current_source_despite_stale_bytecode(workers: str, scope: str
     result, run = _run(root, scope, workers=workers)
 
     assert result.returncode == 1, result.stdout
-    assert _ids(run) == (INITIAL_TESTS - {UNRELATED_TEST} if target else INITIAL_TESTS)
+    assert _ids(run) == expected
     assert (root / BASELINE).exists() == target

@@ -92,7 +92,8 @@ def test_table() -> None:
     assert "fresh" in table
     assert "1.25" in table
     assert "N/A" in table
-    assert "MiB" in table and "3.0" in table
+    assert "MiB" in table
+    assert "3.0" in table
 
 
 # --- Failures ---

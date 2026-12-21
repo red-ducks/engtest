@@ -86,7 +86,8 @@ def test_removed_row_cannot_contribute_after_discovery(selected: bool) -> None:
     _record(root, selected, {SECOND}, SECOND)
 
     saved = load_snapshot(root)
-    assert saved is not None and not saved.incomplete
+    assert saved is not None
+    assert not saved.incomplete
     assert len(saved.files["test_cases.py"]) == 1
     assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}
 
@@ -101,7 +102,8 @@ def test_unmeasured_rerun_invalidates_just_the_executed_case() -> None:
     _record(root, True, {FIRST, SECOND}, FIRST, unavailable=True)
 
     saved = load_snapshot(root)
-    assert saved is not None and saved.incomplete
+    assert saved is not None
+    assert saved.incomplete
     assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}
 
 
@@ -125,7 +127,8 @@ def test_changed_recorded_data_invalidates_its_saved_case() -> None:
 
     saved = load_snapshot(root)
 
-    assert saved is not None and saved.incomplete
+    assert saved is not None
+    assert saved.incomplete
     assert saved.stale == {fixture.name}
     assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}
 
@@ -148,5 +151,6 @@ def test_bad_snapshot_does_not_supply_skipped_cases(problem: str) -> None:
     _record(root, True, {FIRST, SECOND}, SECOND)
 
     saved = load_snapshot(root)
-    assert saved is not None and saved.incomplete
+    assert saved is not None
+    assert saved.incomplete
     assert saved.files["test_cases.py"][0]["contexts"] == {"case:" + SECOND: [1]}

@@ -65,7 +65,8 @@ def test_selected_source(target: str, taken: str, missed: str) -> None:
     assert re.search(rf"hit +{taken}$", output, re.MULTILINE)
     assert re.search(rf"missed +{missed}$", output, re.MULTILINE)
     assert "missed  def choose" in output
-    assert "hit ->" in output and "missed ->" in output
+    assert "hit ->" in output
+    assert "missed ->" in output
     assert "Incomplete" in output
 
 
@@ -125,5 +126,6 @@ def test_selected_evidence_status() -> None:
     missing, unmatched, incomplete, stale = stream.getvalue().splitlines()
     assert "No coverage stats" in missing
     assert "No matching saved Test ID" in unmatched
-    assert "Incomplete" in incomplete and "No saved coverage for missing.py" in incomplete
+    assert "Incomplete" in incomplete
+    assert "No saved coverage for missing.py" in incomplete
     assert "Stale source" in stale

@@ -46,11 +46,11 @@ def configure(root: Path, *settings: str, source: str = 'source = "app"') -> Non
 
 @param("0", "83.33333333333333333333333333", "50", 0, "")
 @param("2", "83.33333333333333333333333333", "50", 0, "")
-@param("0", "83.33333333333333333333333334", "50", 1, "Line coverage (5/6)")
-@param("2", "83.33333333333333333333333334", "50", 1, "Line coverage (5/6)")
-@param("0", "80", "50.00000000000000000000000001", 1, "Branch coverage (1/2)")
-@param("2", "80", "50.00000000000000000000000001", 1, "Branch coverage (1/2)")
-def test_line_and_branch_minimums(workers: str, line: str, branch: str, code: int, message: str) -> None:
+@param("0", "83.33333333333333333333333334", "50", 1, "ERROR Line coverage (5/6)")
+@param("2", "83.33333333333333333333333334", "50", 1, "ERROR Line coverage (5/6)")
+@param("0", "80", "50.00000000000000000000000001", 1, "ERROR Branch coverage (1/2)")
+@param("2", "80", "50.00000000000000000000000001", 1, "ERROR Branch coverage (1/2)")
+def test_line_and_branch_minimums(workers: str, line: str, branch: str, code: int, prefix: str) -> None:
     """
     Count unimported statements and a missed exit independently and compare exactly.
     """
@@ -61,7 +61,8 @@ def test_line_and_branch_minimums(workers: str, line: str, branch: str, code: in
     result = run_engtest(root, "-n", workers)
 
     assert result.returncode == code, result.stderr + result.stdout
-    assert result.stderr.startswith(f"ERROR {message}") if message else not result.stderr, result.stderr
+    assert bool(result.stderr) == bool(prefix), result.stderr
+    assert result.stderr.startswith(prefix), result.stderr
     run = read_run(root)
     assert run["coverage"]["status"] == "complete"
     assert run["coverage"]["workers"] == int(workers)
@@ -85,7 +86,8 @@ def test_invalid_threshold_stops_before_discovery(entry: str, setting: str) -> N
 
     result = invoke_cli(root)
 
-    assert result.returncode == 2 and setting in result.stderr, result.stderr
+    assert result.returncode == 2, result.stderr + result.stdout
+    assert setting in result.stderr, result.stderr
     assert not (root / ".engtest").exists()
 
 
@@ -105,7 +107,8 @@ def test_scope_and_opt_in(source: str, minimum: str, code: int, message: str) ->
 
     result = run_engtest(root)
 
-    assert result.returncode == code and message in result.stderr, result.stderr
+    assert result.returncode == code, result.stderr + result.stdout
+    assert message in result.stderr, result.stderr
 
 
 @param("min_branch = 0", 0, "")
@@ -123,14 +126,15 @@ def test_minimums_count_wholly_unimported_source(setting: str, code: int, messag
 
     result = run_engtest(root)
 
-    assert result.returncode == code and message in result.stderr, result.stderr
+    assert result.returncode == code, result.stderr + result.stdout
+    assert message in result.stderr, result.stderr
 
 
-@param(["test_production.py::test_finish"], None, 2, "run without a Target")
-@param([], FAILING_TEST, 1, "a successful run with Test Cases is required")
-@param([], "# No Test Cases.", 5, "a successful run with Test Cases is required")
+@param("test_production.py::test_finish", None, 2, "run without a Target")
+@param(None, FAILING_TEST, 1, "a successful run with Test Cases is required")
+@param(None, "# No Test Cases.", 5, "a successful run with Test Cases is required")
 def test_threshold_requires_a_successful_full_run(
-    args: list[str], replacement: str | None, code: int, reason: str
+    target: str | None, replacement: str | None, code: int, reason: str
 ) -> None:
     """
     Keep prior outcomes and reject coverage from a selected or unsuccessful run.
@@ -138,12 +142,13 @@ def test_threshold_requires_a_successful_full_run(
     root = data.tempdir()
     prepare_project(root, replacement)
     configure(root, "min_line = 0")
+    args = [target] if target else []
 
     result = run_engtest(root, *args)
 
     assert result.returncode == code, result.stderr + result.stdout
     assert f"Coverage thresholds could not be evaluated: {reason}" in result.stderr
-    assert read_run(root)["target"] == (args[0] if args else None)
+    assert read_run(root)["target"] == target
 
 
 @param("test_trace.py.txt", ["-n", "0"], "uncollected")

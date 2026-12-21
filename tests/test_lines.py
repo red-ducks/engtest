@@ -78,7 +78,8 @@ def test_overview() -> None:
 
     status, rows, errors = report(root)
 
-    assert status == 0 and not errors
+    assert status == 0
+    assert not errors
     assert rows == [
         "Total Code Comments Blank Docs Path",
         "4 1 0 1 2 Project",
@@ -109,7 +110,9 @@ def test_drill_down() -> None:
 
     assert status == 2
     assert "src/return.py" in errors
-    assert "Git" in errors and "src/bad.py" in errors and "src/binary.md" in errors
+    assert "Git" in errors
+    assert "src/bad.py" in errors
+    assert "src/binary.md" in errors
     assert [row.split()[-1] for row in rows[3:]] == [f"src/{letter}.md" for letter in "abcdefghijk"]
 
 
@@ -146,7 +149,8 @@ def test_invalid_path(name: str, reason: str) -> None:
     status, _, errors = report(root, Path(name))
 
     assert status == 2
-    assert name in errors and reason in errors
+    assert name in errors
+    assert reason in errors
 
 
 def test_without_git() -> None:
@@ -159,5 +163,6 @@ def test_without_git() -> None:
     with patch.dict("os.environ", PATH=""):
         status, rows, errors = report(root)
 
-    assert status == 0 and "Git" in errors
+    assert status == 0
+    assert "Git" in errors
     assert rows[-1] == "3 0 0 1 2 guide.md"

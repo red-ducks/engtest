@@ -18,6 +18,8 @@ _DEFAULTS: tuple[LintRule, ...] = (
     defaults.no_try_or_else_in_tests,
     defaults.no_if_in_tests,
     defaults.no_loops_in_tests,
+    defaults.no_compound_assertions,
+    defaults.no_conditional_assertions,
     defaults.test_file_sections,
 )
 
