@@ -53,9 +53,12 @@ All views are read-only and include `source` and `line_count`.
 
 | View | Additional fields and scope |
 | --- | --- |
-| `Function` | `path`, `name`, `docstring` (string or `None`) and `blocks`. Source includes decorators and docstring. |
+| `Function` | `path`, `name`, `docstring` (string or `None`), `blocks` and `body_line_count`. Source includes decorators and docstring. |
 | `IfHeader` | `path`. Source spans `if` or `elif` through the colon. Violations point to the keyword with an empty function name. |
 | `Block` | `statements` (tuple of source strings), `blank_lines_before` and `contains_assertion`. Access through `Function.blocks`. |
+
+`body_line_count` spans the first through last statement after any docstring.
+A docstring alone leaves zero lines.
 
 Blocks omit the leading docstring. Blank lines between immediate statements
 start a block. Blank lines inside a statement stay inside it. Comment-only

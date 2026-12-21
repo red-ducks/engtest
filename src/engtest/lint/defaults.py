@@ -48,6 +48,24 @@ def _length_rule(limit: int) -> Rule:
     return function_length
 
 
+def _test_body_length_rule(limit: int) -> Rule:
+    """
+    Bind the project's test body limit to its rule.
+    """
+
+    @rule
+    def test_body_length(function: Function) -> None:
+        """
+        Limit the physical lines in a test after its docstring.
+        """
+        if not _is_test(function):
+            return
+        lines = function.body_line_count
+        assert lines <= limit, f"Test body has {lines} lines, limit is {limit}"
+
+    return test_body_length
+
+
 def _complexity_rule(limit: int) -> Rule:
     """
     Bind the project's complexity limit to its rule.
@@ -65,6 +83,7 @@ def _complexity_rule(limit: int) -> Rule:
 
 
 function_length = _length_rule(50)
+test_body_length = _test_body_length_rule(30)
 function_complexity = _complexity_rule(15)
 
 

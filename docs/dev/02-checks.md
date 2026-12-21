@@ -29,6 +29,7 @@ tests, import project code or depend on the process environment.
 | Docstrings | Give every function a nonblank docstring, including private and nested functions, methods and tests. Put opening and closing `"""` on their own lines in all docstrings. |
 | Conditions | Keep each `if` or `elif` through its colon on one line. Name long conditions. Ruff uses 120 columns. |
 | Test files | Group helpers, ordinary tests and failure cases under [section headings](../user/02-features/10-lint-python-source.md#choose-defaults). Omit headings for ordinary tests alone. |
+| Test body length | Keep tests within 30 lines from the first statement after the docstring through the last. Internal comments and blank lines count. |
 | Test layout | Separate optional Arrange, Act and Assert with one blank line. A single block must contain only assertions. |
 | Test control flow | Keep `if`, `try`, `for`, `async for`, `while` and explicit `else:` clauses out of test bodies. Use parameter rows for independent cases and helpers for repeated setup. Use [`expect_error`](../user/02-features/11-expect-errors.md) to check exceptions. |
 | Test assertions | Split top-level `and` conditions into separate assertions. Put expected values in parameter rows instead of using conditional expressions in assertions. |

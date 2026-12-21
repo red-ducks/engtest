@@ -90,6 +90,22 @@ def _edit_subject(root: Path, keep_helper_edit: bool) -> None:
         shutil.copy(DATA / "coverage_helper_changed.py.txt", root / "coverage_helper.py")
 
 
+def _drop_helper_dependency(root: Path, keep_helper_edit: bool) -> None:
+    """
+    Rerun the affected row after each edit and verify the second removes its helper.
+    """
+    _edit_subject(root, keep_helper_edit)
+    first = affected(root)
+    rerun_row(root)
+    shutil.copy(DATA / "coverage_subject_c.py.txt", root / "subject.py")
+    second = affected(root)
+    rerun_row(root, helper=False)
+    dropped = load_snapshot(root)
+    assert set(first.included) == set(second.included) == {ROW}
+    assert dropped is not None
+    assert "coverage_helper.py" not in dropped.files
+
+
 def _create_glob_entry(inputs: Path, entry: str) -> None:
     """
     Create a glob match that Git does not track.
@@ -327,13 +343,7 @@ def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool, expec
     root = project()
     full_run(root)
     original = load_snapshot(root)
-    _edit_subject(root, keep_helper_edit)
-    first = affected(root)
-    rerun_row(root)
-    shutil.copy(DATA / "coverage_subject_c.py.txt", root / "subject.py")
-    second = affected(root)
-    rerun_row(root, helper=False)
-    dropped = load_snapshot(root)
+    _drop_helper_dependency(root, keep_helper_edit)
     shutil.copy(DATA / "coverage_subject.py.txt", root / "subject.py")
     reverted = affected(root)
 
@@ -343,9 +353,7 @@ def test_coverage_refreshes_after_successive_edits(keep_helper_edit: bool, expec
     repeat = affected(root)
     full_run(root)
     fresh = load_snapshot(root)
-    assert set(first.included) == set(second.included) == set(reverted.included) == {ROW}
-    assert dropped is not None
-    assert "coverage_helper.py" not in dropped.files
+    assert set(reverted.included) == {ROW}
     assert refreshed is not None
     assert not refreshed.incomplete
     assert fresh is not None

@@ -33,6 +33,7 @@ class Function:
     blocks: tuple[Block, ...]
     source: str
     path: str = field(default="<string>", kw_only=True, compare=False, repr=False)
+    body_line_count: int = field(default=0, kw_only=True, compare=False, repr=False)
     docstring: str | None = field(default=None, kw_only=True, compare=False, repr=False)
 
 
@@ -148,14 +149,17 @@ class _SourceObjects(libcst.CSTVisitor):
         source = self._text(start, self.whitespace[node].end)
         name = unicodedata.normalize("NFKC", node.name.value)
         docstring = self._docstring(node.body, name)
-        blocks = self._blocks(node.body, has_docstring=docstring is not None)
+        statements = list(self._statements(node.body))
+        if docstring is not None:
+            statements = statements[1:]
         function = Function(
             name,
             _line_count(source),
-            blocks,
+            self._blocks(statements),
             source,
             path=self.path,
             docstring=docstring,
+            body_line_count=self._body_line_count(statements),
         )
         self.objects.append((function, position))
 
@@ -177,13 +181,20 @@ class _SourceObjects(libcst.CSTVisitor):
             return self.positions[node.decorators[0]].start
         return self.positions[node].start
 
-    def _blocks(self, suite: libcst.BaseSuite, *, has_docstring: bool) -> tuple[Block, ...]:
+    def _body_line_count(self, statements: list[_Statement]) -> int:
+        """
+        Measure the span of the statements without surrounding comments or blank lines.
+        """
+        if not statements:
+            return 0
+        first = self._start(statements[0].node)
+        last = self.positions[statements[-1].node].end
+        return last.line - first.line + 1
+
+    def _blocks(self, statements: list[_Statement]) -> tuple[Block, ...]:
         """
         Group immediate non-docstring statements by their surrounding blank lines.
         """
-        statements = self._statements(suite)
-        if has_docstring:
-            next(statements)
         groups: list[list[_Statement]] = []
         for statement in statements:
             if not groups or statement.blank_lines_before:

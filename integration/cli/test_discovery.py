@@ -10,6 +10,7 @@ import shutil
 from engtest import data, param
 from integration.cli_support import (
     PASSING_TEST,
+    copy_python_project,
     executed_ids,
     read_run,
     run_engtest,
@@ -112,15 +113,7 @@ def test_discovery_errors_are_reported_alongside_valid_tests(*args: str) -> None
     """
     A passing test in another file does not mask a discovery error.
     """
-    root = data.tempdir()
-    write(root, "tests/test_good.py", PASSING_TEST)
-    write(
-        root,
-        "tests/test_import.py",
-        "raise ImportError('deliberate import failure')\n",
-    )
-    write(root, "tests/test_syntax.py", "def test_invalid(\n")
-    write(root, "tests/test_exit.py", "raise SystemExit(0)\n")
+    root = copy_python_project("discovery-errors")
 
     result = run_engtest(root, *args)
 
