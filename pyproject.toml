@@ -49,14 +49,15 @@ docs = [
 line-length = 120
 
 [tool.ruff.lint]
-extend-select = ["I", "PLC0415", "TID252", "FBT003", "PLR0913", "RET505", "RET506", "RET507", "RET508"]
+extend-select = ["I", "PLC0415", "TID252", "FBT003", "PLR0913", "PLR0915", "RET505", "RET506", "RET507", "RET508"]
 
 [tool.ruff.lint.pylint]
 max-args = 5
+max-statements = 20
 
 [tool.ruff.lint.per-file-ignores]
-"!src/**/*.py" = ["FBT003", "PLR0913", "RET505", "RET506", "RET507", "RET508"]
-"test_*.py" = ["FBT003", "PLR0913", "RET505", "RET506", "RET507", "RET508"]
+"!src/**/*.py" = ["FBT003", "PLR0913", "PLR0915", "RET505", "RET506", "RET507", "RET508"]
+"test_*.py" = ["FBT003", "PLR0913", "PLR0915", "RET505", "RET506", "RET507", "RET508"]
 
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "all"

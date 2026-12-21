@@ -6,7 +6,7 @@ from pathlib import Path
 from textwrap import indent
 
 from engtest import param
-from tests.lint_support import lint_tools
+from tests.lint_support import lint_tools, tally_source
 
 TALLY = Path(__file__).parent / "data" / "lint_complexity" / "tally.py.txt"
 
@@ -33,14 +33,16 @@ def test_complexity_accepts_straight_line_and_leading_guards() -> None:
     assert violations == []
 
 
-def test_complexity_accepts_the_limit() -> None:
+@param("test_accounts.py", 15)
+@param("accounts.py", 9)
+def test_complexity_accepts_the_limit(path: str, score: int) -> None:
     """
-    Allow substantive nesting when its score is exactly the limit.
+    Allow scores up to the limit for each file type.
     """
-    source = TALLY.read_text(encoding="utf-8")
+    source = tally_source(score)
     lint = lint_tools()
 
-    violations = lint.check(lint.defaults.function_complexity, source)
+    violations = lint.check(lint.defaults.function_complexity, source, path=path)
 
     assert violations == []
 
@@ -61,6 +63,18 @@ def test_complexity_respects_form_feed_indentation(source: str) -> None:
 # --- Failures ---
 
 
+def test_complexity_reports_production_over_limit() -> None:
+    """
+    Report a score of ten even for a test-like name outside a Test File.
+    """
+    source = tally_source(10, name="test_tally")
+    lint = lint_tools()
+
+    violations = lint.check(lint.defaults.function_complexity, source, path="tests/helpers.py")
+
+    assert [item.message for item in violations] == ["Cognitive complexity is 10, limit is 9"]
+
+
 def test_complexity_reports_nested_work_at_its_own_definition() -> None:
     """
     Attribute the additional branch to the nested function alone.
@@ -72,7 +86,7 @@ def test_complexity_reports_nested_work_at_its_own_definition() -> None:
     source = "def build_tally():\n" + indent(nested, "    ") + "    return tally\n"
     lint = lint_tools()
 
-    violations = lint.check(lint.defaults.function_complexity, source, path="branches.py")
+    violations = lint.check(lint.defaults.function_complexity, source, path="tests/test_branches.py")
 
     assert [(item.function, item.line, item.column, item.message) for item in violations] == [
         ("tally", 3, 5, "Cognitive complexity is 16, limit is 15")
@@ -102,4 +116,4 @@ def test_complexity_counts_additional_flow(statement: str, score: int) -> None:
 
     violations = lint.check(lint.defaults.function_complexity, source)
 
-    assert [item.message for item in violations] == [f"Cognitive complexity is {score}, limit is 15"]
+    assert [item.message for item in violations] == [f"Cognitive complexity is {score}, limit is 9"]

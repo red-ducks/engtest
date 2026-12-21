@@ -67,7 +67,7 @@ def _test_body_length_rule(limit: int) -> Rule:
     return test_body_length
 
 
-def _complexity_rule(limit: int) -> Rule:
+def _complexity_rule(limit: int | None = None) -> Rule:
     """
     Bind the project's complexity limit to its rule.
     """
@@ -77,15 +77,18 @@ def _complexity_rule(limit: int) -> Rule:
         """
         Limit the control-flow complexity of each function.
         """
+        maximum = limit
+        if maximum is None:
+            maximum = 15 if _is_test_file(function.path) else 9
         score = complexity(function.source)
-        assert score <= limit, f"Cognitive complexity is {score}, limit is {limit}"
+        assert score <= maximum, f"Cognitive complexity is {score}, limit is {maximum}"
 
     return function_complexity
 
 
 function_length = _length_rule(50)
 test_body_length = _test_body_length_rule(30)
-function_complexity = _complexity_rule(15)
+function_complexity = _complexity_rule()
 
 
 @rule
@@ -366,6 +369,18 @@ def _local_definition(func: cst.BaseExpression, scope: Scope, wrapper: MetadataW
     """
     if isinstance(func, cst.Lambda):
         return func
+    target = _call_target(func, scope)
+    if isinstance(target, cst.ClassDef):
+        return _class_method(target, func, wrapper)
+    if isinstance(func, cst.Name):
+        return target
+    return None
+
+
+def _call_target(func: cst.BaseExpression, scope: Scope) -> cst.CSTNode | None:
+    """
+    Find a unique local binding, resolving self and cls receivers to their class.
+    """
     owner = func.value if isinstance(func, cst.Attribute) else func
     if not isinstance(owner, cst.Name):
         return None
@@ -374,13 +389,11 @@ def _local_definition(func: cst.BaseExpression, scope: Scope, wrapper: MetadataW
         return None
     binding = next(iter(bindings))
     target = getattr(binding, "node", None)
-    if isinstance(func, cst.Attribute) and isinstance(target, cst.Param) and owner.value in {"self", "cls"}:
-        parent = binding.scope.parent
-        if isinstance(parent, ClassScope):
-            target = parent.node
-    if not isinstance(target, cst.ClassDef):
-        return target if isinstance(func, cst.Name) else None
-    return _class_method(target, func, wrapper)
+    if not isinstance(func, cst.Attribute) or owner.value not in {"self", "cls"}:
+        return target
+    if isinstance(target, cst.Param) and isinstance(binding.scope.parent, ClassScope):
+        return binding.scope.parent.node
+    return target
 
 
 def _class_method(target: cst.ClassDef, func: cst.BaseExpression, wrapper: MetadataWrapper) -> cst.CSTNode | None:

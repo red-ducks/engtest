@@ -162,10 +162,17 @@ def _walk_sources(target: Path, excluded: tuple[Path, ...], errors: list[str]) -
             for name in subdirs
             if not name.startswith(".") and name != "__pycache__" and not _excluded(directory / name, excluded)
         ]
-        for name in files:
-            file = directory / name
-            if file.suffix == ".py" and not _excluded(file, excluded) and file.is_file():
-                yield file
+        yield from _python_files(directory, files, excluded)
+
+
+def _python_files(directory: Path, files: list[str], excluded: tuple[Path, ...]) -> Iterator[Path]:
+    """
+    Yield regular Python files in one directory after applying exclusions.
+    """
+    for name in files:
+        file = directory / name
+        if file.suffix == ".py" and not _excluded(file, excluded) and file.is_file():
+            yield file
 
 
 def _excluded(path: Path, excluded: tuple[Path, ...]) -> bool:
@@ -180,14 +187,7 @@ def _report(violations: list[Violation], errors: list[str], file_count: int | No
     Render findings and errors, then print the summary for the lint run.
     """
     for item in violations:
-        label = f" ({item.function})" if item.function else ""
-        print(f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column}{label}")
-        if item.assertion is not None:
-            print("\n".join(assertion_lines(item.assertion, item.message)))
-        elif item.message:
-            print(f"  AssertionError: {item.message}")
-        else:
-            print("  AssertionError")
+        _report_violation(item)
     for error in errors:
         print(f"ERROR {error}", file=sys.stderr)
     if violations or errors:
@@ -196,3 +196,17 @@ def _report(violations: list[Violation], errors: list[str], file_count: int | No
         print("SKIP: no lint rules enabled")
     else:
         print(f"PASS: checked {file_count} Python files")
+
+
+def _report_violation(item: Violation) -> None:
+    """
+    Print one finding with its source location and assertion details.
+    """
+    label = f" ({item.function})" if item.function else ""
+    print(f"FAIL {item.rule_name} {item.path}:{item.line}:{item.column}{label}")
+    if item.assertion is not None:
+        print("\n".join(assertion_lines(item.assertion, item.message)))
+    elif item.message:
+        print(f"  AssertionError: {item.message}")
+    else:
+        print("  AssertionError")

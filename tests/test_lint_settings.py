@@ -5,7 +5,7 @@ Check the effective lint settings for a project.
 from pathlib import Path
 
 from engtest import data, expect_error, param
-from tests.lint_support import lint_tools
+from tests.lint_support import lint_tools, tally_source
 
 TEST_RULES = {
     "test_file_sections",
@@ -85,6 +85,22 @@ def test_independent_length_limits(options: str, expected: list[str]) -> None:
     rules = lint.load_settings(config).rules([])
 
     assert [item.rule_name for rule in rules for item in lint.check(rule, source, path="test_example.py")] == expected
+
+
+@param("accounts.py", 15, [])
+@param("test_accounts.py", 9, ["Cognitive complexity is 10, limit is 9"])
+def test_configured_complexity(path: str, maximum: int, expected: list[str]) -> None:
+    """
+    Replace either file default with the project's explicit limit.
+    """
+    config = lint_config(f"function_complexity.max_complexity = {maximum}")
+    source = tally_source(10)
+    lint = lint_tools()
+
+    rules = lint.load_settings(config).rules([])
+    violations = [item for rule in rules for item in lint.check(rule, source, path=path)]
+
+    assert [item.message for item in violations if item.rule_name == "function_complexity"] == expected
 
 
 def test_configured_rules() -> None:

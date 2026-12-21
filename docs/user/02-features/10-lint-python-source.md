@@ -23,7 +23,7 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | Rule | Check |
 | --- | --- |
 | `function_length` | At most 50 physical lines per function, including decorators and docstrings |
-| `function_complexity` | Cognitive complexity at most 15 |
+| `function_complexity` | Cognitive complexity at most 9, or 15 for all functions in `test_*.py` files |
 | `function_docstring` | A nonblank docstring for every function, including methods and nested functions |
 | `multiline_docstring` | Put opening and closing `"""` on their own lines in module, class and function docstrings. String prefixes are allowed. |
 | `single_line_if_header` | Each `if` or `elif` header fits on one line |
@@ -60,6 +60,7 @@ defaults = false
 ```
 
 Or disable individual defaults and adjust the limits with positive integers.
+An explicit `max_complexity` replaces both defaults for every file.
 
 ```toml
 [tool.engtest.lint]
