@@ -46,10 +46,17 @@ def _production_files(directory: pathlib.Path) -> Iterator[pathlib.Path]:
             dirs.clear()
             continue
         dirs[:] = sorted(name for name in dirs if not name.startswith(".") and name not in _OMITTED_DIRS)
-        for name in sorted(names):
-            path = pathlib.Path(parent) / name
-            if path.suffix == ".py" and not name.startswith(".") and stat.S_ISREG(path.lstat().st_mode):
-                yield path
+        yield from _python_files(parent, names)
+
+
+def _python_files(parent: str, names: list[str]) -> Iterator[pathlib.Path]:
+    """
+    Include only visible regular Python files in a production directory.
+    """
+    for name in sorted(names):
+        path = pathlib.Path(parent) / name
+        if path.suffix == ".py" and not name.startswith(".") and stat.S_ISREG(path.lstat().st_mode):
+            yield path
 
 
 def unmet_thresholds(
@@ -81,13 +88,13 @@ def _source_observations(coverage: RunCoverage, sources: dict[str, str]) -> dict
     Include every source, even unexecuted files, and verify each observed digest.
     """
     observations: dict[str, list[FileCoverage]] = {name: [] for name in sources}
-    for shard in coverage.shards:
-        for name, file in shard["files"].items():
-            if name not in sources:
-                continue
-            if file["sha256_at_export"] != sources[name]:
-                raise ValueError(f"source changed during the run: {name}")
-            observations[name].append(file)
+    records = (item for shard in coverage.shards for item in shard["files"].items())
+    for name, file in records:
+        if name not in sources:
+            continue
+        if file["sha256_at_export"] != sources[name]:
+            raise ValueError(f"source changed during the run: {name}")
+        observations[name].append(file)
     return observations
 
 
@@ -122,13 +129,22 @@ def _branch_counts(
     covered = total = 0
     for name in sources:
         files = observations[name] or [unobserved[name]]
-        branches = files[0]["possible_branches"]
-        if branches is None or any(file["possible_branches"] != branches for file in files):
-            raise ValueError(f"incompatible branch analysis for {name}")
-        total += len(branches)
-        contexts = (arcs for file in files for arcs in file["observed_branches"].values())
-        covered += len({arc for arcs in contexts for arc in arcs})
+        observed, possible = _file_branch_counts(name, files)
+        covered += observed
+        total += possible
     return covered, total
+
+
+def _file_branch_counts(name: str, files: list[FileCoverage]) -> tuple[int, int]:
+    """
+    Count distinct executed exits against a shared set of possible branches.
+    """
+    branches = files[0]["possible_branches"]
+    if branches is None or any(file["possible_branches"] != branches for file in files):
+        raise ValueError(f"incompatible branch analysis for {name}")
+    possible = len(branches)
+    contexts = (arcs for file in files for arcs in file["observed_branches"].values())
+    return len({arc for arcs in contexts for arc in arcs}), possible
 
 
 def _unobserved_files(

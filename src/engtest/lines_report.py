@@ -91,9 +91,7 @@ def _files(root: Path, single: bool, errors: list[str]) -> list[Path]:
             command, check=False, cwd=directory, capture_output=True, timeout=10, env={**os.environ, "LC_ALL": "C"}
         )
     except FileNotFoundError:
-        for parent in (directory, *directory.parents):
-            if (parent / ".git").is_file() or (parent / ".git/HEAD").exists():
-                raise ValueError("Git is required to apply worktree exclusions") from None
+        _require_non_git_directory(directory)
         return _walk(root, single, errors)
     if result.stderr.startswith(b"fatal: not a git repository"):
         return _walk(root, single, errors)
@@ -102,6 +100,15 @@ def _files(root: Path, single: bool, errors: list[str]) -> list[Path]:
     if result.stderr:
         errors.append(os.fsdecode(result.stderr).strip())
     return sorted({directory / os.fsdecode(name) for name in result.stdout.split(b"\0") if name})
+
+
+def _require_non_git_directory(directory: Path) -> None:
+    """
+    Detect worktree metadata when Git is unavailable.
+    """
+    for parent in (directory, *directory.parents):
+        if (parent / ".git").is_file() or (parent / ".git/HEAD").exists():
+            raise ValueError("Git is required to apply worktree exclusions") from None
 
 
 def _walk(root: Path, single: bool, errors: list[str]) -> list[Path]:
@@ -182,6 +189,17 @@ def _sum(rows: list[Counts]) -> Counts:
     )
 
 
+def _directory_totals(files: dict[str, Counts]) -> dict[str, Counts]:
+    """
+    Group files by top-level directory, keeping root files together.
+    """
+    groups = defaultdict(list)
+    for name, counts in files.items():
+        directory, slash, _ = name.partition("/")
+        groups[directory + "/" if slash else "."].append(counts)
+    return {name: _sum(rows) for name, rows in groups.items()}
+
+
 def _row(label: str, counts: Counts) -> None:
     """
     Keep numeric columns together before potentially long paths.
@@ -198,11 +216,7 @@ def _display(files: dict[str, Counts], overview: bool) -> None:
     print("  Total    Code Comments   Blank    Docs  Path")
     _row("Project" if overview else "Total", _sum(list(files.values())))
     if overview:
-        groups = defaultdict(list)
-        for name, counts in files.items():
-            directory, slash, _ = name.partition("/")
-            groups[directory + "/" if slash else "."].append(counts)
-        totals = {name: _sum(rows) for name, rows in groups.items()}
+        totals = _directory_totals(files)
         print("\nDirectories")
         for name in sorted(totals, key=lambda name: (-totals[name].total, name)):
             _row(name, totals[name])

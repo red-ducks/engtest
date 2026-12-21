@@ -134,27 +134,28 @@ def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Pa
     selected = run.selection is not None and run.selection.mode == "selected"
     if coverage.unavailable is not None:
         coverage_info.update(status="uncollected", reason=coverage.unavailable)
-    else:
-        if coverage.partial_reason:
-            coverage_info["reason"] = coverage.partial_reason
-        elif selected:
-            coverage_info["reason"] = "affected Test Cases only"
-        elif run.suites:
-            coverage_info["reason"] = "named suites only"
-        partial = (
-            bool(coverage.partial_reason)
-            or selected
-            or bool(run.suites)
-            or not run.tests
-            or bool(run.discovery_errors)
-            or any(result.failure for result in run.tests)
-        )
-        coverage_info.update(status="partial" if partial else "complete", path="coverage.json")
-        artifact = branch_artifact(coverage)
-        if run.selection is not None:
-            artifact["test_scope"] = run.selection.mode
-        _write_json(directory / "coverage.json", artifact)
+        return coverage_info
+
+    if coverage.partial_reason:
+        coverage_info["reason"] = coverage.partial_reason
+    elif selected:
+        coverage_info["reason"] = "affected Test Cases only"
+    elif run.suites:
+        coverage_info["reason"] = "named suites only"
+    partial = "reason" in coverage_info or _incomplete_run(run)
+    coverage_info.update(status="partial" if partial else "complete", path="coverage.json")
+    artifact = branch_artifact(coverage)
+    if run.selection is not None:
+        artifact["test_scope"] = run.selection.mode
+    _write_json(directory / "coverage.json", artifact)
     return coverage_info
+
+
+def _incomplete_run(run: RunResult) -> bool:
+    """
+    Empty runs, discovery errors and failed Test Cases preclude complete coverage.
+    """
+    return not run.tests or bool(run.discovery_errors) or any(result.failure for result in run.tests)
 
 
 def _write_failed_test_trace(

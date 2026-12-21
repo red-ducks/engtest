@@ -98,20 +98,29 @@ def _saved_coverage(
     title, snapshot = _latest_coverage(root)
     if snapshot is None:
         return None
+    title = _snapshot_title(title, snapshot)
+    if test is None:
+        for name in snapshot.stale:
+            snapshot.files[name] = []
+        return title, snapshot.files
+
+    title, selected = _selected_coverage(root, snapshot, title, test)
+    if file is not None and snapshot.stale:
+        name = source_label(root, (root / file).resolve())
+        if name in snapshot.stale:
+            return f"{title} / Source differs from the saved run: {terminal_label(name)}", {}
+    return title, selected
+
+
+def _snapshot_title(title: str, snapshot: Snapshot) -> str:
+    """
+    Flag incomplete and stale observations before adding selection details.
+    """
     if snapshot.incomplete:
         title += " / Incomplete"
     if snapshot.stale:
         title += " / Stale source"
-    if test is not None:
-        title, selected = _selected_coverage(root, snapshot, title, test)
-        if file is not None and snapshot.stale:
-            name = source_label(root, (root / file).resolve())
-            if name in snapshot.stale:
-                return f"{title} / Source differs from the saved run: {terminal_label(name)}", {}
-        return title, selected
-    for name in snapshot.stale:
-        snapshot.files[name] = []
-    return title, snapshot.files
+    return title
 
 
 def _selected_coverage(root: pathlib.Path, snapshot: Snapshot, title: str, test: str) -> tuple[str, CoverageByFile]:
@@ -138,15 +147,22 @@ def _matches_owner(root: pathlib.Path, owner: str, path: pathlib.Path, directory
         return False
     file = root / case.path
     function = case.function_pattern
-    valid_function = function.startswith("test_") and function.isidentifier()
-    if not valid_function or not fnmatch.fnmatchcase(file.name, TEST_FILE_PATTERN):
+    if not _valid_test(file, function):
         return False
-    if directory and not _in_directory(file, path):
-        return False
-    if not directory and file != path:
+    matches_path = _in_directory(file, path) if directory else file == path
+    if not matches_path:
         return False
     return fnmatch.fnmatchcase(function, target.function_pattern or "*") and (
         target.row_label is None or target.row_label == case.row_label
+    )
+
+
+def _valid_test(file: pathlib.Path, function: str) -> bool:
+    """
+    Require a literal test function name and a discoverable file name.
+    """
+    return (
+        function.startswith("test_") and function.isidentifier() and fnmatch.fnmatchcase(file.name, TEST_FILE_PATTERN)
     )
 
 
@@ -183,6 +199,17 @@ def _legacy_coverage(root: pathlib.Path) -> Snapshot | None:
     version_and_mode = artifact["schema_version"], artifact["mode"]
     if version_and_mode not in ((1, "lines"), (2, "branches")):
         return None
+    files = _legacy_files(artifact)
+    if not files:
+        return None
+
+    return verify_snapshot(root, files, incomplete=True)
+
+
+def _legacy_files(artifact: dict) -> CoverageByFile:
+    """
+    Supply missing branch fields for older observations while grouping shards by file.
+    """
     files: CoverageByFile = defaultdict(list)
     for shard in artifact["shards"]:
         for name, file in shard["files"].items():
@@ -190,10 +217,7 @@ def _legacy_coverage(root: pathlib.Path) -> Snapshot | None:
             file.setdefault("observed_branches", {})
             file.setdefault("possible_branches", None)
             files[name].append(file)
-    if not files:
-        return None
-
-    return verify_snapshot(root, files, incomplete=True)
+    return files
 
 
 def _summary_report(
@@ -264,12 +288,7 @@ def _source_report(
         return content
 
     try:
-        source_encoding, _ = tokenize.detect_encoding(BytesIO(content).readline)
-        code = content.decode(source_encoding)
-        analysis = Coverage(data_file=None, config_file=False)
-        with tempfile.TemporaryDirectory(prefix="engtest-report-") as temporary:
-            snapshot = pathlib.Path(temporary).resolve() / "source.py"
-            statements, missing = _analyze_lines(analysis, snapshot, content, observations)
+        code, statements, missing = _analyze_source(content, observations)
     except (CoverageException, OSError, SyntaxError, ValueError):
         return f"Cannot analyze saved source: {label}"
     heading = f"{title} / {label}"
@@ -277,6 +296,19 @@ def _source_report(
     if console is None:
         return _plain_source_listing(heading, code, statements, missing, exits)
     return _source_listing(Text(heading), _terminal_text(code, console.encoding), statements, missing, exits)
+
+
+def _analyze_source(content: bytes, observations: list[FileCoverage]) -> tuple[str, set[int], set[int]]:
+    """
+    Decode and analyze the same verified bytes for the source listing.
+    """
+    source_encoding, _ = tokenize.detect_encoding(BytesIO(content).readline)
+    code = content.decode(source_encoding)
+    analysis = Coverage(data_file=None, config_file=False)
+    with tempfile.TemporaryDirectory(prefix="engtest-report-") as temporary:
+        snapshot = pathlib.Path(temporary).resolve() / "source.py"
+        statements, missing = _analyze_lines(analysis, snapshot, content, observations)
+    return code, statements, missing
 
 
 def _report_label(value: str, console: Console | None) -> str:
