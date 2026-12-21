@@ -197,7 +197,8 @@ def test_worker_rediscovery_error_retains_discovery_hits():
     assert result.returncode == 2, result.stderr + result.stdout
     assert "worker cannot load this file" in result.stderr
     info = read_run(root)["coverage"]
-    assert info["workers"] == 2 and info["status"] == "partial"
+    assert info["workers"] == 2
+    assert info["status"] == "partial"
     artifact = next(root.glob(".engtest/runs/*/coverage.json"))
     parent, *workers = json.loads(artifact.read_text())["shards"]
     assert "discovery" in parent["files"]["test_worker.py"]["contexts"]
@@ -215,7 +216,8 @@ def test_lost_tracer_reports_uncollected():
 
     assert result.returncode == 0, result.stderr + result.stdout
     info = read_run(root)["coverage"]
-    assert info["status"] == "uncollected" and "path" not in info
+    assert info["status"] == "uncollected"
+    assert "path" not in info
     assert info["reason"] in result.stderr
 
 
@@ -263,7 +265,8 @@ def test_full_run_flags_missing_external_source() -> None:
 
     assert full.returncode == 0, full.stderr
     info = read_run(root)["coverage"]
-    assert info["status"] == "partial" and "test_link.py" in info["reason"]
+    assert info["status"] == "partial"
+    assert "test_link.py" in info["reason"]
 
 
 def test_worker_loss_preserves_returned_case():

@@ -97,7 +97,8 @@ def test_tempdirs_are_removed_after_each_case(workers: str) -> None:
     result = run_engtest(root, "-n", workers)
 
     assert result.returncode == 1, result.stderr + result.stdout
-    assert "1 passed" in result.stdout and "1 failed" in result.stdout
+    assert "1 passed" in result.stdout
+    assert "1 failed" in result.stdout
     assert "deliberate failure after creating temporary directories" in result.stdout
     roots = [
         Path(path)
@@ -183,11 +184,11 @@ def test_valid():
     assert reason in message
 
 
-@param(None, ["unique.json"], 1)
-@param("repeated.json", [], 1)
-@param("unique.json", ["unique.json"], 0)
+@param(None, ["unique.json"], 1, 2)
+@param("repeated.json", [], 1, 2)
+@param("unique.json", ["unique.json"], 0, 0)
 def test_duplicate_labels_are_reported_without_running_ambiguous_cases(
-    target: str | None, labels: list[str], error_count: int
+    target: str | None, labels: list[str], error_count: int, code: int
 ) -> None:
     """
     Report one error for an ambiguous label when selected, and run unique rows.
@@ -204,7 +205,7 @@ def test_duplicate_labels_are_reported_without_running_ambiguous_cases(
 
     result = run_engtest(root, *args)
 
-    assert result.returncode == (2 if error_count else 0), result.stderr + result.stdout
+    assert result.returncode == code, result.stderr + result.stdout
     assert executed_ids(root) == [f"{test_id}[{label}]" for label in labels]
     assert result.stderr.count("test_parse[repeated.json]: Duplicate parameter row label") == error_count
 

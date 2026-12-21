@@ -121,7 +121,9 @@ def test_times_help() -> None:
 
     assert help_text.returncode == 0, help_text.stderr
     assert "slowest to fastest" in " ".join(help_text.stdout.split())
-    assert "--limit" in help_text.stdout and "10" in help_text.stdout and "0 for all" in help_text.stdout
+    assert "--limit" in help_text.stdout
+    assert "10" in help_text.stdout
+    assert "0 for all" in help_text.stdout
     assert not (root / ".engtest").exists()
 
 

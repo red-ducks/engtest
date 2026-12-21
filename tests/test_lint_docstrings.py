@@ -6,6 +6,7 @@ from pathlib import Path
 
 from engtest import param
 
+MISSING_DOCSTRING = "Function must have a nonblank docstring"
 FIXTURES = Path(__file__).parent / "data" / "lint_docstrings"
 
 
@@ -57,15 +58,15 @@ def test_docstrings_cover_every_definition() -> None:
     assert all(item.path == "definitions.py" for item in violations)
 
 
-@param('""', False)
-@param('"  \\t "', False)
-@param('b"Read the file."', False)
-@param('f"Read the file."', False)
-@param('"Read" + " the file."', False)
-@param('pass; "Read the file."', False)
-@param('("Read" " the file.")', True)
-@param('"Read the file."; pass', True)
-def test_docstrings_must_be_leading_nonblank_strings(first_line: str, valid: bool) -> None:
+@param('""', [MISSING_DOCSTRING])
+@param('"  \\t "', [MISSING_DOCSTRING])
+@param('b"Read the file."', [MISSING_DOCSTRING])
+@param('f"Read the file."', [MISSING_DOCSTRING])
+@param('"Read" + " the file."', [MISSING_DOCSTRING])
+@param('pass; "Read the file."', [MISSING_DOCSTRING])
+@param('("Read" " the file.")', [])
+@param('"Read the file."; pass', [])
+def test_docstrings_must_be_leading_nonblank_strings(first_line: str, expected: list[str]) -> None:
     """
     Apply Python's docstring rules and reject empty or whitespace-only text.
     """
@@ -75,7 +76,7 @@ def test_docstrings_must_be_leading_nonblank_strings(first_line: str, valid: boo
 
     violations = check(function_docstring, source)
 
-    assert [item.message for item in violations] == ([] if valid else ["Function must have a nonblank docstring"])
+    assert [item.message for item in violations] == expected
 
 
 @param('"""Inline."""')

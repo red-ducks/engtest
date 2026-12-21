@@ -5,6 +5,7 @@ Default rules for engtest lint.
 import fnmatch
 import io
 import tokenize
+from collections.abc import Iterator
 from pathlib import Path
 
 import libcst as cst
@@ -108,33 +109,58 @@ def no_loops_in_tests(function: Function) -> None:
     _check_test_body(function, {cst.For: message, cst.While: message})
 
 
+@rule
+def no_compound_assertions(function: Function) -> None:
+    """
+    Give each expectation in a conjunction its own assertion.
+    """
+    for node in _test_nodes(function):
+        if isinstance(node, cst.Assert) and isinstance(node.test, cst.BooleanOperation):
+            assert not isinstance(node.test.operator, cst.And), (
+                "Split the conditions joined by and into separate assertions"
+            )
+
+
+@rule
+def no_conditional_assertions(function: Function) -> None:
+    """
+    Keep conditional expressions out of asserted conditions.
+    """
+    for node in _test_nodes(function):
+        if isinstance(node, cst.Assert):
+            message = "Use explicit expected values or separate test cases"
+            assert not any(isinstance(part, cst.IfExp) for part in _scope_nodes(node.test)), message
+
+
 def _check_test_body(function: Function, forbidden: dict[type[cst.CSTNode], str]) -> None:
     """
     Report the first forbidden statement in a module-level test.
+    """
+    for node in _test_nodes(function):
+        assert type(node) not in forbidden, forbidden[type(node)]
+
+
+def _test_nodes(function: Function) -> Iterator[cst.CSTNode]:
+    """
+    Walk only the body of a module-level test.
     """
     if not _is_test(function):
         return
 
     definition = cst.parse_module(function.source).body[0]
     assert isinstance(definition, cst.FunctionDef)
-    message = _test_control_flow_violation(definition.body, forbidden)
-    assert message is None, message
+    yield from _scope_nodes(definition.body)
 
 
-def _test_control_flow_violation(node: cst.CSTNode, forbidden: dict[type[cst.CSTNode], str]) -> str | None:
+def _scope_nodes(node: cst.CSTNode) -> Iterator[cst.CSTNode]:
     """
-    Find the first disallowed statement within the current function scope.
+    Skip nested functions and classes when checking a test.
     """
     if isinstance(node, (cst.FunctionDef, cst.ClassDef)):
-        return None
-    if type(node) in forbidden:
-        return forbidden[type(node)]
-
+        return
+    yield node
     for child in node.children:
-        message = _test_control_flow_violation(child, forbidden)
-        if message is not None:
-            return message
-    return None
+        yield from _scope_nodes(child)
 
 
 @rule

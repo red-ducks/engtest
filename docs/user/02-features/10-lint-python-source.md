@@ -29,11 +29,13 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | `single_line_if_header` | Each `if` or `elif` header fits on one line |
 | `test_file_sections` | Group module-level functions in `test_*.py` files as described below |
 | `arrange_act_assert` | Separate test phases with a blank line. A single block contains only assertions. |
-| `no_if_in_tests` | Keep `if` statements out of tests. Conditional expressions and comprehension filters are allowed. |
+| `no_if_in_tests` | Keep `if` statements out of tests. Comprehension filters are allowed. |
 | `no_try_or_else_in_tests` | Keep `try` and explicit `else` clauses out of tests |
 | `no_loops_in_tests` | Keep `for`, `async for` and `while` out of tests. Comprehensions and generator expressions are allowed. |
+| `no_compound_assertions` | Split `assert a and b` into separate assertions. Alternatives such as `assert a or b` and nested conjunctions such as `assert (a and b) or c` are allowed. |
+| `no_conditional_assertions` | Keep conditional expressions out of the entire asserted condition, including comparisons. They are allowed in setup and assertion messages. |
 
-The last four checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
+The last six checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
 
 Use these standalone headings in order, skipping empty groups.
 
