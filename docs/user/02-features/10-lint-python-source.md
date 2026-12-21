@@ -28,6 +28,7 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | `multiline_docstring` | Put opening and closing `"""` on their own lines in module, class and function docstrings. String prefixes are allowed. |
 | `single_line_if_header` | Each `if` or `elif` header fits on one line |
 | `test_file_sections` | Group module-level functions in `test_*.py` files as described below |
+| `test_body_length` | At most 30 physical lines from the first statement after any docstring through the last statement, including internal comments and blank lines |
 | `arrange_act_assert` | Separate test phases with a blank line. A single block contains only assertions. |
 | `no_if_in_tests` | Keep `if` statements out of tests. Comprehension filters are allowed. |
 | `no_try_or_else_in_tests` | Keep `try` and explicit `else` clauses out of tests |
@@ -35,7 +36,7 @@ Engtest runs these rules alongside your project rules, even on existing projects
 | `no_compound_assertions` | Split `assert a and b` into separate assertions. Alternatives such as `assert a or b` and nested conjunctions such as `assert (a and b) or c` are allowed. |
 | `no_conditional_assertions` | Keep conditional expressions out of the entire asserted condition, including comparisons. They are allowed in setup and assertion messages. |
 
-The last six checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
+The last seven checks apply to module-level `test_*` functions in `test_*.py` files anywhere.
 
 Use these standalone headings in order, skipping empty groups.
 
@@ -61,6 +62,9 @@ ignore = ["single_line_if_header"]
 
 [tool.engtest.lint.function_length]
 max_lines = 75
+
+[tool.engtest.lint.test_body_length]
+max_lines = 25
 
 [tool.engtest.lint.function_complexity]
 max_complexity = 20

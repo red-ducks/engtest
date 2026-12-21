@@ -10,6 +10,7 @@ from engtest.lint import LintRule, defaults
 
 _DEFAULTS: tuple[LintRule, ...] = (
     defaults.function_length,
+    defaults.test_body_length,
     defaults.function_complexity,
     defaults.function_docstring,
     defaults.multiline_docstring,
@@ -47,7 +48,16 @@ def load_settings(config: Path) -> LintSettings:
     settings = read_engtest_settings(config).get("lint", {})
     if not isinstance(settings, dict):
         raise TypeError("tool.engtest.lint must be a TOML table")
-    allowed = {"rules", "paths", "exclude", "defaults", "ignore", "function_length", "function_complexity"}
+    allowed = {
+        "rules",
+        "paths",
+        "exclude",
+        "defaults",
+        "ignore",
+        "function_length",
+        "test_body_length",
+        "function_complexity",
+    }
     if unknown := settings.keys() - allowed:
         raise ValueError(f"unknown setting tool.engtest.lint.{min(unknown)}")
     references = _strings("rules", settings["rules"]) if "rules" in settings else None
@@ -60,6 +70,7 @@ def load_settings(config: Path) -> LintSettings:
         raise TypeError("tool.engtest.lint.defaults must be a TOML boolean")
     ignored = set(_strings("ignore", settings.get("ignore", [])))
     lines = _limit(settings, "function_length", "max_lines")
+    body_lines = _limit(settings, "test_body_length", "max_lines")
     score = _limit(settings, "function_complexity", "max_complexity")
     if unknown := ignored - {rule.__name__ for rule in _DEFAULTS}:
         raise ValueError(f"unknown rule in tool.engtest.lint.ignore: {min(unknown)}")
@@ -67,6 +78,8 @@ def load_settings(config: Path) -> LintSettings:
     overrides: dict[LintRule, LintRule] = {}
     if lines is not None:
         overrides[defaults.function_length] = defaults._length_rule(lines)
+    if body_lines is not None:
+        overrides[defaults.test_body_length] = defaults._test_body_length_rule(body_lines)
     if score is not None:
         overrides[defaults.function_complexity] = defaults._complexity_rule(score)
     return LintSettings(enabled, overrides, references, paths, excludes)

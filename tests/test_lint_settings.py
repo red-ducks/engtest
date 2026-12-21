@@ -8,6 +8,7 @@ from engtest import data, expect_error, param
 
 TEST_RULES = {
     "test_file_sections",
+    "test_body_length",
     "no_if_in_tests",
     "no_try_or_else_in_tests",
     "no_loops_in_tests",
@@ -31,6 +32,7 @@ def lint_config(options: str) -> Path:
 
 
 @param("", set())
+@param('ignore = ["test_body_length"]', {"test_body_length"})
 @param('ignore = ["test_file_sections"]', {"test_file_sections"})
 @param('ignore = ["no_if_in_tests"]', {"no_if_in_tests"})
 @param('ignore = ["no_try_or_else_in_tests"]', {"no_try_or_else_in_tests"})
@@ -68,6 +70,24 @@ def test_independent_docstring_rules(options: str, expected: list[str]) -> None:
     assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
 
 
+@param("", ["function_length", "test_body_length"])
+@param('ignore = ["test_body_length"]', ["function_length"])
+@param('ignore = ["function_length"]', ["test_body_length"])
+@param("defaults = false", [])
+def test_independent_length_limits(options: str, expected: list[str]) -> None:
+    """
+    Apply the configured whole-function and test body limits independently.
+    """
+    config = lint_config(f"{options}\nfunction_length.max_lines = 5\ntest_body_length.max_lines = 1")
+    source = 'def test_example():\n    """\n    Example.\n    """\n    assert first\n    assert second'
+    from engtest.lint import check
+    from engtest.lint._settings import load_settings
+
+    rules = load_settings(config).rules([])
+
+    assert [item.rule_name for rule in rules for item in check(rule, source, path="test_example.py")] == expected
+
+
 def test_configured_rules() -> None:
     """
     Apply both limits and ignore only the requested rule.
@@ -99,6 +119,12 @@ def test_configured_rules() -> None:
 @param("function_length.limit = 20", "function_length.limit")
 @param("function_length.max_lines = true", "function_length.max_lines")
 @param("function_length.max_lines = 0", "function_length.max_lines")
+@param("test_body_length = false", "test_body_length", TypeError)
+@param("test_body_length.limit = 20", "test_body_length.limit")
+@param("test_body_length.max_lines = true", "test_body_length.max_lines")
+@param("test_body_length.max_lines = 0", "test_body_length.max_lines")
+@param("test_body_length.max_lines = -1", "test_body_length.max_lines")
+@param("defaults = false\ntest_body_length.max_lines = 1.5", "test_body_length.max_lines")
 @param("function_complexity.max_complexity = -1", "function_complexity.max_complexity")
 @param("defaults = false\nfunction_complexity.max_complexity = 1.5", "function_complexity.max_complexity")
 def test_invalid_lint_options(options: str, name: str, error_type: type[Exception] = ValueError) -> None:

@@ -6,17 +6,32 @@ import dataclasses
 import io
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 from contextlib import chdir, redirect_stderr, redirect_stdout
 from typing import Any
 from unittest.mock import patch
 
+from engtest import data
 from engtest.cli import main
 
 ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
 PASSING_TEST = "def test_success():\n    assert True\n"
 FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
+
+
+def copy_python_project(name: str) -> pathlib.Path:
+    """
+    Copy Python fixtures into a writable project, removing the .txt suffix.
+    """
+    root = data.tempdir()
+    template = pathlib.Path(__file__).parent / "cli" / "data" / name
+    for source in template.rglob("*.py.txt"):
+        target = root / source.relative_to(template).with_suffix("")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+    return root
 
 
 def write(root: pathlib.Path, path: str, *sources: str) -> None:

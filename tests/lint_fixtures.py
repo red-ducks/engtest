@@ -8,6 +8,14 @@ from engtest.lint import Function, rule
 
 
 @rule
+def require_empty_body(function: Function) -> None:
+    """
+    Check the exact body length exposed to custom rules.
+    """
+    assert function.body_line_count == 0
+
+
+@rule
 def require_short_function(function: Function) -> None:
     """
     Reject fixture functions that span more than one source line.

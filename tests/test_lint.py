@@ -67,6 +67,36 @@ def test_function_and_block_source() -> None:
     assert violations == []
 
 
+@param("example.py", "def test_outside():")
+@param("test_example.py", "def helper():")
+@param("test_example.py", "class Example:\n    def test_method(self):")
+@param("test_example.py", "def helper():\n    def test_nested():")
+def test_body_length_scope(path: str, header: str) -> None:
+    """
+    Exempt helpers, nested tests, methods and functions outside test files.
+    """
+    source = header + "\n" + "        pass\n" * 31
+    from engtest.lint import check
+    from engtest.lint.defaults import test_body_length
+
+    violations = check(test_body_length, source, path=path)
+
+    assert violations == []
+
+
+def test_docstring_only_body() -> None:
+    """
+    A docstring alone leaves a zero-line body.
+    """
+    source = 'def test_empty():\n    """\n' + "    Example.\n" * 31 + '    """'
+    from engtest.lint import check
+    from tests.lint_fixtures import require_empty_body
+
+    violations = check(require_empty_body, source, path="test_example.py")
+
+    assert violations == []
+
+
 # --- Failures ---
 
 
@@ -105,6 +135,29 @@ def test_function_length_limit() -> None:
 
     assert [(item.function, item.message) for item in violations] == [
         ("over_limit", "Function has 51 lines, limit is 50")
+    ]
+
+
+def test_body_length_limit() -> None:
+    """
+    Count internal comments, blanks and multiline statements through the last parenthesis.
+    """
+    source = (
+        '@param(1)\ndef test_at_limit(\n    value,\n):\n    """\n    Check value.\n    """\n'
+        "    # Before the first statement.\n\n"
+        + "    assert value\n" * 30
+        + "\n    # After the last statement.\n"
+        + "def test_over_limit():\n    (\n        setup()\n    )\n"
+        + "    pass\n" * 23
+        + "\n    # Verify.\n    assert (\n        result\n    )"
+    )
+    from engtest.lint import check
+    from engtest.lint.defaults import test_body_length
+
+    violations = check(test_body_length, source, path="nested/test_example.py")
+
+    assert [(item.function, item.message) for item in violations] == [
+        ("test_over_limit", "Test body has 31 lines, limit is 30")
     ]
 
 

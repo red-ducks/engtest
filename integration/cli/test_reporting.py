@@ -13,6 +13,7 @@ from pathlib import Path
 from engtest import data, param
 from integration.cli_support import (
     ADDITION_TEST,
+    copy_python_project,
     executed_ids,
     invoke_cli,
     read_run,
@@ -151,17 +152,8 @@ def test_reported_seed_replays_execution_order() -> None:
     """
     Replay the order even when the project has its own shlex module.
     """
-    root = data.tempdir()
+    root = copy_python_project("seed-replay")
     target = "math suite/test_math.py::test_*"
-    write(root, "shlex.py", '"""Project-local module."""')
-    write(
-        root,
-        "math suite/test_math.py",
-        "import shlex",
-        ADDITION_TEST,
-        "def test_division():\n    assert 6 // 2 == 3\n",
-        "def test_subtraction():\n    assert 5 - 2 == 4\n",
-    )
     result = run_engtest(root, target)
     assert result.returncode == 1, result.stderr + result.stdout
     manifest = read_run(root)
