@@ -51,12 +51,12 @@ class Failure:
 
         message = str(trace)
         return cls(
-            _exception_type(trace),
-            message,
-            getattr(trace, "msg", message),
-            location,
-            "".join(trace.format()),
-            _exception_data(trace),
+            name=_exception_type(trace),
+            message=message,
+            summary_message=getattr(trace, "msg", message),
+            location=location,
+            traceback="".join(trace.format()),
+            exceptions=_exception_data(trace),
         )
 
 

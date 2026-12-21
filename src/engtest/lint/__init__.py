@@ -186,7 +186,13 @@ def _apply_rule(
         cast(Callable[[SourceObject], None], lint_rule)(subject)
     except AssertionError as exc:
         return Violation(
-            lint_rule.__name__, path, position.line, position.column + 1, name, describe_assertion(exc), str(exc)
+            rule_name=lint_rule.__name__,
+            path=path,
+            line=position.line,
+            column=position.column + 1,
+            function=name,
+            assertion=describe_assertion(exc),
+            message=str(exc),
         )
     except (Exception, SystemExit) as exc:
         if errors is None:
