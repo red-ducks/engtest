@@ -9,8 +9,8 @@ from typing import Literal
 from engtest.coverage_artifact import source_label
 from engtest.discovery import TestCase
 from engtest.discovery_signature import is_standalone_test_file, matches_discovery
-from engtest.git_snapshot import GitSnapshot, read_snapshot_bytes
-from engtest.selection_baseline import Baseline
+from engtest.git_snapshot import read_snapshot_bytes
+from engtest.selection_baseline import Baseline, ProjectState
 
 
 @dataclasses.dataclass(frozen=True)
@@ -26,16 +26,15 @@ class Selection:
 
 
 def select(
-    root: pathlib.Path,
-    files: GitSnapshot,
+    project: ProjectState,
     baseline: Baseline,
-    environment: str,
     cases: list[TestCase],
 ) -> Selection:
     """
     Include cases with changed dependencies or insufficient individual evidence.
     """
-    if environment != baseline["environment"]:
+    root, files = project.root, project.files
+    if project.environment != baseline["environment"]:
         return Selection("full", "the execution environment changed")
     changed = {
         path for path in files.keys() | baseline["files"].keys() if files.get(path) != baseline["files"].get(path)
@@ -45,7 +44,7 @@ def select(
     observed = test_paths | {path for paths in baseline["cases"].values() for path in paths}
     for path in sorted(changed):
         new_test_file = path in test_paths and path not in baseline["files"]
-        if reason := _global_change(root, files, baseline, observed, path, new_test_file):
+        if reason := _global_change(project, baseline, observed, path, new_test_file):
             return Selection("full", reason)
 
     included = {}
@@ -67,8 +66,7 @@ def select(
 
 
 def _global_change(
-    root: pathlib.Path,
-    files: GitSnapshot,
+    project: ProjectState,
     baseline: Baseline,
     observed: set[str],
     path: str,
@@ -84,8 +82,8 @@ def _global_change(
     signature = baseline["discovery"].get(path)
     if (not signature and not new_test_file) or pathlib.PurePosixPath(path).name == "__init__.py":
         return f"import or discovery impact is uncertain: {path}"
-    state = files.get(path)
-    source = read_snapshot_bytes(root / path, state["digest"] if state else None)
+    state = project.files.get(path)
+    source = read_snapshot_bytes(project.root / path, state["digest"] if state else None)
     try:
         if source is not None:
             if new_test_file and is_standalone_test_file(source):

@@ -7,7 +7,7 @@ import pathlib
 from engtest.discovery import TestCase
 from engtest.git_snapshot import FileState
 from engtest.selection import select
-from engtest.selection_baseline import BASELINE_VERSION, Baseline
+from engtest.selection_baseline import BASELINE_VERSION, Baseline, ProjectState
 
 
 def test_missing_one_case_does_not_widen_an_unchanged_suite() -> None:
@@ -27,7 +27,7 @@ def test_missing_one_case_does_not_widen_an_unchanged_suite() -> None:
         discovery={},
     )
 
-    selection = select(root, files, baseline, "same", [known, unknown])
+    selection = select(ProjectState(root, files, "same"), baseline, [known, unknown])
 
     assert selection.mode == "selected"
     assert set(selection.included) == {unknown.id}

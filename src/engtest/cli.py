@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
 
 from engtest.configuration import Configuration, CoverageThresholds, WorkerCount, load_configuration
-from engtest.progress import Progress, run_progress
+from engtest.progress import run_progress
 from engtest.reporting import report
 
 if TYPE_CHECKING:
@@ -22,10 +22,10 @@ if TYPE_CHECKING:
     from engtest.coverage_artifact import RunCoverage
     from engtest.coverage_snapshot import Snapshot
     from engtest.discovery import Discovery
-    from engtest.execution import ExecutionResult, RunResult
+    from engtest.execution import ExecutionOptions, ExecutionResult, RunResult
     from engtest.git_snapshot import GitSnapshot
     from engtest.selection import Selection
-    from engtest.selection_baseline import Baseline
+    from engtest.selection_baseline import Baseline, ProjectState
 
 
 class ExitCode(enum.IntEnum):
@@ -48,6 +48,20 @@ class _RunScope:
     suite_override: str | None
     suites: tuple[str, ...]
     directories: tuple[pathlib.Path, ...]
+
+
+@dataclasses.dataclass(frozen=True)
+class _RunObservations:
+    """
+    Discovery, execution and coverage evidence for one run.
+    """
+
+    discovery: Discovery
+    output: CapturedOutput
+    execution: ExecutionResult
+    coverage: RunCoverage
+    selection: Selection
+    previous: Snapshot | None
 
 
 class EngtestApp(App):
@@ -288,8 +302,8 @@ def _run_configured(
     with run_progress() as progress:
         import secrets
 
-        from engtest.execution import RunResult
-        from engtest.selection_baseline import environment_signature, testdata_signature
+        from engtest.execution import ExecutionOptions, RunResult
+        from engtest.selection_baseline import testdata_signature
 
         thresholds = None if scope.suites else config.coverage
         sources = _threshold_sources(root, thresholds, scope.target)
@@ -297,18 +311,12 @@ def _run_configured(
         if seed is None and config.random_order:
             seed = secrets.randbits(64)
         snapshot, snapshot_error = _snapshot(root, scope.target)
-        environment = environment_signature(config.workers) if snapshot is not None else ""
         selection = _initial_selection(scope, thresholds, snapshot, snapshot_error)
-        reused = None
-        if selection is None and snapshot is not None:
-            reused = _reuse_discovery(root, scope, snapshot, environment)
-        if reused and environment != (current := environment_signature(config.workers)):
-            reused = None
-            environment = current
+        project, reused = _prepare_project(root, snapshot, scope, config.workers, selection)
         initial_testdata = None if reused else testdata_signature(root, snapshot)
-        discovery, discovery_output, execution, coverage, selection, previous = reused or _execute(
-            root, scope, config.workers, seed, snapshot, environment, selection, progress
-        )
+        options = ExecutionOptions(root, seed, progress)
+        observations = reused or _execute(options, scope, config.workers, project, selection)
+    coverage, selection = observations.coverage, observations.selection
     coverage.initial_testdata = initial_testdata
     if scope.suites and selection.mode == "full":
         selection = dataclasses.replace(selection, mode="suite")
@@ -319,16 +327,16 @@ def _run_configured(
         scope.target,
         seed,
         time.perf_counter() - start,
-        execution.tests,
-        discovery.errors + execution.discovery_errors,
-        discovery_output,
+        observations.execution.tests,
+        observations.discovery.errors + observations.execution.discovery_errors,
+        observations.output,
         config.workers,
         selection,
         scope.full or (snapshot is not None and selection.mode == "full"),
         suites=scope.suites,
         suite_override=scope.suite_override,
     )
-    return _finish_run(run, discovery, coverage, snapshot, environment, config.coverage, sources, previous)
+    return _finish_run(run, observations, project, config.coverage, sources)
 
 
 def _threshold_sources(
@@ -371,9 +379,30 @@ def _initial_selection(
     return None
 
 
-def _reuse_discovery(
-    root: pathlib.Path, scope: _RunScope, snapshot: GitSnapshot, environment: str
-) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection, Snapshot] | None:
+def _prepare_project(
+    root: pathlib.Path,
+    snapshot: GitSnapshot | None,
+    scope: _RunScope,
+    workers: WorkerCount | None,
+    selection: Selection | None,
+) -> tuple[ProjectState | None, _RunObservations | None]:
+    """
+    Capture project inputs and reuse Discovery only while the environment stays stable.
+    """
+    from engtest.selection_baseline import ProjectState, environment_signature
+
+    if snapshot is None:
+        return None, None
+    project = ProjectState(root, snapshot, environment_signature(workers))
+    if selection is not None:
+        return project, None
+    reused = _reuse_discovery(project, scope)
+    if reused and project.environment != (current := environment_signature(workers)):
+        return dataclasses.replace(project, environment=current), None
+    return project, reused
+
+
+def _reuse_discovery(project: ProjectState, scope: _RunScope) -> _RunObservations | None:
     """
     Leave no fresh observations when an automatic run can skip all Test Cases.
     """
@@ -385,31 +414,31 @@ def _reuse_discovery(
     from engtest.line_coverage import tracing_active
     from engtest.selection import Selection
 
+    root = project.root
     if tracing_active():
         return None
     try:
         baseline, saved = _selection_evidence(root, bool(scope.suites))
     except ValueError:
         return None
-    ids = unchanged_cases(root, snapshot, environment, scope.suites, scope.directories, baseline, saved)
-    if not ids or snapshot != _snapshot(root, None)[0]:
+    ids = unchanged_cases(project, scope.suites, scope.directories, baseline, saved)
+    if not ids or project.files != _snapshot(root, None)[0]:
         return None
     assert saved is not None
     selection = Selection("selected", "unchanged inputs and complete saved coverage", skipped=len(ids))
     discovery = Discovery(reused_ids=ids, suite_scoped=bool(scope.suites))
-    return discovery, CapturedOutput(), ExecutionResult([], []), RunCoverage([str(root)], 0), selection, saved
+    return _RunObservations(
+        discovery, CapturedOutput(), ExecutionResult([], []), RunCoverage([str(root)], 0), selection, saved
+    )
 
 
 def _execute(
-    root: pathlib.Path,
+    options: ExecutionOptions,
     scope: _RunScope,
     workers: WorkerCount | None,
-    seed: int | None,
-    snapshot: GitSnapshot | None,
-    environment: str,
+    project: ProjectState | None,
     selection: Selection | None,
-    progress: Progress | None,
-) -> tuple[Discovery, CapturedOutput, ExecutionResult, RunCoverage, Selection, Snapshot | None]:
+) -> _RunObservations:
     """
     Collect Test Cases and measure serial or parallel execution.
     """
@@ -422,8 +451,9 @@ def _execute(
     from engtest.parallel import run_parallel
     from engtest.worker_plan import plan_workers
 
+    root, progress = options.root, options.progress
     collector = CoverageCollector(root, scope.target)
-    digests = initial_digests(collector.roots, snapshot)
+    digests = initial_digests(collector.roots, project.files if project else None)
     previous = None
     with prepend_import_path(root), fresh_import_cache():
         with collector.collect():
@@ -431,24 +461,22 @@ def _execute(
                 discovery = discover(root, scope.target, directories=scope.directories, suite_scoped=bool(scope.suites))
             collector.switch("runner")
             if selection is None:
-                assert snapshot is not None
-                selection, previous = _automatic_selection(
-                    root, discovery, snapshot, environment, collector.reason, suite_scoped=bool(scope.suites)
-                )
+                assert project is not None
+                selection, previous = _automatic_selection(project, discovery, collector.reason)
             assigned = _assigned_cases(discovery, selection)
             plan = plan_workers(root, workers, assigned.tests, full=scope.full)
             if progress is not None and assigned.tests:
                 progress(0, len(assigned.tests))
             if plan.count <= 1:
-                execution = run_tests(assigned.tests, seed, collector.case, progress)
+                execution = run_tests(assigned.tests, options.seed, collector.case, progress)
         if plan.count > 1:
             coverage = collector.result(plan.count, [], "parent")
-            execution = run_parallel(root, scope.target, assigned, seed, plan, coverage, progress)
+            execution = run_parallel(options, scope.target, assigned, plan, coverage)
         else:
             coverage = collector.result(plan.count, assigned.tests)
 
     coverage.initial_digests = digests
-    return discovery, discovery_output, execution, coverage, selection, previous
+    return _RunObservations(discovery, discovery_output, execution, coverage, selection, previous)
 
 
 def _assigned_cases(discovery: Discovery, selection: Selection) -> Discovery:
@@ -462,13 +490,10 @@ def _assigned_cases(discovery: Discovery, selection: Selection) -> Discovery:
 
 def _finish_run(
     run: RunResult,
-    discovery: Discovery,
-    coverage: RunCoverage,
-    snapshot: GitSnapshot | None,
-    environment: str,
+    observations: _RunObservations,
+    project: ProjectState | None,
     thresholds: CoverageThresholds | None,
     sources: dict[str, str] | str,
-    previous: Snapshot | None,
 ) -> ExitCode:
     """
     Publish diagnostics, refresh a full-run baseline, and resolve the final exit code.
@@ -477,17 +502,18 @@ def _finish_run(
     from engtest.diagnostics import TracePaths, write_diagnostics
 
     exit_code = _exit_code(run)
-    inputs = _coverage_inputs(run, discovery, coverage, snapshot, environment, exit_code, previous)
+    coverage, discovery = observations.coverage, observations.discovery
+    inputs = _coverage_inputs(run, observations, project, exit_code)
     try:
         paths = write_diagnostics(run, coverage)
         ids = discovery.reused_ids or {case.id for case in discovery.tests}
-        update_snapshot(run, coverage, ids, previous, inputs)
+        update_snapshot(run, coverage, ids, observations.previous, inputs)
     except OSError as exc:
         print(f"ERROR Could not write run diagnostics: {exc}", file=sys.stderr)
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
         paths = TracePaths()
-    if not run.suites and run.selection is not None and run.selection.mode == "full" and snapshot is not None:
+    if not run.suites and run.selection is not None and run.selection.mode == "full" and project is not None:
         _save_baseline(run.root, inputs)
     report(run, paths)
     if thresholds is not None:
@@ -528,13 +554,9 @@ def _selection_evidence(root: pathlib.Path, suite_scoped: bool) -> tuple[Baselin
 
 
 def _automatic_selection(
-    root: pathlib.Path,
+    project: ProjectState,
     discovery: Discovery,
-    snapshot: GitSnapshot,
-    environment: str,
     coverage_error: str | None,
-    *,
-    suite_scoped: bool,
 ) -> tuple[Selection, Snapshot | None]:
     """
     Select affected Test Cases when Discovery and the Git snapshot support it.
@@ -547,47 +569,41 @@ def _automatic_selection(
     if coverage_error:
         return Selection("full", "coverage is unavailable in the current run"), None
     try:
-        baseline, previous = _selection_evidence(root, suite_scoped)
+        baseline, previous = _selection_evidence(project.root, discovery.suite_scoped)
     except ValueError as exc:
         return Selection("full", str(exc)), None
-    selection = select(root, snapshot, baseline, environment, discovery.tests)
+    selection = select(project, baseline, discovery.tests)
     if selection.mode == "full":
         return selection, None
-    selection = refresh_selection(
-        root, snapshot, environment, discovery.tests, selection, previous, suite_scoped=suite_scoped
-    )
-    if selection.mode == "selected" and snapshot != _snapshot(root, None)[0]:
+    selection = refresh_selection(project, discovery.tests, selection, previous, suite_scoped=discovery.suite_scoped)
+    if selection.mode == "selected" and project.files != _snapshot(project.root, None)[0]:
         return Selection("full", "Git-visible files changed during Discovery"), None
     return selection, previous if selection.mode == "selected" else None
 
 
 def _coverage_inputs(
     run: RunResult,
-    discovery: Discovery,
-    coverage: RunCoverage,
-    snapshot: GitSnapshot | None,
-    environment: str,
+    observations: _RunObservations,
+    project: ProjectState | None,
     exit_code: ExitCode,
-    previous: Snapshot | None,
 ) -> Baseline | None:
     """
     Establish inputs for fresh coverage only if they remained stable during the run.
     """
     from engtest.selection_baseline import build_baseline, environment_signature
 
-    if snapshot is None or exit_code != ExitCode.SUCCESS:
+    previous = observations.previous
+    if project is None or exit_code != ExitCode.SUCCESS:
         return None
     if not run.tests and previous is not None and previous.suites == run.suites:
         return None
-    if snapshot != _snapshot(run.root, None)[0] or environment != environment_signature(run.workers):
+    if project.files != _snapshot(run.root, None)[0] or project.environment != environment_signature(run.workers):
         return None
     return build_baseline(
-        run.root,
-        snapshot,
-        environment,
-        discovery.tests,
+        project,
+        observations.discovery.tests,
         run.tests,
-        coverage,
+        observations.coverage,
         previous=previous.inputs if previous else None,
     )
 

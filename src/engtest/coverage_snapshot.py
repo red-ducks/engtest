@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from engtest.execution import RunResult
     from engtest.git_snapshot import GitSnapshot
     from engtest.selection import Selection
-    from engtest.selection_baseline import Baseline
+    from engtest.selection_baseline import Baseline, ProjectState
 
 CoverageByFile = dict[str, list[FileCoverage]]
 SnapshotScope = Literal["project", "default", "explicit"]
@@ -163,7 +163,7 @@ def load_snapshot(
     except FileNotFoundError:
         return None
     except (OSError, ValueError, AttributeError, TypeError, KeyError, RecursionError):
-        return Snapshot({}, True, set())
+        return Snapshot({}, incomplete=True, stale=set())
 
 
 def _valid_files(files: object) -> TypeGuard[CoverageByFile]:
@@ -189,9 +189,7 @@ def _valid_record(record: object) -> bool:
 
 
 def unchanged_cases(
-    root: pathlib.Path,
-    files: "GitSnapshot",
-    environment: str,
+    project: "ProjectState",
     suites: tuple[str, ...],
     directories: tuple[pathlib.Path, ...],
     baseline: "Baseline",
@@ -203,9 +201,10 @@ def unchanged_cases(
     from engtest.discovery import Discovery, iter_test_files
     from engtest.selection_baseline import testdata_signature
 
+    root, files = project.root, project.files
     if saved is None or saved.incomplete or saved.suites != suites or saved.inputs != baseline:
         return set()
-    if baseline["environment"] != environment or baseline["files"] != files:
+    if baseline["environment"] != project.environment or baseline["files"] != files:
         return set()
     cases = baseline["cases"]
     if not cases or case_owners(saved.files) != {"case:" + name for name in cases}:
@@ -242,9 +241,7 @@ def _verified_test_paths(files: "GitSnapshot", saved: Snapshot, baseline: "Basel
 
 
 def refresh_selection(
-    root: pathlib.Path,
-    files: "GitSnapshot",
-    environment: str,
+    project: "ProjectState",
     cases: list["TestCase"],
     selection: "Selection",
     saved: Snapshot | None,
@@ -258,14 +255,14 @@ def refresh_selection(
 
     if saved is None or saved.inputs is None or saved.incomplete:
         return Selection("full", "the coverage snapshot has no complete input evidence")
-    refresh = select(root, files, saved.inputs, environment, cases)
+    refresh = select(project, saved.inputs, cases)
     if refresh.mode == "full":
         return Selection("full", f"coverage refresh requires a full run: {refresh.reason}")
     included = dict(selection.included)
     for test_id, reason in refresh.included.items():
         included.setdefault(test_id, f"coverage refresh: {reason}")
     skipped = {"case:" + case.id for case in cases if case.id not in included}
-    verified = verify_snapshot(root, saved.files, saved.incomplete)
+    verified = verify_snapshot(project.root, saved.files, saved.incomplete)
     owners = case_owners(verified.files)
     narrowing = suite_scoped and not saved.suites
     unsafe_skip = not narrowing and not included and (verified.stale or owners != skipped)
@@ -330,11 +327,11 @@ def _current(run: "RunResult", coverage: RunCoverage) -> Snapshot:
     """
     files: CoverageByFile = defaultdict(list)
     if coverage.unavailable or coverage.partial_reason:
-        return Snapshot({}, True, set())
+        return Snapshot({}, incomplete=True, stale=set())
     for shard in coverage.shards:
         for name, record in shard["files"].items():
             if coverage.initial_digests.get(name) != record["sha256_at_export"]:
-                return Snapshot({}, True, set())
+                return Snapshot({}, incomplete=True, stale=set())
             files[name].append(record)
     incomplete = bool(run.discovery_errors) or any(test.failure for test in run.tests)
     return verify_snapshot(run.root, files, incomplete)
