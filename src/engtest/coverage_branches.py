@@ -103,7 +103,8 @@ class BranchAnalyzer:
         if digest in self._snapshots:
             return self._snapshots[digest]
 
-        from coverage.python import PythonFileReporter
+        # Internal APIs may be missing. Let the adapter fall back to public reports.
+        from coverage.python import PythonFileReporter  # noqa: PLC0415
 
         with tempfile.TemporaryDirectory(prefix="engtest-branches-") as directory:
             path = pathlib.Path(directory).resolve() / "source.py"
@@ -121,7 +122,8 @@ def _branch_record(data: CoverageData, reporter: FileReporter) -> dict:
     """
     Ask Coverage.py's JSON analysis engine for just the file's branch fields.
     """
-    from coverage.results import analysis_from_file_reporter
+    # Import only inside the version-checked adapter with its ImportError fallback.
+    from coverage.results import analysis_from_file_reporter  # noqa: PLC0415
 
     result = analysis_from_file_reporter(data, 0, reporter, reporter.filename)
     return {

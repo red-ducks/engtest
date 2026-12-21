@@ -3,6 +3,7 @@ Check the grouping of module-level functions in Test Files.
 """
 
 from engtest import param
+from tests.lint_support import lint_tools
 
 # --- Tests ---
 
@@ -25,20 +26,18 @@ def test_accepted_sections(source: str) -> None:
     """
     Omit absent groups and let authors mark failure checks without expect_error.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import test_file_sections
+    lint = lint_tools()
 
-    assert check(test_file_sections, source, path="test_example.py") == []
+    assert lint.check(lint.defaults.test_file_sections, source, path="test_example.py") == []
 
 
 def test_non_test_file() -> None:
     """
     Ignore helpers outside Test Files even in the tests directory.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import test_file_sections
+    lint = lint_tools()
 
-    assert check(test_file_sections, "def helper(): pass", path="tests/helpers.py") == []
+    assert lint.check(lint.defaults.test_file_sections, "def helper(): pass", path="tests/helpers.py") == []
 
 
 # --- Failures ---
@@ -61,10 +60,9 @@ def test_missing_heading(source: str, message: str) -> None:
     """
     Require a section for each group in any Test File.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import test_file_sections
+    lint = lint_tools()
 
-    violations = check(test_file_sections, source, path="src/test_example.py")
+    violations = lint.check(lint.defaults.test_file_sections, source, path="src/test_example.py")
 
     assert [item.message for item in violations] == [message]
 
@@ -78,9 +76,8 @@ def test_invalid_sections(source: str, message: str) -> None:
     """
     Identify redundant, empty, repeated and out-of-order headings.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import test_file_sections
+    lint = lint_tools()
 
-    violations = check(test_file_sections, source, path="test_example.py")
+    violations = lint.check(lint.defaults.test_file_sections, source, path="test_example.py")
 
     assert [item.message for item in violations] == [message]

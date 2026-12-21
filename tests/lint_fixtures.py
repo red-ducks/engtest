@@ -4,7 +4,21 @@ Define fixture rules separately so discovery can skip importing the lint API.
 
 from unittest.mock import ANY
 
-from engtest.lint import Function, rule
+from engtest.lint import Function, check, defaults, rule
+from engtest.lint._settings import load_settings
+from lint.rules import cli_exit_code_message
+
+__all__ = [
+    "check",
+    "cli_exit_code_message",
+    "defaults",
+    "inspect_source",
+    "invalid_annotation",
+    "load_settings",
+    "require_empty_body",
+    "require_short_function",
+    "rule",
+]
 
 
 @rule

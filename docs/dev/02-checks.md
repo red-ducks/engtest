@@ -21,6 +21,14 @@ Use `invoke_cli` for in-process checks such as help and saved reports.
 Use `run_engtest` for the installed command, including scenarios that run
 tests, import project code or depend on the process environment.
 
+## Imports
+
+Ruff checks production and tests for local imports (PLC0415). Import at
+module level by default. Share deferred imports in a helper or a separate
+module when startup or Discovery would load expensive dependencies.
+For startup costs, version guards or import cycles that require a local
+import, explain why and mark only that line with `# noqa: PLC0415`.
+
 ## Ruff checks for production code
 
 In `src/`, name literal boolean arguments (FBT003), keep functions to five

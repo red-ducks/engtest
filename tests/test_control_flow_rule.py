@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from engtest import param
+from tests.lint_support import lint_tools
 
 DEFINITIONS = Path(__file__).parent / "data" / "lint_test_control_flow" / "definitions.py.txt"
 
@@ -14,10 +15,9 @@ def test_ignores_files_outside_the_test_scope(path: str) -> None:
     Leave production files and non-test suite modules outside the rule.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
-    from engtest.lint import check
-    from engtest.lint.defaults import no_try_or_else_in_tests
+    lint = lint_tools()
 
-    violations = check(no_try_or_else_in_tests, source, path=path)
+    violations = lint.check(lint.defaults.no_try_or_else_in_tests, source, path=path)
 
     assert violations == []
 
@@ -35,10 +35,9 @@ def test_reports_forbidden_control_flow(path: str) -> None:
     Report disallowed statements with guidance for the test author.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
-    from engtest.lint import check
-    from engtest.lint.defaults import no_try_or_else_in_tests
+    lint = lint_tools()
 
-    violations = check(no_try_or_else_in_tests, source, path=path)
+    violations = lint.check(lint.defaults.no_try_or_else_in_tests, source, path=path)
 
     assert [(item.function, item.message) for item in violations] == [
         ("test_try", "Use expect_error for expected exceptions or move try into a helper"),
@@ -57,10 +56,9 @@ def test_reports_if_statements_only_in_test_bodies(path: str, expected: list[str
     Catch nested and direct branches while allowing expressions, filters and helpers.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
-    from engtest.lint import check
-    from engtest.lint.defaults import no_if_in_tests
+    lint = lint_tools()
 
-    violations = check(no_if_in_tests, source, path=path)
+    violations = lint.check(lint.defaults.no_if_in_tests, source, path=path)
 
     assert [(item.function, item.message) for item in violations] == [
         (name, "Split the cases into separate tests or move conditional setup into a helper") for name in expected
@@ -77,10 +75,9 @@ def test_reports_loops_only_in_test_bodies(path: str, expected: list[str]) -> No
     Reject loop statements while allowing comprehensions, generators and helper loops.
     """
     source = DEFINITIONS.read_text(encoding="utf-8")
-    from engtest.lint import check
-    from engtest.lint.defaults import no_loops_in_tests
+    lint = lint_tools()
 
-    violations = check(no_loops_in_tests, source, path=path)
+    violations = lint.check(lint.defaults.no_loops_in_tests, source, path=path)
 
     assert [(item.function, item.message) for item in violations] == [
         (name, "Use parameter rows, compare collections or move repeated setup into a helper") for name in expected
