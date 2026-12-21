@@ -59,10 +59,7 @@ def _differences(actual: object, expected: object, path: str, ancestors: set[tup
         elif type(actual) is list and type(expected) is list:
             yield from _list_differences(actual, expected, path, ancestors)
         elif type(actual) is set and type(expected) is set:
-            missing = tuple(sorted(safe_repr(member) for member in expected - actual))
-            extra = tuple(sorted(safe_repr(member) for member in actual - expected))
-            if missing or extra:
-                yield SetDifference(path, missing, extra)
+            yield from _set_differences(actual, expected, path)
         elif not items_equal(actual, expected):
             yield ValueDifference(path, "changed", safe_repr(expected), safe_repr(actual))
     finally:
@@ -113,6 +110,16 @@ def _list_differences(
             yield ValueDifference(f"{path}[{index}]", "extra_item", actual=safe_repr(actual[index]))
         for index in expected_indices[paired:]:
             yield ValueDifference(f"{path}[{index}]", "missing_item", expected=safe_repr(expected[index]))
+
+
+def _set_differences(actual: set[Any], expected: set[Any], path: str) -> Iterator[SetDifference]:
+    """
+    Report missing and extra members in a stable order.
+    """
+    missing = tuple(sorted(safe_repr(member) for member in expected - actual))
+    extra = tuple(sorted(safe_repr(member) for member in actual - expected))
+    if missing or extra:
+        yield SetDifference(path, missing, extra)
 
 
 def safe_repr(value: object) -> str:
