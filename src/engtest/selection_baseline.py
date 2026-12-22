@@ -5,6 +5,7 @@ Build and store coverage evidence from a successful full run.
 import dataclasses
 import fnmatch
 import hashlib
+import importlib.metadata
 import json
 import os
 import pathlib
@@ -14,6 +15,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
 
 from engtest.coverage_artifact import RunCoverage, source_label
+from engtest.discovery import TEST_FILE_PATTERN
 from engtest.discovery_signature import DiscoverySignature, discovery_signature
 from engtest.git_snapshot import GitSnapshot, read_snapshot_bytes
 
@@ -52,8 +54,6 @@ def environment_signature(workers: "WorkerCount | None") -> str:
 
     Codex supplies a new tool-call ID for each command.
     """
-    import importlib.metadata
-
     packages = sorted((dist.name or "", dist.version) for dist in importlib.metadata.distributions())
     settings = {
         "python": [sys.version, sys.executable, sys.platform, sys.path],
@@ -115,8 +115,6 @@ def testdata_signature(root: pathlib.Path, files: GitSnapshot | None) -> str | N
     """
     Include empty directories that can generate glob rows and reject ignored data.
     """
-    from engtest.discovery import TEST_FILE_PATTERN
-
     if files is None:
         return None
     locations = set()

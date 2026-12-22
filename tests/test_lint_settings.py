@@ -5,6 +5,7 @@ Check the effective lint settings for a project.
 from pathlib import Path
 
 from engtest import data, expect_error, param
+from tests.lint_support import lint_tools
 
 TEST_RULES = {
     "test_file_sections",
@@ -45,9 +46,9 @@ def test_independent_test_rules(options: str, disabled: set[str]) -> None:
     Enable all test rules by default and allow each to be disabled independently.
     """
     config = lint_config(options)
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    enabled = {rule.__name__ for rule in load_settings(config).rules([])}
+    enabled = {rule.__name__ for rule in lint.load_settings(config).rules([])}
 
     assert TEST_RULES - enabled == disabled
 
@@ -62,12 +63,11 @@ def test_independent_docstring_rules(options: str, expected: list[str]) -> None:
     """
     config = lint_config(options)
     source = 'def missing(): pass\ndef inline(): "Inline."'
-    from engtest.lint import check
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    rules = load_settings(config).rules([])
+    rules = lint.load_settings(config).rules([])
 
-    assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
+    assert [item.rule_name for rule in rules for item in lint.check(rule, source)] == expected
 
 
 @param("", ["function_length", "test_body_length"])
@@ -80,12 +80,11 @@ def test_independent_length_limits(options: str, expected: list[str]) -> None:
     """
     config = lint_config(f"{options}\nfunction_length.max_lines = 5\ntest_body_length.max_lines = 1")
     source = 'def test_example():\n    """\n    Example.\n    """\n    assert first\n    assert second'
-    from engtest.lint import check
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    rules = load_settings(config).rules([])
+    rules = lint.load_settings(config).rules([])
 
-    assert [item.rule_name for rule in rules for item in check(rule, source, path="test_example.py")] == expected
+    assert [item.rule_name for rule in rules for item in lint.check(rule, source, path="test_example.py")] == expected
 
 
 def test_configured_rules() -> None:
@@ -96,13 +95,11 @@ def test_configured_rules() -> None:
         'ignore = ["function_docstring"]\nfunction_length.max_lines = 4\nfunction_complexity.max_complexity = 1'
     )
     source = "def count(items):\n    for item in items:\n        if item:\n            print(item)\n    return 0\n"
-    from engtest.lint import check
-    from engtest.lint._settings import load_settings
-    from engtest.lint.defaults import function_length
+    lint = lint_tools()
 
-    rules = load_settings(config).rules([function_length])
+    rules = lint.load_settings(config).rules([lint.defaults.function_length])
 
-    violations = [item for rule in rules for item in check(rule, source)]
+    violations = [item for rule in rules for item in lint.check(rule, source)]
     assert [(item.rule_name, item.message) for item in violations] == [
         ("function_length", "Function has 5 lines, limit is 4"),
         ("function_complexity", "Cognitive complexity is 3, limit is 1"),
@@ -120,13 +117,12 @@ def test_independent_expression_rules(options: str, expected: list[str]) -> None
     """
     config = lint_config(options)
     source = "if a and b and c and d: x = [a if b else c if d else e for a in xs for b in a for c in b]"
-    from engtest.lint import check
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    rules = load_settings(config).rules([])
+    rules = lint.load_settings(config).rules([])
 
-    assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
-    assert [item for rule in rules for item in check(rule, source, path="nested/test_example.py")] == []
+    assert [item.rule_name for rule in rules for item in lint.check(rule, source)] == expected
+    assert [item for rule in rules for item in lint.check(rule, source, path="nested/test_example.py")] == []
 
 
 @param("comprehension_complexity.max_for_clauses = 1", ["comprehension_complexity"])
@@ -137,12 +133,11 @@ def test_expression_limits(options: str, expected: list[str]) -> None:
     """
     config = lint_config(options)
     source = "if a and b and c: x = [b for a in xs for b in a]"
-    from engtest.lint import check
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    rules = load_settings(config).rules([])
+    rules = lint.load_settings(config).rules([])
 
-    assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
+    assert [item.rule_name for rule in rules for item in lint.check(rule, source)] == expected
 
 
 @param("", [2, 3])
@@ -157,12 +152,11 @@ def test_call_options(options: str, expected: list[int]) -> None:
     """
     config = lint_config(options)
     source = "emit(a,b,c)\nlib.send(a,b,c,d,e,f)\nother.send(a,b,c,d,e,f)"
-    from engtest.lint import check
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    rules = load_settings(config).rules([])
+    rules = lint.load_settings(config).rules([])
 
-    assert [item.line for rule in rules for item in check(rule, source)] == expected
+    assert [item.line for rule in rules for item in lint.check(rule, source)] == expected
 
 
 # --- Failures ---
@@ -198,8 +192,8 @@ def test_invalid_lint_options(options: str, name: str, error_type: type[Exceptio
     Identify unknown settings and invalid values even with defaults off.
     """
     config = lint_config(options)
-    from engtest.lint._settings import load_settings
+    lint = lint_tools()
 
-    error = expect_error(error_type, load_settings, config)
+    error = expect_error(error_type, lint.load_settings, config)
 
     assert name in str(error)

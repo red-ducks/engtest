@@ -2,7 +2,8 @@
 Exercise lint rules through the source-string API.
 """
 
-from engtest import param
+from engtest import expect_error, param
+from tests.lint_support import lint_tools
 
 VALID = """\
 def test_addition():
@@ -59,10 +60,9 @@ def test_function_and_block_source() -> None:
         "    # Verify the values.\r\n"
         "    assert first < second"
     )
-    from engtest.lint import check
-    from tests.lint_fixtures import inspect_source
+    lint = lint_tools()
 
-    violations = check(inspect_source, source)
+    violations = lint.check(lint.inspect_source, source)
 
     assert violations == []
 
@@ -76,10 +76,9 @@ def test_body_length_scope(path: str, header: str) -> None:
     Exempt helpers, nested tests, methods and functions outside test files.
     """
     source = header + "\n" + "        pass\n" * 31
-    from engtest.lint import check
-    from engtest.lint.defaults import test_body_length
+    lint = lint_tools()
 
-    violations = check(test_body_length, source, path=path)
+    violations = lint.check(lint.defaults.test_body_length, source, path=path)
 
     assert violations == []
 
@@ -89,10 +88,9 @@ def test_docstring_only_body() -> None:
     A docstring alone leaves a zero-line body.
     """
     source = 'def test_empty():\n    """\n' + "    Example.\n" * 31 + '    """'
-    from engtest.lint import check
-    from tests.lint_fixtures import require_empty_body
+    lint = lint_tools()
 
-    violations = check(require_empty_body, source, path="test_example.py")
+    violations = lint.check(lint.require_empty_body, source, path="test_example.py")
 
     assert violations == []
 
@@ -105,10 +103,9 @@ def test_rule_receives_functions() -> None:
     Report a violation for each function whose line count fails the rule.
     """
     source = "def first():\n    pass\n\ndef second():\n    pass\n"
-    from engtest.lint import check
-    from tests.lint_fixtures import require_short_function
+    lint = lint_tools()
 
-    violations = check(require_short_function, source)
+    violations = lint.check(lint.require_short_function, source)
 
     assert [violation.line for violation in violations] == [1, 4]
     assertion = violations[0].assertion
@@ -128,10 +125,9 @@ def test_function_length_limit() -> None:
         + "    # Keep this comment in the line count.\n\n"
         + "    pass\n" * 48
     )
-    from engtest.lint import check
-    from engtest.lint.defaults import function_length
+    lint = lint_tools()
 
-    violations = check(function_length, source)
+    violations = lint.check(lint.defaults.function_length, source)
 
     assert [(item.function, item.message) for item in violations] == [
         ("over_limit", "Function has 51 lines, limit is 50")
@@ -151,10 +147,9 @@ def test_body_length_limit() -> None:
         + "    pass\n" * 23
         + "\n    # Verify.\n    assert (\n        result\n    )"
     )
-    from engtest.lint import check
-    from engtest.lint.defaults import test_body_length
+    lint = lint_tools()
 
-    violations = check(test_body_length, source, path="nested/test_example.py")
+    violations = lint.check(lint.defaults.test_body_length, source, path="nested/test_example.py")
 
     assert [(item.function, item.message) for item in violations] == [
         ("test_over_limit", "Test body has 31 lines, limit is 30")
@@ -197,10 +192,9 @@ def test_arrange_act_assert_layout(source: str, expected: list[str]) -> None:
     """
     Distinguish phase separators from whitespace inside Python statements.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import arrange_act_assert
+    lint = lint_tools()
 
-    violations = check(arrange_act_assert, source, path="test_examples.py")
+    violations = lint.check(lint.defaults.arrange_act_assert, source, path="test_examples.py")
 
     assert [item.assertion.source for item in violations if item.assertion] == expected
     assert len(violations) == len(expected)
@@ -213,10 +207,9 @@ def test_arrange_act_assert_matches_test_files(path: str, expected: int) -> None
     Apply the layout rule to Test Files in any directory.
     """
     source = "def test_helper():\n    return 1\n"
-    from engtest.lint import check
-    from engtest.lint.defaults import arrange_act_assert
+    lint = lint_tools()
 
-    violations = check(arrange_act_assert, source, path=path)
+    violations = lint.check(lint.defaults.arrange_act_assert, source, path=path)
 
     assert len(violations) == expected
 
@@ -232,10 +225,9 @@ class Example:
             return 1
         return nested
 """
-    from engtest.lint import check
-    from tests.lint_fixtures import require_short_function
+    lint = lint_tools()
 
-    violations = check(require_short_function, source, path="scopes.py")
+    violations = lint.check(lint.require_short_function, source, path="scopes.py")
 
     assert [(item.function, item.path, item.line, item.column) for item in violations] == [
         ("method", "scopes.py", 2, 5),
@@ -248,10 +240,9 @@ def test_single_line_if_header() -> None:
     Report split if and elif headers while allowing single-line conditions.
     """
     source = "if a: pass\nelif (\n    b\n): pass\nif (\n    c\n): pass\nelif d: pass\n"
-    from engtest.lint import check
-    from engtest.lint.defaults import single_line_if_header
+    lint = lint_tools()
 
-    violations = check(single_line_if_header, source)
+    violations = lint.check(lint.defaults.single_line_if_header, source)
 
     assert [item.line for item in violations] == [2, 5]
 
@@ -260,10 +251,8 @@ def test_rule_requires_a_supported_source_type() -> None:
     """
     Reject an annotation that compares equal to every source type.
     """
-    from engtest import expect_error
-    from engtest.lint import rule
-    from tests.lint_fixtures import invalid_annotation
+    lint = lint_tools()
 
-    error = expect_error(TypeError, rule, invalid_annotation)
+    error = expect_error(TypeError, lint.rule, lint.invalid_annotation)
 
     assert "must be annotated" in str(error)

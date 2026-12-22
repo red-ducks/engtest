@@ -17,6 +17,9 @@ from engtest._testdata import Case, TestDataError, _DataGlob, test_data_context
 from engtest.failures import Failure, snapshot_exception
 from engtest.module_loading import load_test_module
 
+if sys.version_info >= (3, 14):
+    import annotationlib
+
 TEST_FILE_PATTERN = "test_*.py"
 
 
@@ -305,8 +308,6 @@ def _test_signature(function: types.FunctionType) -> inspect.Signature:
     Inspect parameters without evaluating deferred annotations.
     """
     if sys.version_info >= (3, 14):
-        import annotationlib
-
         return inspect.signature(function, follow_wrapped=False, annotation_format=annotationlib.Format.STRING)
     return inspect.signature(function, follow_wrapped=False)
 

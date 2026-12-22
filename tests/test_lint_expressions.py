@@ -3,6 +3,7 @@ Check production expressions through the public lint interface.
 """
 
 from engtest import param
+from tests.lint_support import lint_tools
 
 # --- Tests ---
 
@@ -11,20 +12,18 @@ def test_separate_conditionals() -> None:
     """
     Allow independent choices in one expression.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import no_nested_conditional_expressions
+    lint = lint_tools()
 
-    assert check(no_nested_conditional_expressions, "pair = (a if b else c, d if e else f)") == []
+    assert lint.check(lint.defaults.no_nested_conditional_expressions, "pair = (a if b else c, d if e else f)") == []
 
 
 def test_separate_comprehensions() -> None:
     """
     Allow two loops per comprehension, even inside another comprehension.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import comprehension_complexity
+    lint = lint_tools()
 
-    assert check(comprehension_complexity, "[[x for a in b for x in a] for c in d for b in c]") == []
+    assert lint.check(lint.defaults.comprehension_complexity, "[[x for a in b for x in a] for c in d for b in c]") == []
 
 
 @param("if a and not (b or c): pass")
@@ -35,10 +34,9 @@ def test_simple_conditions(source: str) -> None:
     """
     Count calls and comparisons once and ignore conditions outside statement headers.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import condition_complexity
+    lint = lint_tools()
 
-    assert check(condition_complexity, source) == []
+    assert lint.check(lint.defaults.condition_complexity, source) == []
 
 
 # --- Failures ---
@@ -51,10 +49,9 @@ def test_nested_conditionals(source: str, column: int) -> None:
     """
     Point to the nested choice in either branch or the condition.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import no_nested_conditional_expressions
+    lint = lint_tools()
 
-    violations = check(no_nested_conditional_expressions, source)
+    violations = lint.check(lint.defaults.no_nested_conditional_expressions, source)
 
     assert [(item.line, item.column) for item in violations] == [(1, column)]
 
@@ -68,10 +65,9 @@ def test_long_comprehension(expression: str) -> None:
     Count all for clauses in one comprehension, including async clauses.
     """
     source = f"async def collect():\n    return {expression}"
-    from engtest.lint import check
-    from engtest.lint.defaults import comprehension_complexity
+    lint = lint_tools()
 
-    violations = check(comprehension_complexity, source)
+    violations = lint.check(lint.defaults.comprehension_complexity, source)
 
     assert [(item.line, item.message) for item in violations] == [(2, "Comprehension has 3 for clauses, limit is 2")]
 
@@ -83,9 +79,8 @@ def test_long_conditions(source: str, line: int) -> None:
     """
     Count operands through mixed boolean operations, negation and grouping.
     """
-    from engtest.lint import check
-    from engtest.lint.defaults import condition_complexity
+    lint = lint_tools()
 
-    violations = check(condition_complexity, source)
+    violations = lint.check(lint.defaults.condition_complexity, source)
 
     assert [(item.line, item.message) for item in violations] == [(line, "Condition has 4 operands, limit is 3")]

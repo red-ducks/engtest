@@ -11,13 +11,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, TypeGuard
 
 from engtest.coverage_artifact import FileCoverage, RunCoverage
+from engtest.discovery import Discovery, iter_test_files
 from engtest.git_snapshot import read_snapshot_bytes
+from engtest.selection import Selection, select
+from engtest.selection_baseline import testdata_signature, valid_baseline
 
 if TYPE_CHECKING:
     from engtest.discovery import TestCase
     from engtest.execution import RunResult
     from engtest.git_snapshot import GitSnapshot
-    from engtest.selection import Selection
     from engtest.selection_baseline import Baseline, ProjectState
 
 CoverageByFile = dict[str, list[FileCoverage]]
@@ -146,8 +148,6 @@ def load_snapshot(
         files, incomplete = payload["files"], payload["incomplete"]
         if not _valid_files(files) or type(incomplete) is not bool:
             raise ValueError("invalid coverage snapshot records")
-        from engtest.selection_baseline import valid_baseline
-
         inputs = payload.get("inputs") if payload["version"] == VERSION else None
         inputs = inputs if valid_baseline(inputs) else None
         suites = tuple(payload.get("suites", ()))
@@ -194,9 +194,6 @@ def unchanged_cases(
     """
     Prove an exact repeat without loading Test Files or narrowing project evidence.
     """
-    from engtest.discovery import Discovery, iter_test_files
-    from engtest.selection_baseline import testdata_signature
-
     root, files = project.root, project.files
     if saved is None or saved.incomplete:
         return set()
@@ -249,8 +246,6 @@ def refresh_selection(
     """
     Widen affected-test selection when saved coverage has different inputs.
     """
-    from engtest.selection import Selection, select
-
     if saved is None or saved.inputs is None or saved.incomplete:
         return Selection("full", "the coverage snapshot has no complete input evidence")
     refresh = select(project, saved.inputs, cases)
@@ -303,7 +298,8 @@ def initial_digests(roots: list[str], snapshot: "GitSnapshot | None") -> dict[st
     """
     Reuse Git evidence or fingerprint Python sources before non-Git and targeted runs.
     """
-    from engtest.coverage_thresholds import source_digests
+    # Reading saved snapshots does not require Coverage.py.
+    from engtest.coverage_thresholds import source_digests  # noqa: PLC0415
 
     if snapshot is not None:
         return {name: state["digest"] for name, state in snapshot.items()}
