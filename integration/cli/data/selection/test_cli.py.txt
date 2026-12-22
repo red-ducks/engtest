@@ -1,4 +1,32 @@
+import subprocess
+import sys
+from contextvars import Context
+
+from subject import current_value
+
 from engtest import cli, data
+
+
+# --- Helpers ---
+
+
+def roll_over_history():
+    """
+    Evict the subprocess from the bounded command history.
+    """
+    root = data.tempdir()
+    for _ in range(10):
+        cli.invoke(current_value, cwd=root)
+
+
+def launch():
+    """
+    Spawn a child directly in application code with a fresh context.
+    """
+    Context().run(subprocess.run, [sys.executable, "-c", "pass"], check=True)
+
+
+# --- Tests ---
 
 
 def test_version():
@@ -6,4 +34,20 @@ def test_version():
     Run an external command in a passing case.
     """
     result = cli.run("git", "--version", cwd=data.tempdir())
+    roll_over_history()
+
     assert result.exit_code == 0
+
+
+def test_direct():
+    """
+    Observe the project code at the entry point.
+    """
+    assert cli.invoke(current_value, cwd=data.tempdir()).exit_code > 0
+
+
+def test_launch():
+    """
+    A real child still needs conservative selection.
+    """
+    cli.invoke(launch, cwd=data.tempdir())

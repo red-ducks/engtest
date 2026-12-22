@@ -139,7 +139,7 @@ def _write_coverage(run: RunResult, coverage: RunCoverage, directory: pathlib.Pa
     if coverage.partial_reason:
         coverage_info["reason"] = coverage.partial_reason
     elif any(test.used_subprocess for test in run.tests):
-        coverage_info["reason"] = "cli.run subprocess coverage is not collected"
+        coverage_info["reason"] = "CLI subprocess coverage is not collected"
     elif selected:
         coverage_info["reason"] = "affected Test Cases only"
     elif run.suites:

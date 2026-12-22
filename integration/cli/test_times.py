@@ -6,7 +6,7 @@ import os
 import shutil
 from pathlib import Path
 
-from engtest import data, param
+from engtest import cli, data, param
 from integration.cli_support import invoke_cli, run_engtest
 
 FIXTURES = Path(__file__).parent / "data" / "times"
@@ -154,9 +154,9 @@ def test_times_rejects_targets() -> None:
     """
     root = data.tempdir()
 
-    extra = run_engtest(root, "times", "tests")
+    extra = cli.invoke(cli.main, "times", "tests", cwd=root, prog="engtest")
 
-    assert extra.returncode == 2, extra.stderr + extra.stdout
+    assert extra.exit_code == 2, extra.stderr + extra.stdout
     assert not (root / ".engtest").exists()
 
 
@@ -177,9 +177,9 @@ def test_times_reads_the_latest_target_without_rerunning_it(workers: str) -> Non
     assert run.returncode == 1, run.stderr + run.stdout
     saved = {path: path.read_bytes() for path in root.glob(".engtest/runs/*/run.json")}
 
-    result = run_engtest(root, "times")
+    result = cli.invoke(cli.main, "times", cwd=root, prog="engtest")
 
-    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.exit_code == 0, result.stderr + result.stdout
     assert result.stdout.splitlines()[-1].endswith("across 2 tests")
     assert sorted(line.split()[-1] for line in result.stdout.splitlines()[:-1]) == [
         "times/test_cases.py::test_value[0]",
