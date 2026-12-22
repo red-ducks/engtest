@@ -2,8 +2,50 @@
 title: Test a command-line app
 ---
 
-Call `cli.run` inside a test. Pass each argument separately, including
-arguments with spaces. Reuse [one temporary directory](04-load-test-data.md#work-in-a-temporary-directory)
+## Test a Python entry point
+
+Use `cli.invoke` for synchronous Python commands that can share an interpreter.
+
+```python
+import sys
+
+from engtest import cli, data
+
+
+def main():
+    """
+    Greet the named person.
+    """
+    print("Hello,", sys.argv[1])
+
+
+def test_greeting():
+    """
+    Keep a name with spaces together.
+    """
+    result = cli.invoke(main, "Ada Lovelace", cwd=data.tempdir(), prog="hello")
+
+    assert result == cli.Result(0, "Hello, Ada Lovelace\n", "")
+```
+
+Engtest calls `main()` with no parameters. `sys.argv[0]` defaults to the
+callable's name (or its type name). Pass `prog` to override it. Return a
+status as an integer or return `None` for success. `SystemExit` accepts the
+same values. `SystemExit("bad input")` writes the message to stderr and
+returns status 1. Other exceptions propagate with their traceback.
+
+Engtest restores the directory, argument list, Python streams and
+`os.environ` after each call. Text written to the temporary streams goes to
+the result, separate from [capture](14-capture.md). Imports and other
+global state persist. Use the worker's main thread only, with no concurrent
+work accessing process state. Separate Engtest workers can run in parallel.
+
+## Test a real command
+
+Use `cli.run` for installed or external programs, startup, fresh imports,
+binary or file descriptor writes, multiprocessing and hard timeouts.
+Pass each argument separately, including arguments with spaces.
+Reuse [one temporary directory](04-load-test-data.md#work-in-a-temporary-directory)
 to test a workflow. Try this with Git installed.
 
 ```python
@@ -29,19 +71,25 @@ def test_track_file():
 Each call starts a process without a shell. A nonzero exit returns a
 `cli.Result` too. Both streams are UTF-8 text with invalid bytes replaced.
 
-- Pass `stdin="yes\n"` for text input. The default reads from the null device.
+Set `timeout` in seconds (default 10, positive and finite). A timeout
+stops the process and raises `subprocess.TimeoutExpired`. On POSIX,
+Engtest also stops its process group. Launch errors propagate.
+
+## Both helpers
+
+- Pass `stdin="yes\n"` for text input. The default gives immediate EOF.
 - Pass `env={"MODE": "test", "TOKEN": None}` to set or remove inherited
   variables for this command only.
-- Set `timeout` in seconds (default 10, positive and finite). A timeout
-  stops the process and raises `subprocess.TimeoutExpired`. On POSIX,
-  Engtest also stops its process group. Launch errors propagate.
 
 The [failure trace](06-run-diagnostics.md) saves the last ten `commands`
 in order, with abbreviated arguments, working directory, exit code,
 timeout flag and up to 4,096 characters per stream. Temporary directories
 are cleaned up as usual. Input and environment settings are omitted from
-command records. Check arguments, output, source and test locals for secrets
+command records. Check arguments, output, source and application or test locals for secrets
 before sharing traces.
 
-[Automatic selection](01-select-tests.md) reruns these cases because
-Engtest cannot see which files a subprocess uses. Run coverage is partial.
+[Automatic selection](01-select-tests.md) uses normal Python coverage for
+`cli.invoke`. Cases using `cli.run` or launching a child through Python's
+audited process APIs during invocation rerun conservatively. Their coverage
+is partial. The first invocation installs a worker-wide audit hook. It
+tracks launches only during invocations. Native launches can bypass it.

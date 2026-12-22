@@ -175,7 +175,7 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         call_site=call_site,
         data_files=tuple(data_files),
         commands=tuple(commands) if failure else (),
-        used_subprocess=bool(commands),
+        used_subprocess=commands.used_subprocess,
     )
 
 

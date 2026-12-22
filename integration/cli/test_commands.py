@@ -3,6 +3,8 @@ import json
 from engtest import cli, param
 from integration.cli_support import ENGTEST, copy_python_project
 
+CRASH = {"kind": "invoke", "argv": ["crash", "add"], "exit_code": None, "stdout": "starting\n", "stderr": "problem\n"}
+
 # --- Failures ---
 
 
@@ -34,3 +36,7 @@ def test_failed_command_trace(workers: str) -> None:
     assert traces["test_timeout"]["commands"][0]["stdout"] == "waiting\n"
     assert all("child-only-secret" not in text for text in raw)
     assert all(len(text) < 50000 for text in raw)
+    assert traces["test_bad_env"]["exceptions"][0]["type"] == "ValueError"
+    assert "executing Engtest Test Case" in traces["test_missing_context"]["traceback"]
+    assert traces["test_crash"]["commands"][0].items() >= CRASH.items()
+    assert "ValueError: boom" in traces["test_crash"]["traceback"]

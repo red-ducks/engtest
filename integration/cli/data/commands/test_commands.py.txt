@@ -1,7 +1,24 @@
 import os
 import sys
+from contextvars import Context
 
 from engtest import cli, data
+
+
+# --- Helpers ---
+
+
+def crash():
+    """
+    Fail after partial output.
+    """
+    print("starting")
+    print("problem", file=sys.stderr)
+    sys.stdout.close()
+    raise ValueError("boom")
+
+
+# --- Failures ---
 
 
 def test_workflow():
@@ -29,3 +46,24 @@ def test_timeout():
     """
     script = "import time; print('waiting', flush=True); time.sleep(30)"
     cli.run(sys.executable, "-c", script, "x" * 10000, cwd=data.tempdir(), stdin=os.environ["SECRET"], timeout=0.5)
+
+
+def test_crash():
+    """
+    Keep the CLI traceback without exposing the helper's settings.
+    """
+    cli.invoke(crash, "add", cwd=data.tempdir(), stdin=os.environ["SECRET"], env={"TOKEN": os.environ["SECRET"]})
+
+
+def test_bad_env():
+    """
+    Fail partway through applying environment overrides.
+    """
+    cli.invoke(lambda: None, cwd=data.tempdir(), env={"TOKEN": os.environ["SECRET"], "INVALID=KEY": "value"})
+
+
+def test_missing_context():
+    """
+    Keep input and overrides private when validation rejects the call.
+    """
+    Context().run(cli.invoke, crash, cwd=data.tempdir(), stdin=os.environ["SECRET"], env={"TOKEN": os.environ["SECRET"]})

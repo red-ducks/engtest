@@ -156,17 +156,23 @@ def test_rerun_subprocess_case(workers: str) -> None:
     """
     root = _git_project()
     _copy(root, "test_cli.py.txt", "test_cli.py")
+    children = {"test_cli.py::test_version", "test_cli.py::test_launch"}
+    direct = "test_cli.py::test_direct"
     initial, full = _run(root, workers=workers)
 
     result, selected = _run(root, workers=workers)
+    _copy(root, "changed_subject.py.txt", "subject.py")
+    rerun, changed = _run(root, workers=workers)
 
     assert initial.returncode == 0, initial.stderr + initial.stdout
-    assert _ids(full) == INITIAL_TESTS | {"test_cli.py::test_version"}
+    assert _ids(full) == INITIAL_TESTS | children | {direct}
     assert full["coverage"]["status"] == "partial"
     assert "subprocess" in full["coverage"]["reason"]
     assert result.returncode == 0, result.stderr + result.stdout
-    assert _ids(selected) == {"test_cli.py::test_version"}
-    assert selected["selection"]["skipped"] == 3
+    assert _ids(selected) == children
+    assert selected["selection"]["skipped"] == 4
+    assert rerun.returncode == 0, rerun.stderr + rerun.stdout
+    assert _ids(changed) == children | {direct, MAPPED_ROW}
 
 
 def test_git_selection_includes_affected_and_new_cases() -> None:

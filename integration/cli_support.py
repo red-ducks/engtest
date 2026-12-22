@@ -3,18 +3,14 @@ Create isolated projects and exercise the command line.
 """
 
 import dataclasses
-import io
 import json
 import pathlib
 import shutil
 import subprocess
 import sys
-from contextlib import chdir, redirect_stderr, redirect_stdout
 from typing import Any
-from unittest.mock import patch
 
-from engtest import data
-from engtest.cli import main
+from engtest import cli, data
 
 ENGTEST = pathlib.Path(sys.executable).with_name("engtest")
 ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
@@ -55,15 +51,8 @@ def invoke_cli(root: pathlib.Path, *args: str) -> CliResult:
     """
     Call the entry point for commands that do not run tests or load project code.
     """
-    stdout, stderr = io.StringIO(), io.StringIO()
-    with (
-        chdir(root),
-        patch.object(sys, "argv", ["engtest", *args]),
-        redirect_stdout(stdout),
-        redirect_stderr(stderr),
-    ):
-        status = main()
-    return CliResult(status, stdout.getvalue(), stderr.getvalue())
+    result = cli.invoke(cli.main, *args, cwd=root, prog="engtest")
+    return CliResult(result.exit_code, result.stdout, result.stderr)
 
 
 def run_engtest(root: pathlib.Path, *args: str, env: dict[str, str] | None = None) -> CliResult:
