@@ -169,4 +169,12 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
             duration = time.perf_counter() - start
             if failure is None:
                 failure = Failure.from_traceback(snapshot_exception(exc))
-    return TestResult(test.id, duration, failure, output, assertion, call_site, tuple(data_files))
+    return TestResult(
+        id=test.id,
+        duration=duration,
+        failure=failure,
+        output=output,
+        assertion=assertion,
+        call_site=call_site,
+        data_files=tuple(data_files),
+    )

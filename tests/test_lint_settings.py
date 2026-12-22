@@ -116,7 +116,7 @@ def test_configured_rules() -> None:
 @param("defaults = false", [])
 def test_independent_expression_rules(options: str, expected: list[str]) -> None:
     """
-    Enable all three production rules by default and skip Test Files entirely.
+    Enable the conditional and comprehension rules by default and skip Test Files entirely.
     """
     config = lint_config(options)
     source = "if a and b and c and d: x = [a if b else c if d else e for a in xs for b in a for c in b]"
@@ -145,9 +145,35 @@ def test_expression_limits(options: str, expected: list[str]) -> None:
     assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
 
 
+@param("", [2, 3])
+@param('ignore = ["positional_argument_count"]', [])
+@param("defaults = false", [])
+@param('positional_argument_count.exempt = ["emit", "lib.send"]', [3])
+@param("positional_argument_count.max_args = 2", [1, 2, 3])
+@param('positional_argument_count = {max_args = 2, exempt = ["emit", "lib.send"]}', [3])
+def test_call_options(options: str, expected: list[int]) -> None:
+    """
+    Match configured exemptions exactly and adjust the limit independently.
+    """
+    config = lint_config(options)
+    source = "emit(a,b,c)\nlib.send(a,b,c,d,e,f)\nother.send(a,b,c,d,e,f)"
+    from engtest.lint import check
+    from engtest.lint._settings import load_settings
+
+    rules = load_settings(config).rules([])
+
+    assert [item.line for rule in rules for item in check(rule, source)] == expected
+
+
 # --- Failures ---
 
 
+@param("positional_argument_count.max_args = true", "positional_argument_count.max_args")
+@param("positional_argument_count.max_args = 0", "positional_argument_count.max_args")
+@param("positional_argument_count.other = 1", "positional_argument_count.other")
+@param("positional_argument_count = 1", "positional_argument_count", TypeError)
+@param('positional_argument_count.exempt = "foo"', "positional_argument_count.exempt", TypeError)
+@param('positional_argument_count.exempt = ["lib..send"]', "positional_argument_count.exempt")
 @param("defaults = 1", "defaults", TypeError)
 @param('ignore = "function_length"', "ignore", TypeError)
 @param('ignore = ["typo"]', "typo")

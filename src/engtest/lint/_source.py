@@ -4,7 +4,7 @@ Build immutable views of Python source using LibCST's statement boundaries.
 
 import io
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
 import libcst
@@ -60,9 +60,10 @@ class _Docstring:
 
 @dataclass(frozen=True, slots=True)
 class _Expression:
-    node: libcst.IfExp | libcst.BaseComp | libcst.If | libcst.While
+    node: libcst.IfExp | libcst.BaseComp | libcst.If | libcst.While | libcst.Call
     path: str
     conditional_depth: int
+    wrapper: MetadataWrapper
 
 
 SourceObject = Function | IfHeader | _Module | _Docstring | _Expression
@@ -102,16 +103,16 @@ class _SourceObjects(libcst.CSTVisitor):
     def __init__(
         self,
         lines: list[str],
-        positions: Mapping[libcst.CSTNode, CodeRange],
-        whitespace: Mapping[libcst.CSTNode, CodeRange],
+        wrapper: MetadataWrapper,
         path: str,
     ) -> None:
         """
         Prepare the visitor with original source text and both position maps.
         """
         self.lines = lines
-        self.positions = positions
-        self.whitespace = whitespace
+        self.wrapper = wrapper
+        self.positions = wrapper.resolve(PositionProvider)
+        self.whitespace = wrapper.resolve(WhitespaceInclusivePositionProvider)
         self.path = path
         self.conditional_depth = 0
         self.objects: list[tuple[SourceObject, CodePosition]] = []
@@ -175,8 +176,8 @@ class _SourceObjects(libcst.CSTVisitor):
         """
         Record expressions before dispatching to the node-specific visitor.
         """
-        if isinstance(node, (libcst.IfExp, libcst.BaseComp, libcst.If, libcst.While)):
-            expression = _Expression(node, self.path, self.conditional_depth)
+        if isinstance(node, (libcst.IfExp, libcst.BaseComp, libcst.If, libcst.While, libcst.Call)):
+            expression = _Expression(node, self.path, self.conditional_depth, self.wrapper)
             self.objects.append((expression, self.positions[node].start))
         if isinstance(node, libcst.IfExp):
             self.conditional_depth += 1
@@ -318,8 +319,7 @@ def source_objects(source: str, path: str = "<string>") -> list[tuple[SourceObje
     wrapper = MetadataWrapper(libcst.parse_module(source), unsafe_skip_copy=True)
     visitor = _SourceObjects(
         io.StringIO(source, newline="").readlines(),
-        wrapper.resolve(PositionProvider),
-        wrapper.resolve(WhitespaceInclusivePositionProvider),
+        wrapper,
         path,
     )
     wrapper.visit(visitor)

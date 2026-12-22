@@ -323,16 +323,16 @@ def _run_configured(
     if coverage.unavailable:
         print(f"WARNING Coverage uncollected: {coverage.unavailable}", file=sys.stderr)
     run = RunResult(
-        root,
-        scope.target,
-        seed,
-        time.perf_counter() - start,
-        observations.execution.tests,
-        observations.discovery.errors + observations.execution.discovery_errors,
-        observations.output,
-        config.workers,
-        selection,
-        scope.full or (snapshot is not None and selection.mode == "full"),
+        root=root,
+        target=scope.target,
+        seed=seed,
+        duration=time.perf_counter() - start,
+        tests=observations.execution.tests,
+        discovery_errors=observations.discovery.errors + observations.execution.discovery_errors,
+        discovery_output=observations.output,
+        workers=config.workers,
+        selection=selection,
+        replay_all=scope.full or (snapshot is not None and selection.mode == "full"),
         suites=scope.suites,
         suite_override=scope.suite_override,
     )
@@ -428,7 +428,12 @@ def _reuse_discovery(project: ProjectState, scope: _RunScope) -> _RunObservation
     selection = Selection("selected", "unchanged inputs and complete saved coverage", skipped=len(ids))
     discovery = Discovery(reused_ids=ids, suite_scoped=bool(scope.suites))
     return _RunObservations(
-        discovery, CapturedOutput(), ExecutionResult([], []), RunCoverage([str(root)], 0), selection, saved
+        discovery=discovery,
+        output=CapturedOutput(),
+        execution=ExecutionResult([], []),
+        coverage=RunCoverage([str(root)], 0),
+        selection=selection,
+        previous=saved,
     )
 
 
@@ -476,7 +481,7 @@ def _execute(
             coverage = collector.result(plan.count, assigned.tests)
 
     coverage.initial_digests = digests
-    return _RunObservations(discovery, discovery_output, execution, coverage, selection, previous)
+    return _RunObservations(discovery, discovery_output, execution, coverage, selection=selection, previous=previous)
 
 
 def _assigned_cases(discovery: Discovery, selection: Selection) -> Discovery:

@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import libcst as cst
+from libcst.metadata import ClassScope, MetadataWrapper, Scope, ScopeProvider
 
 from engtest.discovery import TEST_FILE_PATTERN
 from engtest.lint import Function, IfHeader, Rule, _ExpressionRule, rule
@@ -306,3 +307,93 @@ def multiline_docstring(docstring: _Docstring) -> None:
     assert isinstance(literal, cst.SimpleString), message
     assert docstring.opening_line.strip().lower() == literal.prefix + '"""', message
     assert docstring.closing_line.strip() == '"""', message
+
+
+def _call_rule(limit: int = 5, exempt: frozenset[str] = frozenset()) -> _ExpressionRule:
+    """
+    Bind the positional limit and configured call names.
+    """
+
+    @rule
+    def positional_argument_count(expression: _Expression) -> None:
+        """
+        Limit explicit positional arguments at each call site.
+        """
+        node = expression.node
+        if not isinstance(node, cst.Call) or _is_test_file(expression.path):
+            return
+        count = sum(arg.keyword is None and not arg.star for arg in node.args)
+        if count <= limit or _call_name(node.func) in exempt:
+            return
+        assert _allows_long_call(node, expression.wrapper), f"Call has {count} positional arguments, limit is {limit}"
+
+    return positional_argument_count
+
+
+positional_argument_count = _call_rule()
+
+
+def _call_name(func: cst.BaseExpression) -> str:
+    """
+    Match only simple and dotted names as written at the call site.
+    """
+    parts = []
+    while isinstance(func, cst.Attribute):
+        parts.append(func.attr.value)
+        func = func.value
+    if not isinstance(func, cst.Name):
+        return ""
+    return ".".join([func.value, *reversed(parts)])
+
+
+def _allows_long_call(call: cst.Call, wrapper: MetadataWrapper) -> bool:
+    """
+    Look up local signatures only when the call exceeds the limit.
+    """
+    scope = wrapper.resolve(ScopeProvider).get(call)
+    if scope is None:
+        return False
+    definition = _local_definition(call.func, scope, wrapper)
+    if not isinstance(definition, (cst.FunctionDef, cst.Lambda)):
+        return False
+    params = definition.params
+    return bool(params.posonly_params) or isinstance(params.star_arg, cst.Param)
+
+
+def _local_definition(func: cst.BaseExpression, scope: Scope, wrapper: MetadataWrapper) -> cst.CSTNode | None:
+    """
+    Resolve direct names and methods on a local class or its receiver.
+    """
+    if isinstance(func, cst.Lambda):
+        return func
+    owner = func.value if isinstance(func, cst.Attribute) else func
+    if not isinstance(owner, cst.Name):
+        return None
+    bindings = scope[owner.value]
+    if len(bindings) != 1:
+        return None
+    binding = next(iter(bindings))
+    target = getattr(binding, "node", None)
+    if isinstance(func, cst.Attribute) and isinstance(target, cst.Param) and owner.value in {"self", "cls"}:
+        parent = binding.scope.parent
+        if isinstance(parent, ClassScope):
+            target = parent.node
+    if not isinstance(target, cst.ClassDef):
+        return target if isinstance(func, cst.Name) else None
+    return _class_method(target, func, wrapper)
+
+
+def _class_method(target: cst.ClassDef, func: cst.BaseExpression, wrapper: MetadataWrapper) -> cst.CSTNode | None:
+    """
+    Use only unambiguous class bindings, preferring __init__ for constructors.
+    """
+    scope = wrapper.resolve(ScopeProvider).get(target.body.body[0])
+    if not isinstance(scope, ClassScope):
+        return None
+    method = func.attr.value if isinstance(func, cst.Attribute) else "__init__"
+    bindings = scope.assignments[method]
+    if isinstance(func, cst.Name) and not bindings:
+        bindings = scope.assignments["__new__"]
+    if len(bindings) != 1:
+        return None
+    return getattr(next(iter(bindings)), "node", None)

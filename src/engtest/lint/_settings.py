@@ -2,6 +2,7 @@
 Read lint settings and select bundled rules independently of project rules.
 """
 
+import keyword
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,7 @@ _DEFAULTS: tuple[LintRule, ...] = (
     defaults.no_nested_conditional_expressions,
     defaults.comprehension_complexity,
     defaults.condition_complexity,
+    defaults.positional_argument_count,
     defaults.arrange_act_assert,
     defaults.no_try_or_else_in_tests,
     defaults.no_if_in_tests,
@@ -62,6 +64,7 @@ def load_settings(config: Path) -> LintSettings:
         "function_complexity",
         "comprehension_complexity",
         "condition_complexity",
+        "positional_argument_count",
     }
     if unknown := settings.keys() - allowed:
         raise ValueError(f"unknown setting tool.engtest.lint.{min(unknown)}")
@@ -100,19 +103,52 @@ def _overrides(settings: dict[str, object]) -> dict[LintRule, LintRule]:
         overrides[defaults.comprehension_complexity] = defaults._comprehension_rule(clauses)
     if operands is not None:
         overrides[defaults.condition_complexity] = defaults._condition_rule(operands)
+    if "positional_argument_count" in settings:
+        overrides[defaults.positional_argument_count] = _call_override(settings)
     return overrides
+
+
+def _call_override(settings: dict[str, object]) -> LintRule:
+    """
+    Parse the limit and exact dotted names together.
+    """
+    name = "positional_argument_count"
+    table = _table(settings, name, {"max_args", "exempt"})
+    limit = _positive_limit(table, name, "max_args")
+    names = _strings(f"{name}.exempt", table.get("exempt", []))
+    for entry in names:
+        if not all(part.isidentifier() and not keyword.iskeyword(part) for part in entry.split(".")):
+            raise ValueError(f"tool.engtest.lint.{name}.exempt contains an invalid call name: {entry}")
+    if limit is None:
+        return defaults._call_rule(exempt=frozenset(names))
+    return defaults._call_rule(limit, frozenset(names))
 
 
 def _limit(settings: dict[str, object], name: str, key: str) -> int | None:
     """
     Read the optional positive integer limit for a bundled rule.
     """
+    return _positive_limit(_table(settings, name, {key}), name, key)
+
+
+def _table(settings: dict[str, object], name: str, keys: set[str]) -> dict[str, object]:
+    """
+    Reject unexpected options in a rule's table.
+    """
     table = settings.get(name, {})
     setting = f"tool.engtest.lint.{name}"
     if not isinstance(table, dict):
         raise TypeError(f"{setting} must be a TOML table")
-    if unknown := table.keys() - {key}:
+    if unknown := table.keys() - keys:
         raise ValueError(f"unknown setting {setting}.{min(unknown)}")
+    return table
+
+
+def _positive_limit(table: dict[str, object], name: str, key: str) -> int | None:
+    """
+    Reject booleans, non-integers and nonpositive limits.
+    """
+    setting = f"tool.engtest.lint.{name}"
     if key not in table:
         return None
     value = table[key]

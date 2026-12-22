@@ -90,7 +90,12 @@ def _collect_worker_results(
             assert test.path is not None
             pool = pools[plan.by_file.get(test.path, 0)]
             future = pool.submit(
-                _run_worker_test, options.root, test.path, test.id, discovery.target, discovery.suite_scoped
+                _run_worker_test,
+                root=options.root,
+                path=test.path,
+                test_id=test.id,
+                target=discovery.target,
+                suite_scoped=discovery.suite_scoped,
             )
             pending.append((test, future))
     except (BrokenProcessPool, OSError) as exc:
