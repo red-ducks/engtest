@@ -1,0 +1,31 @@
+import os
+import sys
+
+from engtest import cli, data
+
+
+def test_workflow():
+    """
+    Fail after two commands in one workspace.
+    """
+    root = data.tempdir()
+    cli.run("git", "--version", cwd=root)
+    script = "import sys; print('x' * 50000); print('problem', file=sys.stderr); sys.exit(7)"
+    result = cli.run(sys.executable, "-c", script, cwd=root, env={"TOKEN": os.environ["SECRET"]})
+    assert len(result.stdout) == 50001
+    assert result.exit_code == 0
+
+
+def test_missing():
+    """
+    Report a launch error without exposing the environment.
+    """
+    cli.run("does-not-exist", cwd=data.tempdir(), env={"TOKEN": os.environ["SECRET"]})
+
+
+def test_timeout():
+    """
+    Keep partial output when the command stalls.
+    """
+    script = "import time; print('waiting', flush=True); time.sleep(30)"
+    cli.run(sys.executable, "-c", script, "x" * 10000, cwd=data.tempdir(), stdin=os.environ["SECRET"], timeout=0.5)

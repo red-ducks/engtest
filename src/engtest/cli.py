@@ -12,9 +12,12 @@ from typing import Annotated, Literal
 from cyclopts import App, CycloptsError, Group, Parameter, Token, validators
 from cyclopts.completion.detect import detect_shell
 
+from engtest._cli import Result, run
 from engtest.configuration import WorkerCount, load_configuration
 from engtest.exit_code import ExitCode
 from engtest.progress import run_progress
+
+__all__ = ["Result", "app", "main", "run"]
 
 
 class EngtestApp(App):

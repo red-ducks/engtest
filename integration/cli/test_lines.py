@@ -5,8 +5,8 @@ Exercise line reports through the installed entry point.
 import shutil
 from pathlib import Path
 
-from engtest import data
-from integration.cli_support import run_engtest
+from engtest import cli, data
+from integration.cli_support import ENGTEST
 
 
 def test_lines() -> None:
@@ -16,8 +16,8 @@ def test_lines() -> None:
     root = data.tempdir()
     shutil.copy(Path(__file__).parent / "data/lines/example.txt", root / "test_example.py")
 
-    result = run_engtest(root, "lines", "test_example.py")
+    result = cli.run(ENGTEST, "lines", "test_example.py", cwd=root)
 
-    assert result.returncode == 0, result.stderr + result.stdout
+    assert result.exit_code == 0, result.stderr + result.stdout
     assert " ".join(result.stdout.splitlines()[-1].split()) == "1 1 0 0 0 test_example.py"
     assert not (root / ".engtest").exists()

@@ -18,8 +18,9 @@ The Tests workflow checks Python 3.11–3.15. It runs `--suite unit` on pull
 requests and `--all` on pushes to `main`.
 
 Use `invoke_cli` for in-process checks such as help and saved reports.
-Use `run_engtest` for the installed command, including scenarios that run
-tests, import project code or depend on the process environment.
+Use [`cli.run(ENGTEST, ..., cwd=root)`](../user/02-features/15-test-cli.md)
+for the installed command and its failure trace. Existing `run_engtest`
+tests use `returncode` and replace the whole environment when given one.
 
 ## Imports
 

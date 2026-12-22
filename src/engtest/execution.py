@@ -10,6 +10,7 @@ import random
 import time
 from typing import TYPE_CHECKING
 
+from engtest._cli import Command, command_context
 from engtest._patch import patch_context
 from engtest._testdata import (
     record_data_file,
@@ -56,6 +57,8 @@ class TestResult:
     assertion: AssertionDetails | None = None
     call_site: tuple[str, int] | None = None
     data_files: tuple[str, ...] = ()
+    commands: tuple[Command, ...] = ()
+    used_subprocess: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -149,7 +152,7 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         record_data_file(test.data_file)
         start = time.perf_counter()
         try:
-            with temporary_data_context():
+            with command_context() as commands, temporary_data_context():
                 try:
                     context = case_context(test.id) if case_context else contextlib.nullcontext()
                     with context, patch_context(), capture_context():
@@ -171,6 +174,8 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         assertion=assertion,
         call_site=call_site,
         data_files=tuple(data_files),
+        commands=tuple(commands) if failure else (),
+        used_subprocess=bool(commands),
     )
 
 
