@@ -38,6 +38,7 @@ navbar:
 | Term | Meaning |
 | --- | --- |
 | **Test Result** | A Test Case outcome with its ID, duration and, on failure, traceback. |
+| **Command Result** | The exit code, standard output and standard error of one command run by a Test Case. |
 | **Total Test Time** | The sum of all Test Case durations in one run. Cases running in parallel can make this longer than the elapsed time. |
 | **Structural Diff** | Differences by dictionary key, list index or set member in a failed equality assertion. |
 | **Run Diagnostics** | Saved details of selection, order, settings, results, output and traces. |

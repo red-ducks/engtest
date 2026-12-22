@@ -37,7 +37,7 @@ its own folder under `.engtest/runs/`. Start with `run.json` for the whole run.
 | File | What to look for |
 | --- | --- |
 | `run.json` | Target, seed, worker setting, Python version, replay arguments, discovery output, case order and trace filenames |
-| `f001.json`, … | Failed case, assertion, captured output, traceback and exception frames |
+| `f001.json`, … | Failed case, assertion, output, [commands](15-test-cli.md), traceback and exception frames |
 | `e001.json`, … | Discovery error, location and traceback when available |
 | `coverage.json` | Lines and branches by file and test ID, when collected |
 

@@ -232,6 +232,9 @@ def _verified_dependencies(project: ProjectState, own: str, hits: set[str], resu
     """
     An ignored or external dependency makes its case uncertain.
     """
+    # Parent coverage cannot prove what a command read or executed.
+    if result.used_subprocess:
+        return None
     paths = hits | {source_label(project.root, pathlib.Path(path)) for path in result.data_files}
     files = project.files
     if own in hits and all(path in files and files[path]["digest"] for path in paths):

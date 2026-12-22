@@ -1,0 +1,9 @@
+from engtest import cli, data
+
+
+def test_version():
+    """
+    Run an external command in a passing case.
+    """
+    result = cli.run("git", "--version", cwd=data.tempdir())
+    assert result.exit_code == 0

@@ -148,6 +148,27 @@ def _ids(manifest: dict[str, Any]) -> set[str]:
 # --- Tests ---
 
 
+@param("0")
+@param("2")
+def test_rerun_subprocess_case(workers: str) -> None:
+    """
+    Keep a command case out of the unchanged selection shortcut.
+    """
+    root = _git_project()
+    _copy(root, "test_cli.py.txt", "test_cli.py")
+    initial, full = _run(root, workers=workers)
+
+    result, selected = _run(root, workers=workers)
+
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    assert _ids(full) == INITIAL_TESTS | {"test_cli.py::test_version"}
+    assert full["coverage"]["status"] == "partial"
+    assert "subprocess" in full["coverage"]["reason"]
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(selected) == {"test_cli.py::test_version"}
+    assert selected["selection"]["skipped"] == 3
+
+
 def test_git_selection_includes_affected_and_new_cases() -> None:
     """
     Select the observed row and unseen case without replacing the full baseline.

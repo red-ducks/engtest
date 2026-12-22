@@ -16,6 +16,7 @@ from unittest.mock import patch
 from engtest import data
 from engtest.cli import main
 
+ENGTEST = pathlib.Path(sys.executable).with_name("engtest")
 ADDITION_TEST = "def test_addition():\n    assert 1 + 2 == 3\n"
 PASSING_TEST = "def test_success():\n    assert True\n"
 FAILING_TEST = "def test_failure():\n    assert False, 'deliberate failure'\n"
@@ -69,9 +70,8 @@ def run_engtest(root: pathlib.Path, *args: str, env: dict[str, str] | None = Non
     """
     Launch the installed CLI in the fixture project and capture its result.
     """
-    executable = pathlib.Path(sys.executable).with_name("engtest")
     result = subprocess.run(
-        [str(executable), *args],
+        [str(ENGTEST), *args],
         cwd=root,
         env=env,
         stdin=subprocess.DEVNULL,
