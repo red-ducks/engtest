@@ -7,28 +7,49 @@
 [![Built with uv](https://img.shields.io/badge/built%20with-uv-DE5FE9?logo=uv)](https://docs.astral.sh/uv/)
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](https://github.com/red-ducks/engtest/blob/main/LICENSE)
 
-Engtest runs Python functions named `test_*` in `test_*.py` files.
-Use plain `assert` statements, stack `@param` for multiple inputs and
-replay failures with the reported seed. Requires Python 3.11+.
+Engtest is a Python test runner that finds `test_*` functions in `test_*.py`
+files. Write checks with plain `assert` statements, use `@param` to try
+multiple inputs, and replay failures with the seed Engtest reports.
 
-## Installation
+## Quickstart
 
-From a uv project, choose the version that matches your guide.
+From a [uv](https://docs.astral.sh/uv/) project using Python 3.11 or later,
+install Engtest as a development dependency.
 
-| Version | Install |
+```sh
+uv add --dev engtest
+```
+
+Save this example as `test_names.py`. Each `@param` row creates one test case.
+
+```python
+from engtest import param
+
+
+@param("Ada", "Ada")
+@param("  Grace  ", "Grace")
+def test_strip_name(raw, expected):
+    """Remove surrounding whitespace from a name."""
+    assert raw.strip() == expected
+```
+
+Run the file. Both cases should pass.
+
+```sh
+uv run engtest test_names.py
+```
+
+## Common commands
+
+| Command | What it does |
 | --- | --- |
-| [PyPI 0.1.1](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md) | `uv add --dev engtest==0.1.1` |
-| [Development version](https://red-ducks.github.io/engtest/) | `uv add --dev git+https://github.com/red-ducks/engtest.git@main` |
+| `uv run engtest` | Run tests affected by your changes when possible |
+| `uv run engtest --all` | Run the full suite |
+| `uv run engtest times` | Show the 10 slowest cases |
+| `uv run engtest coverage` | Inspect test coverage |
 
 ## Documentation
 
 - [Run your first test](https://red-ducks.github.io/engtest/user/quickstart.html)
 - [Choose inputs and writable workspaces](https://red-ducks.github.io/engtest/user/features/write-tests.html)
 - [Set up a development checkout](https://red-ducks.github.io/engtest/dev/setup.html)
-
-## About engtest
-
-On `main`, `uv run engtest` selects affected tests when possible.
-Use `uv run engtest --all` for the full suite. Use
-`uv run engtest times` to see the 10 slowest cases and their share of total test time or
-`uv run engtest coverage` to inspect coverage. On 0.1.1, `uv run engtest` runs the suite.

@@ -4,14 +4,12 @@ title: Run your first test
 
 Use **Python 3.11+** with assertions enabled. From your
 [uv](https://docs.astral.sh/uv/getting-started/installation/) project root,
-choose one installation.
+install the latest release with `uv add --dev engtest`.
 
-| Version | Command |
-| --- | --- |
-| GitHub `main` (this guide) | `uv add --dev git+https://github.com/red-ducks/engtest.git@main` |
-| [PyPI 0.1.1 guide](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md) | `uv add --dev engtest==0.1.1` |
+To follow the development version of this guide, install from GitHub with
+`uv add --dev git+https://github.com/red-ducks/engtest.git@main`.
 
-On `main`, use `uv run engtest --version` to check the installed version.
+Use `uv run engtest --version` to check the installed version.
 Check the source in `uv.lock` to see where your installed build came from.
 
 Run `uv run engtest --help` for options and examples. For command-specific
@@ -41,8 +39,7 @@ Expect one passing test. The duration varies.
 PASS: 1 test passed in 0.03s
 ```
 
-On `main`, run `uv run engtest --all` for the full suite. On 0.1.1,
-use `uv run engtest`.
+Run `uv run engtest --all` for the full suite.
 
 [Write Engtest tests](02-features/00-write-tests.md) ·
 [Select tests](02-features/01-select-tests.md) ·

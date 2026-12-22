@@ -37,9 +37,5 @@ def test_strip_name(raw, expected):
     assert raw.strip() == expected
 ```
 
-**Version check.** The example works on [PyPI 0.1.1](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md).
-Use [GitHub main](../01-quickstart.md) for `data`, `expect_error`, `patch`, `capture`, `cli.run`, `cli.invoke`,
-[`--all`](01-select-tests.md) and [coverage](08-line-coverage.md).
-
 [Test concepts](../03-concepts/01-test-concepts.md) ·
 [Engtest contributor checks](../../dev/02-checks.md)
