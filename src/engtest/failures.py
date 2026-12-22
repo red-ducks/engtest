@@ -9,6 +9,7 @@ import linecache
 import sys
 import traceback
 import types
+from collections.abc import Iterator
 
 from engtest.differences import Difference, collection_differences, safe_repr
 
@@ -73,13 +74,22 @@ def snapshot_exception(exc: BaseException) -> traceback.TracebackException:
         for summary, (frame, _) in zip(trace.stack, traceback.walk_tb(error.__traceback__)):
             summary.locals = {name: safe_repr(value) for name, value in frame.f_locals.copy().items()}
 
-        if trace.__cause__ is not None and error.__cause__ is not None:
-            pending.append((trace.__cause__, error.__cause__))
-        if trace.__context__ is not None and error.__context__ is not None:
-            pending.append((trace.__context__, error.__context__))
-        if trace.exceptions is not None and isinstance(error, BaseExceptionGroup):
-            pending.extend(zip(trace.exceptions, error.exceptions, strict=True))
+        pending.extend(_related_exceptions(trace, error))
     return snapshot
+
+
+def _related_exceptions(
+    trace: traceback.TracebackException, error: BaseException
+) -> Iterator[tuple[traceback.TracebackException, BaseException]]:
+    """
+    Pair each captured exception link with its original exception.
+    """
+    if trace.__cause__ is not None and error.__cause__ is not None:
+        yield trace.__cause__, error.__cause__
+    if trace.__context__ is not None and error.__context__ is not None:
+        yield trace.__context__, error.__context__
+    if trace.exceptions is not None and isinstance(error, BaseExceptionGroup):
+        yield from zip(trace.exceptions, error.exceptions, strict=True)
 
 
 def find_call_site(exc: BaseException, function: object) -> tuple[str, int] | None:
@@ -121,6 +131,13 @@ def describe_assertion(
     if statement is None:
         return None
 
+    return _assertion_details(statement, assertion, frame)
+
+
+def _assertion_details(statement: str, assertion: ast.Assert, frame: types.FrameType) -> AssertionDetails:
+    """
+    Include operands and differences only for recoverable equality comparisons.
+    """
     match assertion.test:
         case ast.Compare(left=left, ops=[ast.Eq()], comparators=[right]):
             actual = _operand_value(left, frame)
@@ -150,13 +167,17 @@ def _assertion_at(source: str, line: int, column: int | None) -> ast.Assert | No
         if isinstance(node, ast.Assert) and node.lineno <= line <= (node.end_lineno or node.lineno)
     ]
     if column is not None:
-        position = (line, column)
-        candidates = [
-            node
-            for node in candidates
-            if (node.lineno, node.col_offset) <= position < (node.end_lineno or node.lineno, node.end_col_offset or 0)
-        ]
+        candidates = [node for node in candidates if _covers_position(node, line, column)]
     return candidates[0] if len(candidates) == 1 else None
+
+
+def _covers_position(node: ast.Assert, line: int, column: int) -> bool:
+    """
+    Disambiguate assertions on the same line using the instruction column.
+    """
+    start = (node.lineno, node.col_offset)
+    end = (node.end_lineno or node.lineno, node.end_col_offset or 0)
+    return start <= (line, column) < end
 
 
 def _operand_value(node: ast.expr, frame: types.FrameType) -> object:

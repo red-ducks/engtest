@@ -71,11 +71,7 @@ def report(run: RunResult, paths: TracePaths) -> None:
     """
     _report_selection(run)
     if not run.tests and not run.discovery_errors:
-        if run.selection is not None and run.selection.mode == "selected":
-            print(f"No affected Test Cases ({run.selection.skipped} skipped)")
-            return
-        selection = f" for {_one_line(run.target)}" if run.target else ""
-        print(f"No tests found{selection}")
+        _report_empty_run(run)
         return
 
     failures = [(index, test) for index, test in enumerate(run.tests) if test.failure is not None]
@@ -92,6 +88,17 @@ def report(run: RunResult, paths: TracePaths) -> None:
     for index, error in enumerate(run.discovery_errors):
         trace = paths.discovery_errors.get(index)
         _print_report(sys.stderr, _discovery_error(run.root, error, trace))
+
+
+def _report_empty_run(run: RunResult) -> None:
+    """
+    Distinguish unaffected Test Cases from an empty search.
+    """
+    if run.selection is not None and run.selection.mode == "selected":
+        print(f"No affected Test Cases ({run.selection.skipped} skipped)")
+        return
+    selection = f" for {_one_line(run.target)}" if run.target else ""
+    print(f"No tests found{selection}")
 
 
 def _report_selection(run: RunResult) -> None:
@@ -210,12 +217,7 @@ def _difference_line(diff: Difference) -> Text:
     path = _excerpt(diff.path or "<root>", _DIFF_PART_LENGTH)
     line = Text(f"    {path}: ", "cyan")
     if isinstance(diff, SetDifference):
-        parts = []
-        for label, members, style in (("missing", diff.missing, "green"), ("extra", diff.extra, "red")):
-            if members:
-                changes = ", ".join(f"{label} member {member}" for member in members)
-                parts.append(Text(_excerpt(changes, _DIFF_PART_LENGTH), style))
-        return line.append(Text(", ").join(parts))
+        return line.append(_set_changes(diff))
 
     expected = _excerpt(diff.expected or "", _DIFF_PART_LENGTH)
     actual = _excerpt(diff.actual or "", _DIFF_PART_LENGTH)
@@ -230,6 +232,18 @@ def _difference_line(diff: Difference) -> Text:
             return line.append(f"missing item {expected}", "green")
         case "extra_item":
             return line.append(f"extra item {actual}", "red")
+
+
+def _set_changes(diff: SetDifference) -> Text:
+    """
+    Format missing and extra members with separate excerpt limits.
+    """
+    parts = []
+    for label, members, style in (("missing", diff.missing, "green"), ("extra", diff.extra, "red")):
+        if members:
+            changes = ", ".join(f"{label} member {member}" for member in members)
+            parts.append(Text(_excerpt(changes, _DIFF_PART_LENGTH), style))
+    return Text(", ").join(parts)
 
 
 def source_location(root: pathlib.Path, filename: str, line: int | str | None) -> str:

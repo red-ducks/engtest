@@ -16,19 +16,7 @@ def unmatched_ranges(actual: Sequence[object], expected: Sequence[object]) -> It
     Yield paired ranges of unmatched items, using indices in the original lists.
     Equal ends are already aligned, even when the same values occur in the middle.
     """
-    start = 0
-    common_limit = min(len(actual), len(expected))
-    while start < common_limit and items_equal(actual[start], expected[start]):
-        start += 1
-    actual_stop, expected_stop = len(actual), len(expected)
-    while (
-        actual_stop > start
-        and expected_stop > start
-        and items_equal(actual[actual_stop - 1], expected[expected_stop - 1])
-    ):
-        actual_stop -= 1
-        expected_stop -= 1
-
+    start, actual_stop, expected_stop = _middle_bounds(actual, expected)
     actual_middle = actual[start:actual_stop]
     expected_middle = expected[start:expected_stop]
     if len(actual_middle) != len(expected_middle):
@@ -46,14 +34,56 @@ def unmatched_ranges(actual: Sequence[object], expected: Sequence[object]) -> It
             )
 
 
+def _middle_bounds(actual: Sequence[object], expected: Sequence[object]) -> tuple[int, int, int]:
+    """
+    Trim equal prefixes and suffixes without letting them overlap.
+    """
+    start = 0
+    common_limit = min(len(actual), len(expected))
+    while start < common_limit and items_equal(actual[start], expected[start]):
+        start += 1
+    actual_stop, expected_stop = len(actual), len(expected)
+    while (
+        actual_stop > start
+        and expected_stop > start
+        and items_equal(actual[actual_stop - 1], expected[expected_stop - 1])
+    ):
+        actual_stop -= 1
+        expected_stop -= 1
+    return start, actual_stop, expected_stop
+
+
 def _subsequence_gaps(
     actual: Sequence[object], expected: Sequence[object], start: int
 ) -> list[tuple[range, range]] | None:
     """
     Find an alignment with only insertions or only deletions, if one exists.
     """
-    gaps = []
     skip_actual = len(actual) > len(expected)
+    gaps, actual_index, expected_index = _scan_gaps(actual, expected, start, skip_actual)
+
+    # Every item on the shorter side must have found a match.
+    if skip_actual and expected_index < len(expected):
+        return None
+    if not skip_actual and actual_index < len(actual):
+        return None
+    if actual_index < len(actual) or expected_index < len(expected):
+        gaps.append(
+            (
+                range(start + actual_index, start + len(actual)),
+                range(start + expected_index, start + len(expected)),
+            )
+        )
+    return gaps
+
+
+def _scan_gaps(
+    actual: Sequence[object], expected: Sequence[object], start: int, skip_actual: bool
+) -> tuple[list[tuple[range, range]], int, int]:
+    """
+    Skip mismatches on the longer side until one sequence is exhausted.
+    """
+    gaps = []
     actual_index = expected_index = 0
     while actual_index < len(actual) and expected_index < len(expected):
         if items_equal(actual[actual_index], expected[expected_index]):
@@ -69,20 +99,7 @@ def _subsequence_gaps(
             actual_position = start + actual_index
             gaps.append((range(actual_position, actual_position), range(index, index + 1)))
             expected_index += 1
-
-    # Every item on the shorter side must have found a match.
-    if skip_actual and expected_index < len(expected):
-        return None
-    if not skip_actual and actual_index < len(actual):
-        return None
-    if actual_index < len(actual) or expected_index < len(expected):
-        gaps.append(
-            (
-                range(start + actual_index, start + len(actual)),
-                range(start + expected_index, start + len(expected)),
-            )
-        )
-    return gaps
+    return gaps, actual_index, expected_index
 
 
 def _sequence_matcher(actual: Sequence[object], expected: Sequence[object]) -> difflib.SequenceMatcher[_SequenceItem]:
