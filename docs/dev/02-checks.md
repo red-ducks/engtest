@@ -32,9 +32,10 @@ import, explain why and mark only that line with `# noqa: PLC0415`.
 ## Ruff checks for production code
 
 In `src/`, name literal boolean arguments (FBT003), keep functions to five
-parameters (PLR0913) and drop redundant `else` clauses after `return`, `raise`,
-`continue` or `break` (RET505–RET508). Group related inputs by purpose.
-Set the limit with `max-args` under `[tool.ruff.lint.pylint]` in `pyproject.toml`.
+parameters (PLR0913) and 20 statements (PLR0915), and drop redundant `else`
+clauses after `return`, `raise`, `continue` or `break` (RET505–RET508).
+Group related inputs by purpose and extract cohesive operations.
+Set `max-args` and `max-statements` under `[tool.ruff.lint.pylint]` in `pyproject.toml`.
 
 These repository rules exempt `test_*.py` and test infrastructure outside
 `src/`. They run through Ruff and are separate from the default rules
@@ -59,8 +60,9 @@ See `[tool.engtest.lint]` in `pyproject.toml` for paths and fixture exclusions.
 
 ## Cognitive complexity
 
-The cognitive complexity check reports functions scoring above 15. Decisions
-cost more inside branches and loops. Alternate branches, loop jumps, boolean
+Engtest reports cognitive complexity above 9, or above 15 in `test_*.py`.
+An explicit `max_complexity` overrides both limits.
+Decisions cost more inside branches and loops. Alternate branches, loop jumps, boolean
 operator runs and comprehension filters also add to the score.
 
 Reduce nesting with early exits. See `src/engtest/lint/_complexity.py` for scoring.

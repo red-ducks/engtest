@@ -55,21 +55,25 @@ def cli_exit_code_message(function: Function) -> None:
     assert isinstance(definition, cst.FunctionDef)
     wrapper = MetadataWrapper(module, unsafe_skip_copy=True)
     for statement in _immediate_statements(definition.body):
-        if not isinstance(statement, cst.Assert) or statement.msg is not None:
-            continue
-        comparison = statement.test
-        if not isinstance(comparison, cst.Comparison):
-            continue
-        operands = (
-            comparison.left,
-            *(item.comparator for item in comparison.comparisons),
-        )
-        for operand in operands:
-            match operand:
-                case cst.Attribute(value=result, attr=cst.Name(value="returncode")):
-                    assert not _is_cli_result(result, wrapper), (
-                        "Include captured stderr and stdout in the exit-code assertion message."
-                    )
+        for result in _unchecked_exit_codes(statement):
+            assert not _is_cli_result(result, wrapper), (
+                "Include captured stderr and stdout in the exit-code assertion message."
+            )
+
+
+def _unchecked_exit_codes(statement: cst.BaseSmallStatement) -> Iterator[cst.BaseExpression]:
+    """
+    Yield results whose return codes are compared without a diagnostic message.
+    """
+    if not isinstance(statement, cst.Assert) or statement.msg is not None:
+        return
+    comparison = statement.test
+    if not isinstance(comparison, cst.Comparison):
+        return
+    operands = (comparison.left, *(item.comparator for item in comparison.comparisons))
+    for operand in operands:
+        if isinstance(operand, cst.Attribute) and operand.attr.value == "returncode":
+            yield operand.value
 
 
 def _immediate_statements(suite: cst.BaseSuite) -> Iterator[cst.BaseSmallStatement]:
@@ -96,21 +100,22 @@ def _is_cli_result(expression: cst.BaseExpression, wrapper: MetadataWrapper) -> 
     bindings = _bindings(expression, wrapper)
     if not bindings or _has_untracked_binding(expression, wrapper):
         return False
+    return all(_assigned_from_runner(binding, wrapper) for binding in bindings)
+
+
+def _assigned_from_runner(binding: BaseAssignment, wrapper: MetadataWrapper) -> bool:
+    """
+    Check the value assigned to one name by a plain or annotated assignment.
+    """
+    if not isinstance(binding, Assignment) or not isinstance(binding.node, cst.Name):
+        return False
     parents = wrapper.resolve(ParentNodeProvider)
-    for binding in bindings:
-        if not isinstance(binding, Assignment):
-            return False
-        target = binding.node
-        if not isinstance(target, cst.Name):
-            return False
-        assignment = parents[target]
-        if isinstance(assignment, cst.AssignTarget):
-            assignment = parents[assignment]
-        if not isinstance(assignment, (cst.Assign, cst.AnnAssign)):
-            return False
-        if not _is_run_call(assignment.value, wrapper):
-            return False
-    return True
+    assignment = parents[binding.node]
+    if isinstance(assignment, cst.AssignTarget):
+        assignment = parents[assignment]
+    if not isinstance(assignment, (cst.Assign, cst.AnnAssign)):
+        return False
+    return _is_run_call(assignment.value, wrapper)
 
 
 def _bindings(name: cst.Name, wrapper: MetadataWrapper) -> Collection[BaseAssignment]:
