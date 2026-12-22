@@ -216,14 +216,26 @@ def _record_observed_branches(
         except _REPORT_ERRORS as exc:
             reason = reason or f"Branch attribution unavailable for {owner}: {exc}"
             continue
-        for path in branch_files:
-            name = paths[path]
-            file = files[name]
-            try:
-                record = observed[pathlib.Path(path).name]
-                file["observed_branches"][owner] = _observed_exits(record, file["possible_branches"])
-            except (KeyError, TypeError, ValueError) as exc:
-                reason = reason or f"Branch attribution unavailable for {name}: {exc}"
+        failure = _record_owner_exits(owner, branch_files, paths, files, observed)
+        reason = reason or failure
+    return reason
+
+
+def _record_owner_exits(
+    owner: str, branch_files: list[str], paths: dict[str, str], files: dict[str, FileCoverage], observed: dict
+) -> str | None:
+    """
+    Keep valid exits for this owner even if another file has a malformed report.
+    """
+    reason = None
+    for path in branch_files:
+        name = paths[path]
+        file = files[name]
+        try:
+            record = observed[pathlib.Path(path).name]
+            file["observed_branches"][owner] = _observed_exits(record, file["possible_branches"])
+        except (KeyError, TypeError, ValueError) as exc:
+            reason = reason or f"Branch attribution unavailable for {name}: {exc}"
     return reason
 
 

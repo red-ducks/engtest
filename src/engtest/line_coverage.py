@@ -67,28 +67,7 @@ class CoverageCollector:
             yield
             return
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", CoverageWarning)
-                cov = Coverage(
-                    data_file=None,
-                    config_file=False,
-                    source_dirs=self.roots,
-                    omit=["*/site-packages/*", "*/dist-packages/*"],
-                    branch=True,
-                )
-                cov.set_option("run:core", "ctrace")
-                cov.set_option("run:disable_warnings", ["no-data-collected"])
-                cov.start()
-            self._coverage = cov
-            self._trace = sys.gettrace()
-            # Coverage.py can silently fall back to a Python trace method on
-            # platforms without a C extension. sysmon installs no trace hook.
-            if self._trace is None or inspect.ismethod(self._trace):
-                self.reason = "the requested ctrace core is unavailable"
-            # Explicit context switches are process-wide. Only the CLI thread
-            # can attribute synchronous work to the currently running case.
-            threading.settrace(None)
-            self.switch(initial_context)
+            self._start(initial_context)
         except (CoverageException, CoverageWarning, OSError, UnicodeError) as exc:
             self.reason = str(exc)
         try:
@@ -99,6 +78,33 @@ class CoverageCollector:
                     self._coverage.stop()
                 else:
                     self.reason = "another collector took ownership during the run"
+
+    def _start(self, initial_context: str) -> None:
+        """
+        Start the C tracer and restrict case attribution to the CLI thread.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", CoverageWarning)
+            cov = Coverage(
+                data_file=None,
+                config_file=False,
+                source_dirs=self.roots,
+                omit=["*/site-packages/*", "*/dist-packages/*"],
+                branch=True,
+            )
+            cov.set_option("run:core", "ctrace")
+            cov.set_option("run:disable_warnings", ["no-data-collected"])
+            cov.start()
+        self._coverage = cov
+        self._trace = sys.gettrace()
+        # Coverage.py can silently fall back to a Python trace method on
+        # platforms without a C extension. sysmon installs no trace hook.
+        if self._trace is None or inspect.ismethod(self._trace):
+            self.reason = "the requested ctrace core is unavailable"
+        # Explicit context switches are process-wide. Only the CLI thread
+        # can attribute synchronous work to the currently running case.
+        threading.settrace(None)
+        self.switch(initial_context)
 
     def switch(self, context: str) -> None:
         """
@@ -145,28 +151,47 @@ class CoverageCollector:
             return result
         try:
             data = self._coverage.get_data()
-            try:
-                files = self._files(data, result)
-            finally:
-                data.set_query_contexts(None)
-                if drain:
-                    data.erase()
+            files = self._export_files(data, result, drain=drain)
             result.shards.append(CoverageShard(id=shard_id, files=files))
-            for test in tests:
-                if reason := missing_case_source(self.root, test, files):
-                    result.partial_reason = result.partial_reason or reason
-                    break
+            self._check_case_sources(tests, files, result)
         except (CoverageException, OSError, RuntimeError, UnicodeError) as exc:
             result.unavailable = str(exc)
         return result
 
-    def _files(self, data: CoverageData, result: RunCoverage) -> dict[str, FileCoverage]:
+    def _check_case_sources(self, tests: list["TestCase"], files: dict[str, FileCoverage], result: RunCoverage) -> None:
+        """
+        Preserve the first partial result when a Test Case lacks source observations.
+        """
+        for test in tests:
+            if reason := missing_case_source(self.root, test, files):
+                result.partial_reason = result.partial_reason or reason
+                return
+
+    def _export_files(self, data: CoverageData, result: RunCoverage, *, drain: bool) -> dict[str, FileCoverage]:
+        """
+        Clear query filters after export and optionally drain the observations.
+        """
+        try:
+            has_arcs = data.has_arcs()
+            files, sources = self._collect_sources(data, result, has_arcs)
+            if not files or not has_arcs:
+                return files
+            if reason := self._branches.analyze(sources, files):
+                result.partial_reason = result.partial_reason or reason
+            return files
+        finally:
+            data.set_query_contexts(None)
+            if drain:
+                data.erase()
+
+    def _collect_sources(
+        self, data: CoverageData, result: RunCoverage, has_arcs: bool
+    ) -> tuple[dict[str, FileCoverage], dict[str, bytes]]:
         """
         Convert measured source files into digest-labeled coverage records.
         """
         files: dict[str, FileCoverage] = {}
         sources: dict[str, bytes] = {}
-        has_arcs = data.has_arcs()
         for filename in sorted(data.measured_files()):
             observations = _file_observations(data, filename, has_arcs)
             if observations is None:
@@ -175,10 +200,8 @@ class CoverageCollector:
             if not has_arcs:
                 result.partial_reason = "Coverage.py did not collect arcs"
             path = pathlib.Path(filename)
-            try:
-                source = path.read_bytes()
-            except OSError as exc:
-                result.partial_reason = f"Could not read observed source: {exc}"
+            source = _read_source(path, result)
+            if source is None:
                 continue
             name = source_label(self.root, path)
             sources[name] = source
@@ -189,11 +212,18 @@ class CoverageCollector:
                 possible_branches=None,
                 observed_branches={},
             )
-        if not files or not has_arcs:
-            return files
-        if reason := self._branches.analyze(sources, files):
-            result.partial_reason = result.partial_reason or reason
-        return files
+        return files, sources
+
+
+def _read_source(path: pathlib.Path, result: RunCoverage) -> bytes | None:
+    """
+    Mark the export partial when an observed source cannot be read.
+    """
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        result.partial_reason = f"Could not read observed source: {exc}"
+        return None
 
 
 def _file_observations(

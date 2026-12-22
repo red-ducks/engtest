@@ -133,12 +133,19 @@ def _test_times(tests: object) -> list[tuple[float, str]]:
         seconds = case["duration"]
         if not isinstance(test_id, str) or not test_id:
             return []
-        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
-            return []
-        if not math.isfinite(seconds) or seconds < 0:
+        if not _valid_duration(seconds):
             return []
         times.append((seconds, test_id))
     return times
+
+
+def _valid_duration(seconds: object) -> bool:
+    """
+    Reject booleans and require a finite, nonnegative duration.
+    """
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return False
+    return math.isfinite(seconds) and seconds >= 0
 
 
 def _duration(seconds: float) -> str:
