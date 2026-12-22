@@ -194,13 +194,13 @@ def unchanged_cases(
     """
     Prove an exact repeat without loading Test Files or narrowing project evidence.
     """
-    root, files = project.root, project.files
     if saved is None or saved.incomplete:
         return set()
     if saved.suites != suites or saved.inputs != baseline:
         return set()
-    if baseline["environment"] != project.environment or baseline["files"] != files:
+    if baseline["environment"] != project.environment or baseline["files"] != project.files:
         return set()
+    root, files = project.root, project.files
     cases = baseline["cases"]
     if not cases or case_owners(saved.files) != {"case:" + name for name in cases}:
         return set()
@@ -208,14 +208,22 @@ def unchanged_cases(
     if not test_paths:
         return set()
 
-    # Directory discovery also sees ignored tests and virtual environment markers.
-    walk = Discovery(suite_scoped=bool(suites))
-    current = {path.relative_to(root).as_posix() for path in iter_test_files(root, directories, walk)}
-    if walk.errors or current != test_paths:
+    if not _matches_test_paths(root, suites, directories, test_paths):
         return set()
     if not baseline.get("testdata") or baseline["testdata"] != testdata_signature(root, files):
         return set()
     return set(cases)
+
+
+def _matches_test_paths(
+    root: pathlib.Path, suites: tuple[str, ...], directories: tuple[pathlib.Path, ...], test_paths: set[str]
+) -> bool:
+    """
+    Include ignored tests and virtual environment markers in directory Discovery.
+    """
+    walk = Discovery(suite_scoped=bool(suites))
+    current = {path.relative_to(root).as_posix() for path in iter_test_files(root, directories, walk)}
+    return not walk.errors and current == test_paths
 
 
 def _verified_test_paths(files: "GitSnapshot", saved: Snapshot, baseline: "Baseline") -> set[str]:
@@ -255,16 +263,26 @@ def refresh_selection(
     for test_id, reason in refresh.included.items():
         included.setdefault(test_id, f"coverage refresh: {reason}")
     skipped = {"case:" + case.id for case in cases if case.id not in included}
-    verified = verify_snapshot(project.root, saved.files, saved.incomplete)
-    owners = case_owners(verified.files)
     narrowing = suite_scoped and not saved.suites
-    unsafe_skip = not narrowing and not included and (verified.stale or owners != skipped)
-    if skipped - owners or unsafe_skip:
-        return Selection("full", "stale coverage could not be attributed to affected Test Cases")
-    partial_run = skipped and (included or narrowing)
-    if partial_run and (reason := _worker_refresh_reason(saved.files)):
+    if reason := _refresh_reason(project.root, saved, skipped, has_included=bool(included), narrowing=narrowing):
         return Selection("full", reason)
     return Selection("selected", selection.reason, included, len(skipped))
+
+
+def _refresh_reason(
+    root: pathlib.Path, saved: Snapshot, skipped: set[str], *, has_included: bool, narrowing: bool
+) -> str | None:
+    """
+    Require a full refresh if skipped cases or shared worker hits cannot be reused.
+    """
+    verified = verify_snapshot(root, saved.files, saved.incomplete)
+    owners = case_owners(verified.files)
+    unsafe_skip = not narrowing and not has_included and (verified.stale or owners != skipped)
+    if skipped - owners or unsafe_skip:
+        return "stale coverage could not be attributed to affected Test Cases"
+    if skipped and (has_included or narrowing):
+        return _worker_refresh_reason(saved.files)
+    return None
 
 
 def _worker_refresh_reason(files: CoverageByFile) -> str | None:
@@ -272,25 +290,24 @@ def _worker_refresh_reason(files: CoverageByFile) -> str | None:
     Require fresh Discovery when skipped workers could leave gaps in a new report.
     """
     try:
-        if _has_worker_only_hits(files):
+        if any(_has_worker_only_hits(records) for records in files.values()):
             return "coverage refresh requires complete worker Discovery"
     except TypeError:
         return "the coverage snapshot has invalid Discovery evidence"
     return None
 
 
-def _has_worker_only_hits(files: CoverageByFile) -> bool:
+def _has_worker_only_hits(records: list[FileCoverage]) -> bool:
     """
     Detect shared worker evidence a subset run may no longer collect.
     """
-    for records in files.values():
-        parent_lines = {line for record in records for line in record["contexts"].get("discovery", ())}
-        parent_arcs = {tuple(arc) for record in records for arc in record["observed_arcs"].get("discovery", ())}
-        for record in records:
-            if set(record["contexts"].get("worker-discovery", ())) - parent_lines:
-                return True
-            if any(tuple(arc) not in parent_arcs for arc in record["observed_arcs"].get("worker-discovery", ())):
-                return True
+    parent_lines = {line for record in records for line in record["contexts"].get("discovery", ())}
+    parent_arcs = {tuple(arc) for record in records for arc in record["observed_arcs"].get("discovery", ())}
+    for record in records:
+        if set(record["contexts"].get("worker-discovery", ())) - parent_lines:
+            return True
+        if any(tuple(arc) not in parent_arcs for arc in record["observed_arcs"].get("worker-discovery", ())):
+            return True
     return False
 
 
@@ -310,9 +327,10 @@ def initial_digests(roots: list[str], snapshot: "GitSnapshot | None") -> dict[st
             sources = source_digests(root, pathlib.Path("."))
         except (OSError, ValueError, RuntimeError):
             continue
-        for name, digest in sources.items():
-            label = name if directory == roots[0] else (root / name).as_posix()
-            digests[label] = digest
+        if directory == roots[0]:
+            digests.update(sources)
+            continue
+        digests.update({(root / name).as_posix(): digest for name, digest in sources.items()})
     return digests
 
 
@@ -362,23 +380,42 @@ def update_snapshot(
     if no_work and _matches_snapshot(previous, run.suites, expected):
         _activate_scope(run.root, "default" if run.suites else "project")
         return
-    if run.target is not None:
-        previous = load_snapshot(run.root)
-    elif previous is not None:
-        previous = verify_snapshot(run.root, previous.files, previous.incomplete)
-    keep = case_owners(previous.files) if previous else set()
-    current = _current(run, coverage)
-    if previous:
-        if selected:
-            keep.intersection_update(expected)
-        keep.difference_update("case:" + test.id for test in run.tests)
-        _add_skipped(current.files, previous.files, keep, targeted=run.target is not None)
+    previous = _previous_snapshot(run, previous)
+    current = _updated_coverage(run, coverage, previous, expected, selected=selected)
     # Target discovery cannot establish complete suite import coverage.
     current.incomplete |= run.target is not None
     current.incomplete |= not expected or not expected.issubset(_owners(current.files))
     _publish_snapshot(run, current, inputs)
     if not run.suites and not selected and run.target is None:
         _path(run.root, "default").unlink(missing_ok=True)
+
+
+def _updated_coverage(
+    run: "RunResult", coverage: RunCoverage, previous: Snapshot | None, expected: set[str], *, selected: bool
+) -> Snapshot:
+    """
+    Combine new observations with evidence for skipped cases still in scope.
+    """
+    keep = case_owners(previous.files) if previous else set()
+    current = _current(run, coverage)
+    if previous is None:
+        return current
+    if selected:
+        keep.intersection_update(expected)
+    keep.difference_update("case:" + test.id for test in run.tests)
+    _add_skipped(current.files, previous.files, keep, targeted=run.target is not None)
+    return current
+
+
+def _previous_snapshot(run: "RunResult", previous: Snapshot | None) -> Snapshot | None:
+    """
+    Load project coverage for Targets or recheck the supplied suite snapshot.
+    """
+    if run.target is not None:
+        return load_snapshot(run.root)
+    if previous is None:
+        return None
+    return verify_snapshot(run.root, previous.files, previous.incomplete)
 
 
 def _publish_snapshot(run: "RunResult", current: Snapshot, inputs: "Baseline | None") -> None:

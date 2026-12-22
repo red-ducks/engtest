@@ -56,6 +56,12 @@ class WorkerShards:
             self.run.partial_reason, self.run.unavailable = self.run.unavailable, None
         if part.partial_reason:
             self.run.partial_reason = self.run.partial_reason or part.partial_reason
+        self._merge(worker, shard)
+
+    def _merge(self, worker: str, shard: CoverageShard) -> None:
+        """
+        Remember compatible source metadata and accumulate this worker's hits.
+        """
         files = self.by_id[worker]["files"]
         for name, file in shard["files"].items():
             self.digests[name] = file["sha256_at_export"]
@@ -73,12 +79,7 @@ class WorkerShards:
         if part is None or len(part.shards) != 1 or part.unavailable:
             raise ValueError((part and part.unavailable) or "missing coverage shard")
         shard = part.shards[0]
-        if worker not in self.by_id and len(self.by_id) >= self.run.workers:
-            raise ValueError("unexpected worker shard")
-        if part.workers != 1 or part.roots != self.run.roots or shard["id"] != worker:
-            raise ValueError("incompatible coverage metadata")
-        if part.partial_reason is not None and not isinstance(part.partial_reason, str):
-            raise ValueError("invalid partial coverage reason")
+        self._validate_metadata(worker, shard, part)
         compatible = self._compatible_files(shard, test, part)
         if test is None or part.partial_reason:
             return compatible
@@ -91,6 +92,17 @@ class WorkerShards:
         )
         return compatible
 
+    def _validate_metadata(self, worker: str, shard: CoverageShard, part: RunCoverage) -> None:
+        """
+        Reject unexpected workers and incompatible run metadata before processing files.
+        """
+        if worker not in self.by_id and len(self.by_id) >= self.run.workers:
+            raise ValueError("unexpected worker shard")
+        if part.workers != 1 or part.roots != self.run.roots or shard["id"] != worker:
+            raise ValueError("incompatible coverage metadata")
+        if part.partial_reason is not None and not isinstance(part.partial_reason, str):
+            raise ValueError("invalid partial coverage reason")
+
     def _compatible_files(self, shard: CoverageShard, test: TestCase | None, part: RunCoverage) -> CoverageShard:
         """
         Keep observations only for sources matching the run's recorded digests.
@@ -100,11 +112,7 @@ class WorkerShards:
             allowed.add("case:" + test.id)
         compatible = CoverageShard(id=shard["id"], files={})
         for name, file in shard["files"].items():
-            if not isinstance(name, str) or not name:
-                raise ValueError("invalid source path")
-            digest = file["sha256_at_export"]
-            if not re.fullmatch("[a-f0-9]{64}", digest):
-                raise ValueError(f"invalid source digest for {name}")
+            digest = _source_digest(name, file)
             if self.digests.get(name, digest) != digest:
                 part.partial_reason = f"incompatible source digest for {name}"
                 continue
@@ -136,6 +144,18 @@ class WorkerShards:
         return file
 
 
+def _source_digest(name: str, file: FileCoverage) -> str:
+    """
+    Require a named source with a well-formed export digest.
+    """
+    if not isinstance(name, str) or not name:
+        raise ValueError("invalid source path")
+    digest = file["sha256_at_export"]
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError(f"invalid source digest for {name}")
+    return digest
+
+
 def _merge_observations(stored: FileCoverage, file: FileCoverage) -> None:
     """
     Combine line and branch observations for a file seen again by the same worker.
@@ -154,14 +174,21 @@ def _validate_contexts(name: str, file: FileCoverage, allowed: set[str]) -> None
     """
     Reject unexpected owners and malformed line or arc observations.
     """
-    for owner, lines in file["contexts"].items():
-        invalid_context = owner not in allowed or not isinstance(lines, list) or not lines
-        if invalid_context or any(type(n) is not int or n <= 0 for n in lines):
-            raise ValueError(f"invalid observations for {name}")
+    _validate_lines(name, file, allowed)
     for field in ("observed_arcs", "observed_branches"):
         for owner, arcs in file[field].items():
             if owner not in allowed or not _valid_arcs(arcs, raw=field == "observed_arcs"):
                 raise ValueError(f"invalid {field} for {name}")
+
+
+def _validate_lines(name: str, file: FileCoverage, allowed: set[str]) -> None:
+    """
+    Require a nonempty list of positive line numbers for each owner.
+    """
+    for owner, lines in file["contexts"].items():
+        invalid_context = owner not in allowed or not isinstance(lines, list) or not lines
+        if invalid_context or any(type(n) is not int or n <= 0 for n in lines):
+            raise ValueError(f"invalid observations for {name}")
 
 
 def _valid_arcs(arcs: object, *, raw: bool = False) -> bool:

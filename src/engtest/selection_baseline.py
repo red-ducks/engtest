@@ -14,7 +14,7 @@ import tempfile
 from collections import defaultdict
 from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
 
-from engtest.coverage_artifact import RunCoverage, source_label
+from engtest.coverage_artifact import FileCoverage, RunCoverage, source_label
 from engtest.discovery import TEST_FILE_PATTERN
 from engtest.discovery_signature import DiscoverySignature, discovery_signature
 from engtest.git_snapshot import GitSnapshot, read_snapshot_bytes
@@ -96,10 +96,7 @@ def build_baseline(
     signatures = _discovery_signatures(project.root, files, observed, discovery, test_paths)
     if signatures is None:
         return None
-    if previous is not None:
-        for path, signature in previous["discovery"].items():
-            if files.get(path) == previous["files"][path]:
-                signatures.setdefault(path, signature)
+    _retain_signatures(signatures, files, previous)
 
     return {
         "version": BASELINE_VERSION,
@@ -111,21 +108,26 @@ def build_baseline(
     }
 
 
+def _retain_signatures(
+    signatures: dict[str, DiscoverySignature], files: GitSnapshot, previous: Baseline | None
+) -> None:
+    """
+    Carry over unchanged Discovery evidence when a partial run has no replacement.
+    """
+    if previous is None:
+        return
+    for path, signature in previous["discovery"].items():
+        if files.get(path) == previous["files"][path]:
+            signatures.setdefault(path, signature)
+
+
 def testdata_signature(root: pathlib.Path, files: GitSnapshot | None) -> str | None:
     """
     Include empty directories that can generate glob rows and reject ignored data.
     """
     if files is None:
         return None
-    locations = set()
-    for name in files:
-        path = root / name
-        if not fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN):
-            continue
-        locations.add(path.parent / "testdata")
-        shared = next((parent for parent in path.parents if parent.name == "tests"), None)
-        if shared is not None:
-            locations.add(shared / "testdata")
+    locations = _testdata_locations(root, files)
     entries: list[str] = []
     try:
         for location in locations:
@@ -136,6 +138,22 @@ def testdata_signature(root: pathlib.Path, files: GitSnapshot | None) -> str | N
     except (OSError, RecursionError, ValueError):
         return None
     return hashlib.sha256(json.dumps(sorted(entries)).encode()).hexdigest()
+
+
+def _testdata_locations(root: pathlib.Path, files: GitSnapshot) -> set[pathlib.Path]:
+    """
+    Find local and shared Test Data directories for the project's Test Files.
+    """
+    locations = set()
+    for name in files:
+        path = root / name
+        if not fnmatch.fnmatchcase(path.name, TEST_FILE_PATTERN):
+            continue
+        locations.add(path.parent / "testdata")
+        shared = next((parent for parent in path.parents if parent.name == "tests"), None)
+        if shared is not None:
+            locations.add(shared / "testdata")
+    return locations
 
 
 def _record_entries(root: pathlib.Path, directory: pathlib.Path, entries: list[str], files: GitSnapshot) -> None:
@@ -166,12 +184,21 @@ def _coverage_observations(
         for path, file in shard["files"].items():
             if path in files and files[path]["digest"] != file["sha256_at_export"]:
                 return None
-            for owner in file["observed_arcs"].keys() | file["contexts"].keys():
-                if owner.startswith("case:"):
-                    hits[owner.removeprefix("case:")].add(path)
-                elif owner in {"discovery", "worker-discovery"}:
-                    discovery[path].update(file["contexts"].get(owner, ()))
+            _record_observations(path, file, hits, discovery)
     return hits, discovery
+
+
+def _record_observations(
+    path: str, file: FileCoverage, hits: dict[str, set[str]], discovery: dict[str, set[int]]
+) -> None:
+    """
+    Count arc-only observations as dependencies even without line hits.
+    """
+    for owner in file["observed_arcs"].keys() | file["contexts"].keys():
+        if owner.startswith("case:"):
+            hits[owner.removeprefix("case:")].add(path)
+        elif owner in {"discovery", "worker-discovery"}:
+            discovery[path].update(file["contexts"].get(owner, ()))
 
 
 def _case_dependencies(
@@ -184,24 +211,32 @@ def _case_dependencies(
     """
     Record project-visible source and data dependencies for eligible Test Cases.
     """
-    root, files = project.root, project.files
     case_paths: dict[str, list[str]] = {}
     test_paths = set()
     results_by_id = {result.id: result for result in results}
     for case in cases:
         assert case.path is not None
-        own = source_label(root, case.path.resolve())
+        own = source_label(project.root, case.path.resolve())
         test_paths.add(own)
         result = results_by_id.get(case.id)
         if result is None:
-            if previous is not None and case.id in previous["cases"]:
-                case_paths[case.id] = previous["cases"][case.id]
-            continue
-        paths = hits[case.id] | {source_label(root, pathlib.Path(path)) for path in result.data_files}
-        # An ignored or external dependency makes its case uncertain.
-        if own in hits[case.id] and all(path in files and files[path]["digest"] for path in paths):
-            case_paths[case.id] = sorted(paths)
+            paths = previous["cases"].get(case.id) if previous is not None else None
+        else:
+            paths = _verified_dependencies(project, own, hits[case.id], result)
+        if paths is not None:
+            case_paths[case.id] = paths
     return case_paths, test_paths
+
+
+def _verified_dependencies(project: ProjectState, own: str, hits: set[str], result: "TestResult") -> list[str] | None:
+    """
+    An ignored or external dependency makes its case uncertain.
+    """
+    paths = hits | {source_label(project.root, pathlib.Path(path)) for path in result.data_files}
+    files = project.files
+    if own in hits and all(path in files and files[path]["digest"] for path in paths):
+        return sorted(paths)
+    return None
 
 
 def _discovery_signatures(
@@ -279,14 +314,7 @@ def valid_baseline(data: object) -> TypeGuard[Baseline]:
         and isinstance(files, dict)
         and isinstance(cases, dict)
         and isinstance(discovery, dict)
-        and all(
-            isinstance(state, dict)
-            and {"digest", "index", "executable"} <= state.keys()
-            and (state["digest"] is None or isinstance(state["digest"], str))
-            and (state["index"] is None or isinstance(state["index"], str))
-            and type(state["executable"]) is bool
-            for state in files.values()
-        )
+        and all(_valid_state(state) for state in files.values())
         and all(_strings(paths) and all(path in files for path in paths) for paths in cases.values())
         and all(
             path in files
@@ -297,6 +325,19 @@ def valid_baseline(data: object) -> TypeGuard[Baseline]:
             and (signature["observed_tests"] is None or _strings(signature["observed_tests"]))
             for path, signature in discovery.items()
         )
+    )
+
+
+def _valid_state(state: object) -> bool:
+    """
+    Check the saved Git state for a single project file.
+    """
+    return (
+        isinstance(state, dict)
+        and {"digest", "index", "executable"} <= state.keys()
+        and isinstance(state["digest"], str | None)
+        and isinstance(state["index"], str | None)
+        and type(state["executable"]) is bool
     )
 
 

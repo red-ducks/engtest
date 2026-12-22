@@ -8,7 +8,7 @@ from typing import Literal
 
 from engtest.coverage_artifact import source_label
 from engtest.discovery import TestCase
-from engtest.discovery_signature import is_standalone_test_file, matches_discovery
+from engtest.discovery_signature import DiscoverySignature, is_standalone_test_file, matches_discovery
 from engtest.git_snapshot import read_snapshot_bytes
 from engtest.selection_baseline import Baseline, ProjectState
 
@@ -47,6 +47,21 @@ def select(
         if reason := _global_change(project, baseline, observed, path, new_test_file):
             return Selection("full", reason)
 
+    included = _affected_cases(cases, case_paths, baseline, changed)
+    return Selection(
+        "selected",
+        "changed files and uncertain Test Cases",
+        included,
+        len(cases) - len(included),
+    )
+
+
+def _affected_cases(
+    cases: list[TestCase], case_paths: dict[str, str], baseline: Baseline, changed: set[str]
+) -> dict[str, str]:
+    """
+    Explain inclusion for each case after ruling out project-wide changes.
+    """
     included = {}
     for case in cases:
         path = case_paths.get(case.id)
@@ -57,12 +72,7 @@ def select(
             included[case.id] = "no trustworthy coverage for this Test ID"
         elif hits := changed.intersection(prior):
             included[case.id] = f"observed changed file {min(hits)}"
-    return Selection(
-        "selected",
-        "changed files and uncertain Test Cases",
-        included,
-        len(cases) - len(included),
-    )
+    return included
 
 
 def _global_change(
@@ -84,13 +94,21 @@ def _global_change(
         return f"import or discovery impact is uncertain: {path}"
     state = project.files.get(path)
     source = read_snapshot_bytes(project.root / path, state["digest"] if state else None)
+    if _safe_discovery(source, signature, new_test_file=new_test_file):
+        return None
+    return f"import or discovery code changed: {path}"
+
+
+def _safe_discovery(source: bytes | None, signature: DiscoverySignature | None, *, new_test_file: bool) -> bool:
+    """
+    Check whether the new source preserves Discovery or adds only standalone tests.
+    """
+    if source is None:
+        return False
     try:
-        if source is not None:
-            if new_test_file and is_standalone_test_file(source):
-                return None
-            if signature and matches_discovery(source, signature):
-                return None
+        if new_test_file and is_standalone_test_file(source):
+            return True
+        return bool(signature and matches_discovery(source, signature))
     except OSError:
         # Parsing bytes can invoke a project-supplied source codec.
-        pass
-    return f"import or discovery code changed: {path}"
+        return False
