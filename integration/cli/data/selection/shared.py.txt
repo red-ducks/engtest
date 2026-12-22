@@ -1,0 +1,4 @@
+import sys
+
+print("shared")
+print(sys.pycache_prefix, file=sys.stderr)

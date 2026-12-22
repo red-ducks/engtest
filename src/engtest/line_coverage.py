@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from coverage import Coverage, CoverageData
 from coverage.exceptions import CoverageException, CoverageWarning
 
+from engtest._cli import bind_child_coverage
+from engtest.child_coverage import ChildCoverage
 from engtest.coverage_artifact import (
     Arc,
     CoverageShard,
@@ -125,7 +127,10 @@ class CoverageCollector:
         """
         Attribute execution to one Test Case and then switch back to the runner.
         """
-        self.switch("case:" + test_id)
+        context = "case:" + test_id
+        self.switch(context)
+        if self._coverage is not None and self.reason is None:
+            bind_child_coverage(ChildCoverage(self.root, self._coverage, context))
         try:
             yield
         finally:

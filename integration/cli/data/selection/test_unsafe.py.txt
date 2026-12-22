@@ -1,0 +1,71 @@
+import subprocess
+import sys
+from pathlib import Path
+
+from engtest import cli, expect_error, param
+
+root = Path.cwd()
+
+
+# --- Helpers ---
+
+
+def inherited():
+    """
+    Request tracking under a temporary interpreter configuration.
+    """
+    return cli.run(sys.executable, "shared.py", cwd=root, track_python=True).exit_code
+
+
+# --- Tests ---
+
+
+def test_inherited():
+    """
+    An environment override in the caller must also prevent skipping.
+    """
+    assert cli.invoke(inherited, cwd=root, env={"PYTHONSAFEPATH": "1"}).exit_code == 0
+
+
+@param("exit", 0)
+@param("status", 7)
+@param("nested", 0)
+@param("trace", 0)
+def test_uncertain(mode, status):
+    """
+    A result alone cannot prove that all work was measured.
+    """
+    result = cli.run(sys.executable, "unsafe.py", mode, cwd=root, track_python=True)
+
+    assert result.exit_code == status
+
+
+def test_sibling():
+    """
+    A raw child runs before the measured script.
+    """
+    subprocess.run([sys.executable, "-c", "pass"], check=True)
+    assert cli.run(sys.executable, "shared.py", cwd=root, track_python=True).exit_code == 0
+
+
+def test_env():
+    """
+    Apply the requested environment even when tracking is unavailable.
+    """
+    result = cli.run(sys.executable, "unsafe.py", "env", cwd=root, track_python=True, env={"LABEL": "override"})
+
+    assert result.stdout == "override\n"
+
+
+# --- Failures ---
+
+
+def test_timeout():
+    """
+    A later successful script cannot clear an earlier timeout.
+    """
+    expect_error(
+        subprocess.TimeoutExpired, cli.run, sys.executable, "unsafe.py", "timeout", cwd=root, track_python=True, timeout=0.2
+    )
+
+    assert cli.run(sys.executable, "shared.py", cwd=root, track_python=True).exit_code == 0

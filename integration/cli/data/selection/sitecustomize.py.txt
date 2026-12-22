@@ -1,0 +1,13 @@
+import sys
+
+
+def block_observer(event, args):
+    """
+    Simulate an existing startup hook that vetoes further audit hooks.
+    """
+    if event == "sys.addaudithook":
+        raise RuntimeError
+
+
+if sys.argv[0].endswith(".py"):
+    sys.addaudithook(block_observer)

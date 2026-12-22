@@ -1,0 +1,17 @@
+import os
+import subprocess
+import sys
+import time
+
+if sys.argv[1] == "nested":
+    subprocess.run([sys.executable, "-c", "pass"], check=True)
+if sys.argv[1] == "exit":
+    os._exit(0)
+if sys.argv[1] == "status":
+    sys.exit(7)
+if sys.argv[1] == "trace":
+    sys.settrace(None)
+if sys.argv[1] == "timeout":
+    time.sleep(30)
+if sys.argv[1] == "env":
+    print(os.environ["LABEL"])

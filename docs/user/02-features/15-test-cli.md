@@ -88,8 +88,41 @@ are cleaned up as usual. Input and environment settings are omitted from
 command records. Check arguments, output, source and application or test locals for secrets
 before sharing traces.
 
-[Automatic selection](01-select-tests.md) uses normal Python coverage for
-`cli.invoke`. Cases using `cli.run` or launching a child through Python's
-audited process APIs during invocation rerun conservatively. Their coverage
-is partial. The first invocation installs a worker-wide audit hook. It
-tracks launches only during invocations. Native launches can bypass it.
+## Track an isolated Python script
+
+For [automatic selection](01-select-tests.md), prefer `cli.invoke` when you
+can share an interpreter. It uses ordinary in-process coverage. If a
+script needs a fresh interpreter, opt in to measuring it with `track_python=True`.
+
+```python
+import sys
+from pathlib import Path
+
+from engtest import cli, data
+
+
+def test_help():
+    """
+    Check the project script in a fresh process.
+    """
+    script = Path(__file__).parent / "todo.py"
+    result = cli.run(sys.executable, script, "--help", cwd=data.tempdir(), track_python=True)
+
+    assert result.exit_code == 0
+    assert "usage" in result.stdout.lower()
+```
+
+Opt in only if the command depends on project Python code executed on
+the main thread and inputs already tracked by the case. Engtest runs the
+script via `runpy` with a temporary bytecode cache. Startup is slower and
+imports, tracebacks and interpreter state can differ. Use ordinary
+`cli.run` for startup tests, native launches, external files or services.
+Python audit hooks can miss launches from native code.
+
+Use the current `sys.executable`, a project `.py` file and no interpreter
+flags or `env` overrides. A working Engtest collector is required. Leave
+`COVERAGE_*` and `PYTHONSAFEPATH` unset. Measurements add lines and branches
+to the calling case. A worker audit hook checks for extra launches
+anywhere in a CLI case, including inside `cli.invoke`. Ordinary
+commands, unsupported launches, detected descendants, nonzero exits,
+timeouts and missing measurements keep a CLI case in the next run.
