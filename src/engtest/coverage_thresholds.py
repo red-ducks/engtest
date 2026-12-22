@@ -12,7 +12,7 @@ from decimal import MAX_EMAX, MIN_EMIN, Decimal, localcontext
 from coverage import Coverage
 
 from engtest.configuration import CoverageThresholds
-from engtest.coverage_artifact import FileCoverage, RunCoverage
+from engtest.coverage_artifact import FileCoverage, RunCoverage, observed_lines
 from engtest.coverage_branches import analyze_branches
 
 _OMITTED_DIRS = {"__pycache__", "site-packages", "dist-packages"}
@@ -100,10 +100,7 @@ def _line_counts(
     Aggregate executable and observed statement counts over production sources.
     """
     analysis = Coverage(data_file=None, config_file=False)
-    paths = {
-        str(root / name): {line for file in observations[name] for lines in file["contexts"].values() for line in lines}
-        for name in sources
-    }
+    paths = {str(root / name): observed_lines(observations[name]) for name in sources}
     analysis.get_data().add_lines(paths)
     covered = total = 0
     for path in paths:
@@ -129,7 +126,8 @@ def _branch_counts(
         if branches is None or any(file["possible_branches"] != branches for file in files):
             raise ValueError(f"incompatible branch analysis for {name}")
         total += len(branches)
-        covered += len({arc for file in files for arcs in file["observed_branches"].values() for arc in arcs})
+        contexts = (arcs for file in files for arcs in file["observed_branches"].values())
+        covered += len({arc for arcs in contexts for arc in arcs})
     return covered, total
 
 

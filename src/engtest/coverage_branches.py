@@ -289,7 +289,8 @@ def _arcs(records: Iterable[Sequence[int]]) -> list[Arc]:
     """
     arcs = set()
     for start, end in records:
-        if type(start) is not int or type(end) is not int or start <= 0 or end == 0:
+        invalid_types = type(start) is not int or type(end) is not int
+        if invalid_types or start <= 0 or end == 0:
             raise ValueError("invalid arc in Coverage.py JSON branch report")
         arcs.add((start, end))
     return sorted(arcs)

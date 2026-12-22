@@ -109,6 +109,42 @@ def test_configured_rules() -> None:
     ]
 
 
+@param("", ["no_nested_conditional_expressions", "comprehension_complexity", "condition_complexity"])
+@param('ignore = ["no_nested_conditional_expressions"]', ["comprehension_complexity", "condition_complexity"])
+@param('ignore = ["comprehension_complexity"]', ["no_nested_conditional_expressions", "condition_complexity"])
+@param('ignore = ["condition_complexity"]', ["no_nested_conditional_expressions", "comprehension_complexity"])
+@param("defaults = false", [])
+def test_independent_expression_rules(options: str, expected: list[str]) -> None:
+    """
+    Enable all three production rules by default and skip Test Files entirely.
+    """
+    config = lint_config(options)
+    source = "if a and b and c and d: x = [a if b else c if d else e for a in xs for b in a for c in b]"
+    from engtest.lint import check
+    from engtest.lint._settings import load_settings
+
+    rules = load_settings(config).rules([])
+
+    assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
+    assert [item for rule in rules for item in check(rule, source, path="nested/test_example.py")] == []
+
+
+@param("comprehension_complexity.max_for_clauses = 1", ["comprehension_complexity"])
+@param("condition_complexity.max_operands = 2", ["condition_complexity"])
+def test_expression_limits(options: str, expected: list[str]) -> None:
+    """
+    Lower one limit without affecting the other.
+    """
+    config = lint_config(options)
+    source = "if a and b and c: x = [b for a in xs for b in a]"
+    from engtest.lint import check
+    from engtest.lint._settings import load_settings
+
+    rules = load_settings(config).rules([])
+
+    assert [item.rule_name for rule in rules for item in check(rule, source)] == expected
+
+
 # --- Failures ---
 
 
@@ -127,6 +163,10 @@ def test_configured_rules() -> None:
 @param("defaults = false\ntest_body_length.max_lines = 1.5", "test_body_length.max_lines")
 @param("function_complexity.max_complexity = -1", "function_complexity.max_complexity")
 @param("defaults = false\nfunction_complexity.max_complexity = 1.5", "function_complexity.max_complexity")
+@param("comprehension_complexity.max_for_clauses = true", "comprehension_complexity.max_for_clauses")
+@param("comprehension_complexity.max_for_clauses = 0", "comprehension_complexity.max_for_clauses")
+@param("condition_complexity.max_operands = 1.5", "condition_complexity.max_operands")
+@param("condition_complexity.max_operands = -1", "condition_complexity.max_operands")
 def test_invalid_lint_options(options: str, name: str, error_type: type[Exception] = ValueError) -> None:
     """
     Identify unknown settings and invalid values even with defaults off.

@@ -46,7 +46,8 @@ def load_configuration(path: pathlib.Path, workers_override: WorkerCount | None 
     if not isinstance(random_order, bool):
         raise TypeError("tool.engtest.random_order must be a TOML boolean")
     workers = workers_override if workers_override is not None else engtest.get("workers")
-    if workers is not None and workers != "auto" and (type(workers) is not int or workers < 0):
+    explicit_count = workers is not None and workers != "auto"
+    if explicit_count and (type(workers) is not int or workers < 0):
         raise ValueError('tool.engtest.workers must be "auto" or a non-negative integer')
     suites = _suites(engtest, path.parent.resolve())
     defaults = ()

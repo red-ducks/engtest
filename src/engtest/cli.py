@@ -513,7 +513,8 @@ def _finish_run(
         if exit_code == ExitCode.SUCCESS:
             return ExitCode.DISCOVERY_ERROR
         paths = TracePaths()
-    if not run.suites and run.selection is not None and run.selection.mode == "full" and project is not None:
+    full_run = not run.suites and run.selection is not None and run.selection.mode == "full"
+    if full_run and project is not None:
         _save_baseline(run.root, inputs)
     report(run, paths)
     if thresholds is not None:
