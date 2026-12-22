@@ -45,7 +45,8 @@ class Baseline(TypedDict):
     testdata: NotRequired[str | None]
 
 
-BASELINE_VERSION = 1
+# Older baselines did not check for unobserved launches across the entire CLI case.
+BASELINE_VERSION = 2
 
 
 def environment_signature(workers: "WorkerCount | None") -> str:
@@ -233,7 +234,7 @@ def _verified_dependencies(project: ProjectState, own: str, hits: set[str], resu
     An ignored or external dependency makes its case uncertain.
     """
     # Parent coverage cannot prove what a command read or executed.
-    if result.used_subprocess:
+    if result.unobserved_subprocess:
         return None
     paths = hits | {source_label(project.root, pathlib.Path(path)) for path in result.data_files}
     files = project.files

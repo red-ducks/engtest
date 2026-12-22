@@ -2,6 +2,8 @@ import os
 import subprocess
 import sys
 from contextvars import Context, copy_context
+from functools import partial
+from pathlib import Path
 
 from engtest import cli, data, expect_error, param
 from engtest.discovery import TestCase
@@ -41,7 +43,47 @@ def test_workspace_and_child_settings() -> None:
     assert os.environ.get("LABEL") == before
 
 
+def test_track_python_script() -> None:
+    """
+    Preserve literal arguments and stdin when a project script opts in.
+    """
+    script = Path(__file__).parent / "data" / "cli_script.py"
+    root = data.tempdir()
+
+    result = cli.run(sys.executable, script, "two words", cwd=root, stdin="input", track_python=True)
+
+    assert result.exit_code == 0
+    assert result.stdout == "two words input\n"
+    assert result.stderr == ""
+    assert not list(root.iterdir())
+
+
 # --- Failures ---
+
+
+def test_tracking_without_collector() -> None:
+    """
+    Leave an uninstrumented interpreter command usable and ineligible for skipping.
+    """
+    root = data.tempdir()
+    script = Path(__file__).parent / "data" / "cli_script.py"
+    run = partial(cli.run, sys.executable, script, "test", cwd=root, track_python=True)
+
+    result = run_test(TestCase("inner", run))
+
+    assert result.failure is None
+    assert result.unobserved_subprocess
+
+
+def test_unsupported_tracking() -> None:
+    """
+    An unsupported command still uses normal launch semantics.
+    """
+    root = data.tempdir()
+
+    result = cli.run(sys.executable, "-c", "print(42)", cwd=root, track_python=True)
+
+    assert result == cli.Result(0, "42\n", "")
 
 
 def test_timeout() -> None:

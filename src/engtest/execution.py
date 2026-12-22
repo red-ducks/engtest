@@ -58,7 +58,7 @@ class TestResult:
     call_site: tuple[str, int] | None = None
     data_files: tuple[str, ...] = ()
     commands: tuple[Command, ...] = ()
-    used_subprocess: bool = False
+    unobserved_subprocess: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -175,7 +175,7 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         call_site=call_site,
         data_files=tuple(data_files),
         commands=tuple(commands) if failure else (),
-        used_subprocess=commands.used_subprocess,
+        unobserved_subprocess=commands.incomplete,
     )
 
 

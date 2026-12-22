@@ -1,0 +1,6 @@
+import sys
+
+from subject import current_value
+
+if current_value():
+    print(sys.argv[1])

@@ -1,0 +1,27 @@
+import sys
+from pathlib import Path
+
+from engtest import cli
+
+
+def test_first():
+    """
+    Observe two commands in the same case.
+    """
+    one = cli.run(sys.executable, "first.py", "hello world", cwd=Path.cwd(), track_python=True)
+    two = cli.run(sys.executable, "shared.py", cwd=Path.cwd(), track_python=True)
+
+    assert one == cli.Result(0, "hello world\n", "")
+    assert two.exit_code == 0
+    assert two.stdout == "shared\n"
+    assert two.stderr.strip() != "None"
+    assert not Path(two.stderr.strip()).exists()
+
+
+def test_second():
+    """
+    Exercise an unrelated project command.
+    """
+    result = cli.run(sys.executable, "second.py", cwd=Path.cwd(), track_python=True)
+
+    assert result == cli.Result(0, "second\n", "")

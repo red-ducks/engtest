@@ -92,6 +92,18 @@ def _git_project() -> pathlib.Path:
     return root
 
 
+def _tracked_project() -> pathlib.Path:
+    """
+    Add two script cases with separate dependencies.
+    """
+    root = _git_project()
+    _copy(root, "first.py.txt", "first.py")
+    _copy(root, "second.py.txt", "second.py")
+    _copy(root, "shared.py.txt", "shared.py")
+    _copy(root, "test_tracked.py.txt", "test_tracked.py")
+    return root
+
+
 def _copy(root: pathlib.Path, fixture: str, path: str) -> None:
     """
     Copy one selection fixture to its runtime project path.
@@ -146,6 +158,36 @@ def _ids(manifest: dict[str, Any]) -> set[str]:
 
 
 # --- Tests ---
+
+
+@param("0")
+@param("2")
+def test_select_tracked_commands(workers: str) -> None:
+    """
+    Merge independent script observations and retain an unrelated case after an edit.
+    """
+    root = _tracked_project()
+    first, second = "test_tracked.py::test_first", "test_tracked.py::test_second"
+    initial, full = _run(root, "--all", workers=workers)
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+    baseline = (root / BASELINE).read_bytes()
+
+    unchanged, repeat = _run(root, workers=workers)
+    _copy(root, "changed_subject.py.txt", "subject.py")
+    result, selected = _run(root, workers=workers)
+    snapshot = json.loads((root / ".engtest/coverage-snapshot.json").read_bytes())
+
+    assert full["coverage"]["status"] == "complete"
+    assert json.loads(baseline)["cases"][first] == ["first.py", "shared.py", "subject.py", "test_tracked.py"]
+    assert json.loads(baseline)["cases"][second] == ["second.py", "test_tracked.py"]
+    assert unchanged.returncode == 0, unchanged.stderr + unchanged.stdout
+    assert _ids(repeat) == set()
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert _ids(selected) == {first, MAPPED_ROW}
+    assert (root / BASELINE).read_bytes() == baseline
+    assert snapshot["files"]["second.py"][0]["contexts"] == {"case:" + second: [1]}
+    assert snapshot["files"]["first.py"][0]["observed_branches"]["case:" + first] == [[5, 6]]
+    assert not list(root.glob(".coverage*"))
 
 
 @param("0")
@@ -536,3 +578,38 @@ def test_runs_use_current_source_despite_stale_bytecode(workers: str, scope: str
     assert result.returncode == 1, result.stdout
     assert _ids(run) == expected
     assert (root / BASELINE).exists() == target
+
+
+def test_unverified_commands_rerun() -> None:
+    """
+    An observed command cannot vouch for an unobserved launch in the same case.
+    """
+    root = _git_project()
+    _copy(root, "unsafe.py.txt", "unsafe.py")
+    _copy(root, "shared.py.txt", "shared.py")
+    _copy(root, "test_unsafe.py.txt", "test_unsafe.py")
+    initial, full = _run(root)
+    assert initial.returncode == 0, initial.stderr + initial.stdout
+
+    result, repeat = _run(root)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert full["coverage"]["status"] == "partial"
+    assert _ids(repeat) == _ids(full) - INITIAL_TESTS
+    assert set(json.loads((root / BASELINE).read_bytes())["cases"]) == INITIAL_TESTS
+
+
+def test_missing_launch_observer() -> None:
+    """
+    Withhold script evidence when startup silently prevents launch observation.
+    """
+    root = _tracked_project()
+    startup = data.tempdir()
+    _copy(startup, "sitecustomize.py.txt", "sitecustomize.py")
+    env = {**os.environ, "PYTHONPATH": str(startup)}
+
+    result, full = _run(root, env=env)
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert full["coverage"]["status"] == "partial"
+    assert set(json.loads((root / BASELINE).read_bytes())["cases"]) == INITIAL_TESTS

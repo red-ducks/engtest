@@ -43,7 +43,7 @@ count unexecuted production files.
 Engtest tracks the main thread of each participating process, including
 workers. It covers the working directory and the directory of an external
 target. It excludes `site-packages`, `dist-packages`, background threads
-and test-created subprocesses.
+and test-created subprocesses except [opted-in Python scripts](15-test-cli.md#track-an-isolated-python-script).
 
 ## Run artifacts
 
@@ -86,7 +86,7 @@ jq --arg file 'test_math.py' --argjson line 11 '
 ' coverage.json
 ```
 
-Each shard holds one process's observations. Paths are relative to the
+Each shard includes its worker's observations and those of measured scripts. Paths are relative to the
 working directory when possible. `test_scope` is `full`, `selected`, `suite` or `target`.
 See `suites` in `run.json` for any Named Suites active in the run.
 

@@ -8,6 +8,7 @@ import functools
 import io
 import math
 import os
+import pathlib
 import signal
 import subprocess
 import sys
@@ -16,9 +17,12 @@ import threading
 from collections import deque
 from collections.abc import Callable, Generator, Mapping, MutableMapping
 from contextvars import ContextVar
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from engtest.capture import capture_context
+
+if TYPE_CHECKING:
+    from engtest.child_coverage import ChildCoverage
 
 
 @dataclasses.dataclass(frozen=True)
@@ -41,7 +45,19 @@ class Command:
 
 class _History(deque[Command]):
     closed = False
-    used_subprocess = False
+    environment_changed = False
+    attempts = 0
+    launches = 0
+    observed = 0
+    coverage: "ChildCoverage | None" = None
+
+    @property
+    def incomplete(self) -> bool:
+        """
+        A CLI case needs one measurement per attempted command and audited launch.
+        """
+        complete = _observing and self.attempts == self.launches == self.observed
+        return bool(self) and not complete
 
 
 _current: ContextVar[_History | None] = ContextVar("engtest_commands", default=None)
@@ -52,13 +68,27 @@ def command_context() -> Generator[_History]:
     """
     Keep only the most recent commands for this Test Case.
     """
+    global _active
+    _install_child_observer()
     commands = _History(maxlen=10)
+    previous, _active = _active, commands
     token = _current.set(commands)
     try:
         yield commands
     finally:
+        _active = previous
+        commands.coverage = None
         commands.closed = True
         _current.reset(token)
+
+
+def bind_child_coverage(coverage: "ChildCoverage") -> None:
+    """
+    Only an active Engtest collector can accept observations for a command.
+    """
+    commands = _current.get()
+    if commands is not None:
+        commands.coverage = coverage
 
 
 def _excerpt(text: str, limit: int = 4096) -> str:
@@ -81,7 +111,7 @@ def _record(kind: Literal["run", "invoke"], argv: tuple[str, ...], cwd: str) -> 
     if len(argv) > 32:
         arguments += ("...[truncated]",)
     if kind == "run":
-        commands.used_subprocess = True
+        commands.attempts += 1
     command = Command(arguments, cwd, kind)
     commands.append(command)
     return command
@@ -109,27 +139,61 @@ def _apply_environment(values: MutableMapping[str, str], overrides: Mapping[str,
             values[name] = value
 
 
+@dataclasses.dataclass(frozen=True, repr=False)
+class _Options:
+    cwd: str | os.PathLike[str]
+    stdin: str | None
+    env: Mapping[str, str | None] | None
+    timeout: float
+
+
 def run(
-    executable: str | os.PathLike[str],
-    /,
-    *args: str,
+    *argv: str | os.PathLike[str],
     cwd: str | os.PathLike[str],
     stdin: str | None = None,
     env: Mapping[str, str | None] | None = None,
     timeout: float = 10,
+    track_python: bool = False,
 ) -> Result:
     """
     Run a command without a shell and return both streams, including on nonzero exit.
+
+    Set track_python only for self-contained Python scripts whose dependencies
+    are fully represented by project source and declared test inputs.
     """
     try:
         if timeout <= 0 or not math.isfinite(timeout):
             raise ValueError("timeout must be positive and finite")
-        return _execute((os.fspath(executable), *args), cwd, stdin, env, timeout)
+        if not argv:
+            raise TypeError("cli.run() requires an executable")
+        return _run(
+            tuple(os.fspath(arg) for arg in argv), _Options(cwd, stdin, env, timeout), track_python=track_python
+        )
     except Exception as error:  # noqa: BLE001 - Strip sensitive locals before propagating.
         # Engtest snapshots frame locals, including subprocess internals.
         raise error.with_traceback(None) from None
     finally:
-        del env, stdin, executable, args
+        del env, stdin, argv
+
+
+def _run(argv: tuple[str, ...], options: _Options, *, track_python: bool) -> Result:
+    """
+    Keep the launcher's private arguments out of the original command record.
+    """
+    command = _record("run", argv, os.path.abspath(options.cwd))
+    commands = _current.get()
+    assert commands is not None
+    requested = track_python and options.env is None and not commands.environment_changed
+    coverage = commands.coverage if requested else None
+    if coverage is None or not coverage.supports(argv, options.cwd):
+        result, _ = _execute(command, argv, options)
+        return result
+    with coverage.launch(argv) as (launch, directory):
+        result, pid = _execute(command, launch, options)
+        script = pathlib.Path(options.cwd, argv[1])
+        if coverage.merge(directory, pid, script) and result.exit_code == 0:
+            commands.observed += 1
+        return result
 
 
 def _wait(child: subprocess.Popen[bytes], timeout: float) -> int | None:
@@ -149,38 +213,31 @@ def _wait(child: subprocess.Popen[bytes], timeout: float) -> int | None:
         raise
 
 
-def _execute(
-    argv: tuple[str, ...],
-    cwd: str | os.PathLike[str],
-    stdin: str | None,
-    env: Mapping[str, str | None] | None,
-    timeout: float,
-) -> Result:
+def _execute(command: Command, argv: tuple[str, ...], options: _Options) -> tuple[Result, int]:
     """
     Use files so blocked pipe writes or inherited descriptors cannot delay the timeout.
     """
-    command = _record("run", argv, os.path.abspath(cwd))
     with contextlib.ExitStack() as stack:
         source = subprocess.DEVNULL
-        if stdin is not None:
+        if options.stdin is not None:
             source = stack.enter_context(tempfile.TemporaryFile())
-            source.write(stdin.encode())
+            source.write(options.stdin.encode())
             source.seek(0)
         stdout = stack.enter_context(tempfile.TemporaryFile())
         stderr = stack.enter_context(tempfile.TemporaryFile())
         with subprocess.Popen(
             argv,
-            cwd=cwd,
-            env=_environment(env),
+            cwd=options.cwd,
+            env=_environment(options.env),
             start_new_session=os.name == "posix",
             stdin=source,
             stdout=stdout,
             stderr=stderr,
         ) as child:
-            command.exit_code = _wait(child, timeout)
+            command.exit_code = _wait(child, options.timeout)
         stdout.seek(0)
         stderr.seek(0)
-        return _result(command, timeout, stdout.read(), stderr.read())
+        return _result(command, options.timeout, stdout.read(), stderr.read()), child.pid
 
 
 def _result(command: Command, timeout: float, out: bytes, err: bytes) -> Result:
@@ -237,7 +294,7 @@ def invoke(
         name = prog if prog is not None else getattr(main, "__name__", type(main).__name__)
         args = (name, *args)
         command = _record("invoke", args, os.path.abspath(cwd))
-        with contextlib.chdir(cwd), _temporary_environment(env), capture_context(), _watch_children():
+        with contextlib.chdir(cwd), _temporary_environment(env), capture_context():
             sys.argv, sys.stdin, sys.stdout, sys.stderr = list(args), io.StringIO(stdin), stdout, stderr
             command.exit_code = _call(main, stderr)
     finally:
@@ -295,37 +352,33 @@ def _call(main: Callable[[], int | None], stderr: _Output) -> int:
     return int(code)
 
 
-# A CLI may launch a child from a fresh Context. Invocations own the whole worker.
-_invocation: _History | None = None
+# A CLI may launch a child from a fresh Context. Test Cases own the whole worker.
+_active: _History | None = None
+_observing = False
 
 
 @functools.cache
 def _install_child_observer() -> None:
     """
-    Install one audit hook per worker, only when an entry point runs in process.
+    Install one audit hook per worker, including for launches before the first CLI call.
     """
-    sys.addaudithook(_observe_child)
+    # Host policy may reject audit hooks. Keep running and withhold CLI evidence.
+    with contextlib.suppress(Exception):
+        sys.addaudithook(_observe_child)
+        sys.audit("engtest.check")
 
 
 def _observe_child(event: str, args: tuple[object, ...]) -> None:
     """
     Mark unobserved launches without retaining their arguments or environment.
     """
-    if event in {"subprocess.Popen", "os.system", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn"}:
-        commands = _invocation
-        if commands is not None:
-            commands.used_subprocess = True
-
-
-@contextlib.contextmanager
-def _watch_children() -> Generator[None]:
-    """
-    Attribute child attempts only during the invocation.
-    """
-    global _invocation
-    _install_child_observer()
-    previous, _invocation = _invocation, _current.get()
-    try:
-        yield
-    finally:
-        _invocation = previous
+    global _observing
+    if event == "engtest.check":
+        _observing = True
+    commands = _active
+    if commands is None:
+        return
+    if event in {"os.putenv", "os.unsetenv"}:
+        commands.environment_changed = True
+    if event in {"subprocess.Popen", "os.system", "os.fork", "os.forkpty", "os.posix_spawn", "os.spawn", "os.exec"}:
+        commands.launches += 1
