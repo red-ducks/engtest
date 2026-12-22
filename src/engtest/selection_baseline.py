@@ -2,6 +2,7 @@
 Build and store coverage evidence from a successful full run.
 """
 
+import dataclasses
 import fnmatch
 import hashlib
 import json
@@ -20,6 +21,17 @@ if TYPE_CHECKING:
     from engtest.configuration import WorkerCount
     from engtest.discovery import TestCase
     from engtest.execution import TestResult
+
+
+@dataclasses.dataclass(frozen=True)
+class ProjectState:
+    """
+    Project files and execution environment captured before Discovery.
+    """
+
+    root: pathlib.Path
+    files: GitSnapshot
+    environment: str
 
 
 class Baseline(TypedDict):
@@ -53,9 +65,7 @@ def environment_signature(workers: "WorkerCount | None") -> str:
 
 
 def build_baseline(
-    root: pathlib.Path,
-    files: GitSnapshot,
-    environment: str,
+    project: ProjectState,
     cases: list["TestCase"],
     results: list["TestResult"],
     coverage: RunCoverage,
@@ -65,6 +75,7 @@ def build_baseline(
     """
     Build evidence from fresh results and any verified skipped cases.
     """
+    files = project.files
     expected = {case.id for case in cases}
     executed = {result.id for result in results}
     unavailable = coverage.unavailable or coverage.partial_reason or not coverage.shards
@@ -78,9 +89,9 @@ def build_baseline(
         return None
     hits, discovery = observations
 
-    case_paths, test_paths = _case_dependencies(root, files, cases, results, hits, previous)
+    case_paths, test_paths = _case_dependencies(project, cases, results, hits, previous)
     observed = set(discovery).union(*hits.values())
-    signatures = _discovery_signatures(root, files, observed, discovery, test_paths)
+    signatures = _discovery_signatures(project.root, files, observed, discovery, test_paths)
     if signatures is None:
         return None
     if previous is not None:
@@ -90,7 +101,7 @@ def build_baseline(
 
     return {
         "version": BASELINE_VERSION,
-        "environment": environment,
+        "environment": project.environment,
         "files": files,
         "cases": case_paths,
         "discovery": signatures,
@@ -164,8 +175,7 @@ def _coverage_observations(
 
 
 def _case_dependencies(
-    root: pathlib.Path,
-    files: GitSnapshot,
+    project: ProjectState,
     cases: list["TestCase"],
     results: list["TestResult"],
     hits: dict[str, set[str]],
@@ -174,6 +184,7 @@ def _case_dependencies(
     """
     Record project-visible source and data dependencies for eligible Test Cases.
     """
+    root, files = project.root, project.files
     case_paths: dict[str, list[str]] = {}
     test_paths = set()
     results_by_id = {result.id: result for result in results}

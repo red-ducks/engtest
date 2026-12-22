@@ -21,6 +21,17 @@ Use `invoke_cli` for in-process checks such as help and saved reports.
 Use `run_engtest` for the installed command, including scenarios that run
 tests, import project code or depend on the process environment.
 
+## Ruff checks for production code
+
+In `src/`, name literal boolean arguments (FBT003), keep functions to five
+parameters (PLR0913) and drop redundant `else` clauses after `return`, `raise`,
+`continue` or `break` (RET505–RET508). Group related inputs by purpose.
+Set the limit with `max-args` under `[tool.ruff.lint.pylint]` in `pyproject.toml`.
+
+These repository rules exempt `test_*.py` and test infrastructure outside
+`src/`. They run through Ruff and are separate from the default rules
+bundled with `engtest lint`.
+
 ## Fix a project lint failure
 
 | Check | What to change |

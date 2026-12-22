@@ -23,6 +23,7 @@ from engtest.git_snapshot import FileState, GitSnapshot
 from engtest.selection import Selection, select
 from engtest.selection_baseline import (
     Baseline,
+    ProjectState,
     build_baseline,
     environment_signature,
     load_baseline,
@@ -192,7 +193,7 @@ def full_run(root: Path, environment: str = "same") -> Baseline:
     results = [TestResult(name, 1, None) for name in ALL]
     coverage = evidence(root, ALL)
     coverage.initial_testdata = testdata_signature(root, files(root))
-    baseline = build_baseline(root, files(root), environment, cases(root, *ALL), results, coverage)
+    baseline = build_baseline(ProjectState(root, files(root), environment), cases(root, *ALL), results, coverage)
     assert baseline is not None
     save_baseline(root, baseline)
     run = RunResult(root, None, None, 0, results, [], CapturedOutput())
@@ -204,11 +205,11 @@ def affected(root: Path) -> Selection:
     """
     Check the original baseline and then the latest coverage inputs.
     """
-    current = files(root)
+    project = ProjectState(root, files(root), "same")
     discovered = cases(root, *ALL)
-    selected = select(root, current, load_baseline(root), "same", discovered)
+    selected = select(project, load_baseline(root), discovered)
     previous = load_snapshot(root, verify_source=False)
-    return refresh_selection(root, current, "same", discovered, selected, previous)
+    return refresh_selection(project, discovered, selected, previous)
 
 
 def rerun_row(root: Path, *, helper: bool = True) -> None:
@@ -219,7 +220,9 @@ def rerun_row(root: Path, *, helper: bool = True) -> None:
     assert previous is not None and previous.inputs is not None
     results = [TestResult(ROW, 1, None)]
     coverage = evidence(root, (ROW,), helper=helper)
-    inputs = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage, previous=previous.inputs)
+    inputs = build_baseline(
+        ProjectState(root, files(root), "same"), cases(root, *ALL), results, coverage, previous=previous.inputs
+    )
     assert inputs is not None
     run = RunResult(root, None, None, 0, results, [], CapturedOutput(), selection=Selection("selected", "edit"))
     update_snapshot(run, coverage, set(ALL), previous, inputs)
@@ -267,7 +270,7 @@ def test_a_new_case_in_an_edited_test_file_keeps_selection_local() -> None:
     with (root / "test_other.py").open("ab") as stream:
         stream.write(b"\n\n" + (DATA / "test_new.py.txt").read_bytes())
 
-    selected = select(root, files(root), baseline, "same", cases(root, *ALL, new))
+    selected = select(ProjectState(root, files(root), "same"), baseline, cases(root, *ALL, new))
 
     assert selected.mode == "selected"
     assert set(selected.included) == {OTHER, new}
@@ -283,7 +286,7 @@ def test_discovery_or_configuration_changes_widen_selection(fixture: str, path: 
     baseline = full_run(root)
     shutil.copy(DATA / fixture, root / path)
 
-    selected = select(root, files(root), baseline, "same", cases(root, *ALL))
+    selected = select(ProjectState(root, files(root), "same"), baseline, cases(root, *ALL))
 
     assert selected.mode == "full"
     assert path in selected.reason
@@ -298,7 +301,7 @@ def test_new_discovery_side_effects_widen_selection() -> None:
     shutil.copy(DATA / "test_discovery_effect.py.txt", root / "test_discovery_effect.py")
     discovered = cases(root, *ALL, "test_discovery_effect.py::test_new")
 
-    selected = select(root, files(root), baseline, "same", discovered)
+    selected = select(ProjectState(root, files(root), "same"), baseline, discovered)
 
     assert selected.mode == "full"
     assert "test_discovery_effect.py" in selected.reason
@@ -311,7 +314,7 @@ def test_worker_change_invalidates_the_baseline() -> None:
     root = project()
     baseline = full_run(root, environment_signature(0))
 
-    selected = select(root, files(root), baseline, environment_signature(2), cases(root, *ALL))
+    selected = select(ProjectState(root, files(root), environment_signature(2)), baseline, cases(root, *ALL))
 
     assert selected.mode == "full"
     assert "execution environment changed" in selected.reason
@@ -328,7 +331,7 @@ def test_environment_variable_changes_control_baseline_reuse(variable: str, expe
         baseline = full_run(root, environment_signature(0))
 
     with patch.dict(os.environ, {variable: "second"}):
-        selected = select(root, files(root), baseline, environment_signature(0), cases(root, *ALL))
+        selected = select(ProjectState(root, files(root), environment_signature(0)), baseline, cases(root, *ALL))
 
     assert selected.mode == expected
     assert selected.skipped == skipped
@@ -463,10 +466,10 @@ def test_unchanged_git_files_can_gain_a_glob_row(entry: str) -> None:
     inputs.mkdir()
     baseline = full_run(root)
     saved = load_snapshot(root, verify_source=False)
-    original = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
+    original = unchanged_cases(ProjectState(root, files(root), "same"), (), (root,), baseline, saved)
     _create_glob_entry(inputs, entry)
 
-    repeated = unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
+    repeated = unchanged_cases(ProjectState(root, files(root), "same"), (), (root,), baseline, saved)
 
     assert original == set(ALL)
     assert not repeated
@@ -482,7 +485,7 @@ def test_ignored_test_file_requires_discovery() -> None:
     current = files(root)
     shutil.copy(DATA / "test_new.py.txt", root / "test_ignored.py")
 
-    repeated = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
+    repeated = unchanged_cases(ProjectState(root, current, "same"), (), (root,), baseline, saved)
 
     assert not repeated
 
@@ -500,10 +503,10 @@ def test_exact_repeat_requires_stable_inputs_and_the_same_scope() -> None:
     rerun_row(root)
     newer = load_snapshot(root, verify_source=False)
 
-    assert not unchanged_cases(root, current, "other", (), (root,), baseline, saved)
-    assert not unchanged_cases(root, current, "same", ("unit",), (root,), baseline, saved)
-    assert not unchanged_cases(root, files(root), "same", (), (root,), baseline, saved)
-    assert not unchanged_cases(root, current, "same", (), (root,), baseline, newer)
+    assert not unchanged_cases(ProjectState(root, current, "other"), (), (root,), baseline, saved)
+    assert not unchanged_cases(ProjectState(root, current, "same"), ("unit",), (root,), baseline, saved)
+    assert not unchanged_cases(ProjectState(root, files(root), "same"), (), (root,), baseline, saved)
+    assert not unchanged_cases(ProjectState(root, current, "same"), (), (root,), baseline, newer)
 
 
 @param("missing")
@@ -519,7 +522,7 @@ def test_missing_or_incomplete_coverage_requires_discovery(state: str) -> None:
     current = files(root)
     saved = _unusable_snapshot(root, state)
 
-    unchanged = unchanged_cases(root, current, "same", (), (root,), baseline, saved)
+    unchanged = unchanged_cases(ProjectState(root, current, "same"), (), (root,), baseline, saved)
 
     assert not unchanged
 
@@ -581,7 +584,7 @@ def test_incomplete_full_run_discards_baseline() -> None:
     coverage = evidence(root, ALL)
     coverage.partial_reason = "trace lost"
     results = [TestResult(name, 0, None) for name in ALL]
-    baseline = build_baseline(root, files(root), "same", cases(root, *ALL), results, coverage)
+    baseline = build_baseline(ProjectState(root, files(root), "same"), cases(root, *ALL), results, coverage)
 
     save_baseline(root, baseline)
 

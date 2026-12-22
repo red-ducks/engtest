@@ -261,38 +261,13 @@ def _collect_parameter_rows(
     """
     location = (function.__code__.co_filename, function.__code__.co_firstlineno)
     try:
-        if sys.version_info >= (3, 14):
-            # Binding arguments does not require evaluating deferred annotations.
-            import annotationlib
-
-            signature = inspect.signature(
-                function,
-                follow_wrapped=False,
-                annotation_format=annotationlib.Format.STRING,
-            )
-        else:
-            signature = inspect.signature(function, follow_wrapped=False)
+        signature = _test_signature(function)
     except (TypeError, ValueError) as exc:
         discovery.errors.append(DiscoveryError(test_id, f"Could not inspect test signature: {exc}", location=location))
         return
 
     parameter_rows, expansion_errors = _expand_parameter_rows(rows, path)
     discovery.errors.extend(DiscoveryError(test_id, message, location=location) for message in expansion_errors)
-    _bind_parameter_rows(test_id, function, signature, parameter_rows, path, discovery)
-
-
-def _bind_parameter_rows(
-    test_id: str,
-    function: types.FunctionType,
-    signature: inspect.Signature,
-    parameter_rows: list["_ParameterRow"],
-    path: pathlib.Path,
-    discovery: Discovery,
-) -> None:
-    """
-    Bind selected rows to the signature and report ambiguous labels once.
-    """
-    location = (function.__code__.co_filename, function.__code__.co_firstlineno)
     row_label = discovery.target.row_label
     rows_by_label: dict[str, _ParameterRow | None] = {}
     for row in parameter_rows:
@@ -316,6 +291,17 @@ def _bind_parameter_rows(
             discovery.errors.append(DiscoveryError(row_id, f"Invalid parameter row: {exc}", location=location))
         else:
             discovery.tests.append(TestCase(row_id, functools.partial(function, *row.args), path, row.data_file))
+
+
+def _test_signature(function: types.FunctionType) -> inspect.Signature:
+    """
+    Inspect parameters without evaluating deferred annotations.
+    """
+    if sys.version_info >= (3, 14):
+        import annotationlib
+
+        return inspect.signature(function, follow_wrapped=False, annotation_format=annotationlib.Format.STRING)
+    return inspect.signature(function, follow_wrapped=False)
 
 
 @dataclasses.dataclass(frozen=True)

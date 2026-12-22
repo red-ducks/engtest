@@ -33,6 +33,17 @@ if TYPE_CHECKING:
 
 
 @dataclasses.dataclass(frozen=True)
+class ExecutionOptions:
+    """
+    Execution settings shared by serial and parallel runs.
+    """
+
+    root: pathlib.Path
+    seed: int | None
+    progress: "Progress | None" = None
+
+
+@dataclasses.dataclass(frozen=True)
 class TestResult:
     """
     The test ID, elapsed time in seconds, and optional failure traceback.

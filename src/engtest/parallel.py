@@ -4,6 +4,7 @@ Execute collected test cases in separate Python processes.
 
 import atexit
 import contextlib
+import dataclasses
 import functools
 import multiprocessing
 import os
@@ -12,18 +13,14 @@ import sys
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from typing import TYPE_CHECKING
 
 from engtest.capture import capture_output
 from engtest.coverage_artifact import RunCoverage, source_label
 from engtest.discovery import Discovery, DiscoveryError, Target, TestCase, collect_file
-from engtest.execution import ExecutionResult, TestResult, order_tests, record_result, run_test
+from engtest.execution import ExecutionOptions, ExecutionResult, TestResult, order_tests, record_result, run_test
 from engtest.line_coverage import CoverageCollector
 from engtest.worker_coverage import WorkerShards
 from engtest.worker_plan import WorkerPlan
-
-if TYPE_CHECKING:
-    from engtest.progress import Progress
 
 _collector: CoverageCollector | None = None
 
@@ -41,20 +38,21 @@ def _start_worker_coverage(root: pathlib.Path, target: str | None, cache_prefix:
 
 
 def run_parallel(
-    root: pathlib.Path,
+    options: ExecutionOptions,
     target: str | None,
     discovery: Discovery,
-    seed: int | None,
     plan: WorkerPlan,
     coverage: RunCoverage | None = None,
-    progress: "Progress | None" = None,
 ) -> ExecutionResult:
     """
     Return completed test results and any discovery errors reported by workers.
     """
-    ordered = order_tests(discovery.tests, seed)
+    ordered = order_tests(discovery.tests, options.seed)
+    assigned = dataclasses.replace(discovery, tests=ordered)
     shards = WorkerShards(coverage) if coverage is not None else None
-    initializer = functools.partial(_start_worker_coverage, root, target, sys.pycache_prefix) if coverage else None
+    initializer = (
+        functools.partial(_start_worker_coverage, options.root, target, sys.pycache_prefix) if coverage else None
+    )
     # A shared pool allows explicit counts to parallelize even a single file.
     sizes = [1] * plan.count if plan.by_file else [plan.count]
     with contextlib.ExitStack() as stack:
@@ -65,7 +63,7 @@ def run_parallel(
             )
             stack.callback(pool.shutdown, cancel_futures=True)
             pools.append(pool)
-        results, errors, worker_error = _collect_worker_results(pools, plan, root, discovery, ordered, shards, progress)
+        results, errors, worker_error = _collect_worker_results(pools, plan, options, assigned, shards)
 
     if worker_error is not None:
         errors.append(DiscoveryError(target or ".", f"Parallel workers failed: {worker_error}"))
@@ -77,11 +75,9 @@ def run_parallel(
 def _collect_worker_results(
     pools: list[ProcessPoolExecutor],
     plan: WorkerPlan,
-    root: pathlib.Path,
+    options: ExecutionOptions,
     discovery: Discovery,
-    ordered: list[TestCase],
     shards: WorkerShards | None,
-    progress: "Progress | None",
 ) -> tuple[list[TestResult], list[DiscoveryError], str | None]:
     """
     Collect worker results in dispatch order and checkpoint completed coverage.
@@ -90,10 +86,12 @@ def _collect_worker_results(
     pending = deque()
     worker_error = None
     try:
-        for test in ordered:
+        for test in discovery.tests:
             assert test.path is not None
             pool = pools[plan.by_file.get(test.path, 0)]
-            future = pool.submit(_run_worker_test, root, test.path, test.id, discovery.target, discovery.suite_scoped)
+            future = pool.submit(
+                _run_worker_test, options.root, test.path, test.id, discovery.target, discovery.suite_scoped
+            )
             pending.append((test, future))
     except (BrokenProcessPool, OSError) as exc:
         worker_error = str(exc)
@@ -111,7 +109,7 @@ def _collect_worker_results(
         if isinstance(outcome, DiscoveryError):
             collection_errors.setdefault(outcome.path, outcome)
         else:
-            record_result(results, outcome, len(ordered), progress)
+            record_result(results, outcome, len(discovery.tests), options.progress)
     return results, list(collection_errors.values()), worker_error
 
 

@@ -5,7 +5,7 @@ from contextvars import Context, copy_context
 from engtest import TestDataError, data, expect_error
 from engtest.capture import capture_output
 from engtest.discovery import Discovery, TestCase
-from engtest.execution import run_tests
+from engtest.execution import ExecutionOptions, run_tests
 from engtest.parallel import run_parallel
 from engtest.worker_plan import WorkerPlan
 
@@ -111,7 +111,7 @@ def test_worker_file_assignment_preserves_seed_order() -> None:
     serial = run_tests(cases, seed=42)
 
     with capture_output() as output:
-        parallel = run_parallel(root, None, Discovery(tests=cases), seed=42, plan=plan, progress=print)
+        parallel = run_parallel(ExecutionOptions(root, seed=42, progress=print), None, Discovery(tests=cases), plan)
 
     assert output.stdout == "1 4\n2 4\n3 4\n4 4\n"
     assert [test.id for test in parallel.tests] == [test.id for test in serial.tests]
@@ -185,7 +185,7 @@ def test_parallel_execution_returns_worker_discovery_errors() -> None:
     case = TestCase("test_gone.py::test_case", succeeds, root / "test_gone.py")
     discovery = Discovery(tests=[case])
 
-    execution = run_parallel(root, None, discovery, seed=None, plan=WorkerPlan(2))
+    execution = run_parallel(ExecutionOptions(root, seed=None), None, discovery, WorkerPlan(2))
 
     assert discovery.errors == []
     assert execution.tests == []
