@@ -1,8 +1,7 @@
 # Engtest documentation
 
 Engtest runs Python test functions with plain assertions. These guides cover
-GitHub `main` on Python 3.11+. For PyPI, see the
-[0.1.1 guide](https://github.com/red-ducks/engtest/blob/v0.1.1/docs/user/README.md).
+GitHub `main` on Python 3.11+.
 
 | Goal | Start here |
 | --- | --- |

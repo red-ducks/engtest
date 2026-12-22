@@ -1,6 +1,6 @@
 [project]
 name = "engtest"
-version = "1.0.0"
+version = "1.0.1"
 description = "Run ordinary Python test functions with plain assert statements."
 readme = "README.md"
 requires-python = ">=3.11"
