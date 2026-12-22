@@ -89,10 +89,12 @@ def temporary_data_context() -> Generator[None]:
             _temporary_directories.reset(token)
 
 
-def record_data_file(path: pathlib.Path) -> None:
+def record_data_file(path: pathlib.Path | None) -> None:
     """
     Add a resolved path to the active Test Data dependency record, if present.
     """
+    if path is None:
+        return
     files = _accessed_files.get()
     if files is not None:
         files[str(path)] = None
@@ -347,6 +349,26 @@ class _DataGlob:
         directory = module.parent / "testdata"
         pattern = _relative_path(self.pattern, directory)
         root = _checked_root(self.pattern, directory)
+        matches = self._matches(root, pattern)
+        label_root = _row_label_root(root, pattern)
+        entries = []
+        wrong_type = None
+        for match in matches:
+            path = _within_root(self.pattern, match, root)
+            if self._expected_type(path):
+                entries.append((match.relative_to(label_root).as_posix(), path))
+            elif wrong_type is None:
+                wrong_type = path
+        if entries:
+            return entries
+        if wrong_type is not None:
+            raise _data_error(self.pattern, wrong_type, f"glob matched no entries of type {self.kind}")
+        raise _data_error(self.pattern, root / pattern, f"glob matched no {self.kind} entries")
+
+    def _matches(self, root: pathlib.Path, pattern: pathlib.Path) -> list[pathlib.Path]:
+        """
+        Expand the glob consistently across Python versions in label order.
+        """
         location = root / pattern
         if not pattern.parts:
             raise _data_error(self.pattern, location, "expected a nonempty glob pattern")
@@ -358,29 +380,19 @@ class _DataGlob:
             if self.pattern.endswith((os.sep, os.altsep or os.sep)):
                 glob_pattern += "/"
         try:
-            matches = sorted(root.glob(glob_pattern), key=pathlib.Path.as_posix)
+            return sorted(root.glob(glob_pattern), key=pathlib.Path.as_posix)
         except (ValueError, OSError) as exc:
             raise _data_error(self.pattern, location, f"could not expand glob ({exc})") from exc
 
-        label_root = _row_label_root(root, pattern)
-        entries = []
-        wrong_type = None
-        is_expected_type = stat.S_ISDIR if self.kind == "directory" else stat.S_ISREG
-        for match in matches:
-            path = _within_root(self.pattern, match, root)
-            try:
-                mode = path.stat().st_mode
-            except OSError as exc:
-                raise _data_error(self.pattern, path, str(exc)) from exc
-            if is_expected_type(mode):
-                entries.append((match.relative_to(label_root).as_posix(), path))
-            elif wrong_type is None:
-                wrong_type = path
-        if entries:
-            return entries
-        if wrong_type is not None:
-            raise _data_error(self.pattern, wrong_type, f"glob matched no entries of type {self.kind}")
-        raise _data_error(self.pattern, location, f"glob matched no {self.kind} entries")
+    def _expected_type(self, path: pathlib.Path) -> bool:
+        """
+        Check the resolved entry and report inaccessible matches.
+        """
+        try:
+            mode = path.stat().st_mode
+        except OSError as exc:
+            raise _data_error(self.pattern, path, str(exc)) from exc
+        return stat.S_ISDIR(mode) if self.kind == "directory" else stat.S_ISREG(mode)
 
 
 class _LocalData(_DataDirectory):

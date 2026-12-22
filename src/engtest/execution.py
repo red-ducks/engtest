@@ -144,12 +144,9 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
     Time one test call and capture exceptions, including SystemExit, as
     failures. Let KeyboardInterrupt propagate.
     """
-    failure = None
-    assertion = None
-    call_site = None
+    failure, assertion, call_site = None, None, None
     with capture_output() as output, test_data_context(test.path) as data_files:
-        if test.data_file is not None:
-            record_data_file(test.data_file)
+        record_data_file(test.data_file)
         start = time.perf_counter()
         try:
             with temporary_data_context():
@@ -159,10 +156,7 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
                         test.function()
                 except (Exception, SystemExit) as exc:  # noqa: BLE001 - Record test failures.
                     duration = time.perf_counter() - start
-                    trace = snapshot_exception(exc)
-                    assertion = describe_assertion(exc, trace)
-                    call_site = find_call_site(exc, test.function)
-                    failure = Failure.from_traceback(trace)
+                    failure, assertion, call_site = _failure_details(exc, test)
                 else:
                     duration = time.perf_counter() - start
         except OSError as exc:
@@ -178,3 +172,15 @@ def run_test(test: TestCase, case_context: CaseContext | None = None) -> TestRes
         call_site=call_site,
         data_files=tuple(data_files),
     )
+
+
+def _failure_details(
+    exc: BaseException, test: TestCase
+) -> tuple[Failure, AssertionDetails | None, tuple[str, int] | None]:
+    """
+    Snapshot the failure and locate the failed assertion before cleanup.
+    """
+    trace = snapshot_exception(exc)
+    assertion = describe_assertion(exc, trace)
+    call_site = find_call_site(exc, test.function)
+    return Failure.from_traceback(trace), assertion, call_site

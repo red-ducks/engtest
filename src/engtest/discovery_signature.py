@@ -29,12 +29,7 @@ def discovery_signature(source: bytes, lines: set[int] | None, *, test_file: boo
     cold = [
         node.name
         for node in _unique_undecorated_functions(functions)
-        if bodies_may_change
-        and not any(
-            statement.lineno <= line <= (statement.end_lineno or statement.lineno)
-            for statement in node.body
-            for line in lines or ()
-        )
+        if bodies_may_change and not _body_observed(node, lines)
     ]
     cold_names = set(cold)
     observed_tests = [node.name for node in functions if node.name not in cold_names] if test_file else None
@@ -43,6 +38,17 @@ def discovery_signature(source: bytes, lines: set[int] | None, *, test_file: boo
         "cold_functions": cold,
         "observed_tests": observed_tests,
     }
+
+
+def _body_observed(node: ast.FunctionDef | ast.AsyncFunctionDef, lines: set[int] | None) -> bool:
+    """
+    Check for Discovery activity within a function body.
+    """
+    return any(
+        statement.lineno <= line <= (statement.end_lineno or statement.lineno)
+        for statement in node.body
+        for line in lines or ()
+    )
 
 
 def matches_discovery(source: bytes, signature: DiscoverySignature) -> bool:
@@ -76,11 +82,18 @@ def _digest(module: ast.Module, cold: set[str], observed_tests: list[str] | None
     if observed_tests is not None:
         known = cold.union(observed_tests)
         module.body = [node for node in module.body if not (_plain_test(node) and node.name not in known)]
+    _mask_cold_bodies(module, cold)
+    return hashlib.sha256(ast.dump(module).encode()).hexdigest()
+
+
+def _mask_cold_bodies(module: ast.Module, cold: set[str]) -> None:
+    """
+    Remove cold function bodies while preserving their docstrings.
+    """
     for node in _unique_undecorated_functions(_top_level_functions(module)):
         if node.name in cold:
             doc = ast.get_docstring(node, clean=False)
             node.body = ([] if doc is None else [ast.Expr(ast.Constant(doc))]) + [ast.Pass()]
-    return hashlib.sha256(ast.dump(module).encode()).hexdigest()
 
 
 def _top_level_functions(

@@ -11,7 +11,7 @@ import os
 import pathlib
 import sys
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 
 from engtest.capture import capture_output
@@ -21,6 +21,8 @@ from engtest.execution import ExecutionOptions, ExecutionResult, TestResult, ord
 from engtest.line_coverage import CoverageCollector
 from engtest.worker_coverage import WorkerShards
 from engtest.worker_plan import WorkerPlan
+
+_WorkerResult = tuple[int, TestResult | DiscoveryError, RunCoverage | None]
 
 _collector: CoverageCollector | None = None
 
@@ -83,6 +85,41 @@ def _collect_worker_results(
     Collect worker results in dispatch order and checkpoint completed coverage.
     """
     results: list[TestResult] = []
+    pending, worker_error = _dispatch(pools, plan, options, discovery)
+    collection_errors: dict[str, DiscoveryError] = {}
+    while pending:
+        test, future = pending.popleft()
+        try:
+            result = future.result()
+        except BrokenProcessPool as exc:
+            worker_error = str(exc)
+            continue
+        outcome = _accept_worker_result(test, result, shards)
+        if isinstance(outcome, DiscoveryError):
+            collection_errors.setdefault(outcome.path, outcome)
+        else:
+            record_result(results, outcome, len(discovery.tests), options.progress)
+    return results, list(collection_errors.values()), worker_error
+
+
+def _accept_worker_result(
+    test: TestCase, result: _WorkerResult, shards: WorkerShards | None
+) -> TestResult | DiscoveryError:
+    """
+    Checkpoint worker coverage before reporting the outcome.
+    """
+    pid, outcome, part = result
+    if shards is not None:
+        shards.accept(pid, test if isinstance(outcome, TestResult) else None, part)
+    return outcome
+
+
+def _dispatch(
+    pools: list[ProcessPoolExecutor], plan: WorkerPlan, options: ExecutionOptions, discovery: Discovery
+) -> tuple[deque[tuple[TestCase, Future[_WorkerResult]]], str | None]:
+    """
+    Retain already submitted cases even if the pool fails during dispatch.
+    """
     pending = deque()
     worker_error = None
     try:
@@ -101,21 +138,7 @@ def _collect_worker_results(
     except (BrokenProcessPool, OSError) as exc:
         worker_error = str(exc)
 
-    collection_errors: dict[str, DiscoveryError] = {}
-    while pending:
-        test, future = pending.popleft()
-        try:
-            pid, outcome, part = future.result()
-        except BrokenProcessPool as exc:
-            worker_error = str(exc)
-            continue
-        if shards is not None:
-            shards.accept(pid, test if isinstance(outcome, TestResult) else None, part)
-        if isinstance(outcome, DiscoveryError):
-            collection_errors.setdefault(outcome.path, outcome)
-        else:
-            record_result(results, outcome, len(discovery.tests), options.progress)
-    return results, list(collection_errors.values()), worker_error
+    return pending, worker_error
 
 
 def _run_worker_test(
@@ -124,7 +147,7 @@ def _run_worker_test(
     test_id: str,
     target: Target,
     suite_scoped: bool,
-) -> tuple[int, TestResult | DiscoveryError, RunCoverage | None]:
+) -> _WorkerResult:
     """
     Recreate and run one assigned Test Case, then drain its worker coverage.
     """

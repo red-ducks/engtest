@@ -278,12 +278,7 @@ def _collect_parameter_rows(
 
     parameter_rows, expansion_errors = _expand_parameter_rows(rows, path)
     discovery.errors.extend(DiscoveryError(test_id, message, location=location) for message in expansion_errors)
-    row_label = discovery.target.row_label
-    rows_by_label: dict[str, _ParameterRow | None] = {}
-    for row in parameter_rows:
-        label = row.label
-        if row_label is None or label == row_label:
-            rows_by_label[label] = None if label in rows_by_label else row
+    rows_by_label = _selected_rows(parameter_rows, discovery.target.row_label)
     for label, row in rows_by_label.items():
         row_id = f"{test_id}[{label}]"
         if row is None:
@@ -319,6 +314,18 @@ class _ParameterRow:
     data_file: pathlib.Path | None = None
 
 
+def _selected_rows(parameter_rows: list[_ParameterRow], row_label: str | None) -> dict[str, _ParameterRow | None]:
+    """
+    Keep selected rows in declaration order and mark duplicate labels with None.
+    """
+    rows_by_label: dict[str, _ParameterRow | None] = {}
+    for row in parameter_rows:
+        label = row.label
+        if row_label is None or label == row_label:
+            rows_by_label[label] = None if label in rows_by_label else row
+    return rows_by_label
+
+
 def _expand_parameter_rows(
     rows: tuple[tuple[object, ...], ...], path: pathlib.Path
 ) -> tuple[list[_ParameterRow], list[str]]:
@@ -328,23 +335,26 @@ def _expand_parameter_rows(
     parameter_rows: list[_ParameterRow] = []
     errors: list[str] = []
     for index, args in enumerate(rows):
-        source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
-        if source is None:
-            parameter_rows.append(_ParameterRow(str(index), args))
-            continue
         try:
-            if len(args) != 1:
-                raise TestDataError("a test data glob must be the sole argument to param")
-            entries = source.entries(path)
+            parameter_rows.extend(_expand_row(index, args, path))
         except TestDataError as exc:
             errors.append(str(exc))
-            continue
-        if source.kind == "file":
-            parameter_rows.extend(_ParameterRow(label, (entry,), entry) for label, entry in entries)
-        else:
-            parameter_rows.extend(_ParameterRow(label, (Case(entry),)) for label, entry in entries)
-
     return parameter_rows, errors
+
+
+def _expand_row(index: int, args: tuple[object, ...], path: pathlib.Path) -> list[_ParameterRow]:
+    """
+    Resolve one declaration to an indexed row or a row per glob match.
+    """
+    source = next((arg for arg in args if isinstance(arg, _DataGlob)), None)
+    if source is None:
+        return [_ParameterRow(str(index), args)]
+    if len(args) != 1:
+        raise TestDataError("a test data glob must be the sole argument to param")
+    entries = source.entries(path)
+    if source.kind == "file":
+        return [_ParameterRow(label, (entry,), entry) for label, entry in entries]
+    return [_ParameterRow(label, (Case(entry),)) for label, entry in entries]
 
 
 def _path_label(root: pathlib.Path, path: pathlib.Path) -> str:
@@ -384,15 +394,34 @@ def _test_files(
 
     for dirpath, subdirs, filenames in os.walk(directory, onerror=record_error):
         path = pathlib.Path(dirpath)
-        nested_venv = path != directory and "pyvenv.cfg" in filenames
-        changed_scope = suite_scoped and not _unlinked_path(root, path)
-        if path in visited or nested_venv or changed_scope:
+        skip = _skip_subtree(root, directory, path, filenames, suite_scoped)
+        if path in visited or skip:
             subdirs.clear()
             continue
         visited.add(path)
         subdirs[:] = sorted(name for name in subdirs if _eligible_directory(root, path / name, suite_scoped))
-        candidates = (path / name for name in sorted(filenames) if fnmatch.fnmatchcase(name, TEST_FILE_PATTERN))
-        yield from (file for file in candidates if _eligible_file(root, file, suite_scoped))
+        yield from _matching_files(root, path, filenames, suite_scoped)
+
+
+def _skip_subtree(
+    root: pathlib.Path, directory: pathlib.Path, path: pathlib.Path, filenames: list[str], suite_scoped: bool
+) -> bool:
+    """
+    Skip nested environments and suite paths that became linked during the walk.
+    """
+    nested_venv = path != directory and "pyvenv.cfg" in filenames
+    changed_scope = suite_scoped and not _unlinked_path(root, path)
+    return nested_venv or changed_scope
+
+
+def _matching_files(
+    root: pathlib.Path, path: pathlib.Path, filenames: list[str], suite_scoped: bool
+) -> collections.abc.Iterator[pathlib.Path]:
+    """
+    Yield eligible Test Files in name order within one directory.
+    """
+    candidates = (path / name for name in sorted(filenames) if fnmatch.fnmatchcase(name, TEST_FILE_PATTERN))
+    yield from (file for file in candidates if _eligible_file(root, file, suite_scoped))
 
 
 def _eligible_directory(root: pathlib.Path, path: pathlib.Path, suite_scoped: bool) -> bool:
